@@ -101,6 +101,7 @@ python -m lmsrag.sim.run --config configs/sim.yaml --world tune                #
 python -m lmsrag.stats.bootstrap --dataset assist2009                          # P2-10: bootstrap ghép cặp theo người học, Holm (kèm DKT/SAKT nếu có)
 python -m lmsrag.retrieval.ltr --config configs/data.yaml                       # P2-05: LTR học trên log Junyi (validation), run cho truy vấn gold
 python -m lmsrag.retrieval.gold_eval                                            # P2-05: chấm cuối trên gold-v1 (một lần)
+python -m lmsrag.retrieval.ltr_ties                                             # P2-06: hòa điểm của LTR truy xuất và quy tắc phá hòa (chỉ validation)
 python -m lmsrag.ranking.tasks --dataset assist2009 --cold                      # P2-06: xếp hạng bài tập (junyi2015/assist2012: --sample-users 4000)
 python -m lmsrag.ranking.ablation --dataset assist2009                          # P2-07: ablation bộ xếp hạng bài tập
 python -m lmsrag.retrieval.gold_ablation --encoder lexical                      # P2-07: ablation điểm truy xuất trên gold (--encoder bge cần HuggingFace)

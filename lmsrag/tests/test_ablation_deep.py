@@ -108,3 +108,15 @@ def test_deep_kt_attempt_rows_do_not_see_each_other():
         a = pd.Series(p, index=rows)
         b = pd.Series(p2, index=rows2)
         assert np.allclose(a[second], b[second], atol=1e-6), kind
+
+
+def test_ltr_template_order_one_chunk_per_template_first():
+    from lmsrag.retrieval import ltr
+    scores = np.array([0.9, 0.9, 0.9, 0.5, 0.4, 0.4])
+    ids = np.array(["a2", "a1", "a3", "b1", "c1", "c2"])
+    tpl = np.array(["A", "A", "A", "B", "C", "C"])
+    o = ltr.template_order(scores, ids, tpl)
+    assert list(ids[o]) == ["a1", "b1", "c1", "a2", "c2", "a3"]
+    worked = pd.DataFrame({"chunk_id": ids, "khan_slug": tpl})
+    run = ltr.top_run("q1", worked, np.arange(6), scores, 3)
+    assert list(run["chunk_id"]) == ["a1", "b1", "c1"] and list(run["rank"]) == [1, 2, 3]
