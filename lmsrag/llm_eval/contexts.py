@@ -146,6 +146,10 @@ def build_context(
         "language": language,
         "allow_new_task_generation": True,
         "max_steps": max_steps,
+        # retrieval keeps only chunks of the request's skill (pool_runs.candidates), so a refusal is always a model
+        # error here (pilots 3-6: C2 Socratic refused 3-4 of 20); every condition must produce a task. The service
+        # does not set it, so it can still refuse when its documents do not support the skill.
+        "require_task": True,
     }
     if condition == "C1":
         constraints["reference_material"] = "none"

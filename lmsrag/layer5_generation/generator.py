@@ -109,6 +109,7 @@ class LLMGenerator:
                             context.constraints.get("allow_new_task_generation", False)
                         ),
                         reference_free=self._reference_free(context),
+                        require_task=self._requires_task(context),
                         doc_ids=[str(doc.get("doc_id")) for doc in context.retrieved_docs],
                         max_steps=context.constraints.get("max_steps", 4),
                     ),
@@ -197,6 +198,12 @@ class LLMGenerator:
                 generated = generate_response(repair_prompt)
                 raw = generated[0] if isinstance(generated, tuple) else generated
         raise RuntimeError("Unreachable generation retry state")
+
+    @staticmethod
+    def _requires_task(context: GenerationContext) -> bool:
+        """No refusal: without reference material (C1), or when the caller guarantees documents of the target skill
+        (``constraints.require_task``, set by the LLM evaluation, whose retrieval keeps only chunks of the skill)."""
+        return LLMGenerator._reference_free(context) or bool(context.constraints.get("require_task"))
 
     @staticmethod
     def _reference_free(context: GenerationContext) -> bool:
@@ -302,6 +309,7 @@ class LLMGenerator:
     def _response_schema(
         mode: str, profile_paths: list[str], *, allow_new_task_generation: bool = False,
         reference_free: bool = False, doc_ids: list[str] | None = None, max_steps: int | None = None,
+        require_task: bool = False,
     ) -> dict[str, Any]:
         """JSON schema of the response. ``doc_ids`` (the retrieved chunk ids) restricts ``supporting_doc_ids`` to
         them: in the Kaggle pilots qwen3:8b cited the source document id without the chunk suffix ("...:111" for
@@ -389,10 +397,11 @@ class LLMGenerator:
                 "status": {
                     "type": "string",
                     # without reference material there is no context to find insufficient (condition C1)
-                    "enum": ["ok"] if reference_free else ["ok", "insufficient_context"],
+                    "enum": ["ok"] if reference_free or require_task else ["ok", "insufficient_context"],
                 },
                 "mode": {"type": "string", "enum": [mode]},
-                "task": task_schema if reference_free else {"anyOf": [task_schema, {"type": "null"}]},
+                "task": (task_schema if reference_free or require_task
+                         else {"anyOf": [task_schema, {"type": "null"}]}),
                 "tutor_turn": {
                     "anyOf": [tutor_turn_schema, {"type": "null"}]
                 },
@@ -449,11 +458,13 @@ class LLMGenerator:
                 grounding = (
                     "The retrieved documents contain worked examples and solutions; use them to ground "
                     "the method. Do not copy any source problem; change the operands and write a distinct "
-                    "question. Cite only retrieved document IDs in supporting_doc_ids. If a worked example "
-                    "supports the skill, generate the exercise; return insufficient_context only if no "
-                    "relevant support exists. A worked example of the target skill in another format (multiple "
-                    "choice, a description, other numbers) is enough support, and an empty candidate_tasks list "
-                    "is not a reason for insufficient_context.\n"
+                    "question. Cite only retrieved document IDs in supporting_doc_ids. "
+                    + ("Every retrieved document is a worked example of the target skill: status must be ok.\n"
+                       if context.constraints.get("require_task") else
+                       "If a worked example supports the skill, generate the exercise; return "
+                       "insufficient_context only if no relevant support exists. A worked example of the target "
+                       "skill in another format (multiple choice, a description, other numbers) is enough support, "
+                       "and an empty candidate_tasks list is not a reason for insufficient_context.\n")
                 )
             if context.candidate_tasks:
                 grounding += (
@@ -495,7 +506,8 @@ class LLMGenerator:
                 + personalization
                 + socratic
                 + "Return JSON matching the supplied schema."
-                + ("\n" if reference_free else " For insufficient_context, set task and tutor_turn to null "
+                + ("\n" if LLMGenerator._requires_task(context)
+                   else " For insufficient_context, set task and tutor_turn to null "
                    "and both safety flags to false.\n")
                 + f"CONTEXT_JSON:\n{payload}"
             )
@@ -577,8 +589,8 @@ class LLMGenerator:
         status = result.get("status")
         if status not in {"ok", "insufficient_context"}:
             raise ValueError("status must be ok or insufficient_context")
-        if status != "ok" and LLMGenerator._reference_free(context):
-            raise ValueError("status must be ok without reference material")
+        if status != "ok" and LLMGenerator._requires_task(context):
+            raise ValueError("status must be ok: this request requires a task")
         if not isinstance(result.get("safety"), dict):
             raise ValueError("safety must be an object")
         if set(result["safety"]) != {"contains_final_answer", "grounded"}:

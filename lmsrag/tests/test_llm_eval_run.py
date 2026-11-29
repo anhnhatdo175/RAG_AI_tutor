@@ -478,17 +478,28 @@ def test_leak_check_ignores_values_given_in_the_prompt():
                                    "62.5%", given=decimal)["leaked"] is True
 
 
-def test_c2_prompt_says_other_formats_and_no_candidate_are_enough_support():
-    """Pilots 3-4: C2 refused 3/20 Socratic requests although its chunks were worked examples of the skill."""
+def test_eval_contexts_require_a_task_and_the_service_can_still_refuse():
+    """Pilots 3-6: C2 Socratic refused 3-4 of 20 although retrieval keeps only chunks of the skill. In the evaluation every
+    condition must produce a task; without require_task (the service) the refusal and its wording stay."""
+    import dataclasses
+
     from lmsrag.layer5_generation.generator import LLMGenerator
 
     context, _ = build_context(request("socratic"), "C2", corpus(), RUNS, top_k=2)
-    prompt = LLMGenerator._build_prompt(context)
-    assert "empty candidate_tasks list is not a reason for insufficient_context" in prompt
-    assert "another format (multiple choice" in prompt
-    c1, _ = build_context(request("socratic"), "C1", corpus(), RUNS)
-    assert "insufficient_context" not in LLMGenerator._build_prompt(c1).split("CONTEXT_JSON")[0]
-
+    assert context.constraints["require_task"] is True
+    head = LLMGenerator._build_prompt(context).split("CONTEXT_JSON")[0]
+    assert "status must be ok" in head and "insufficient_context" not in head
+    refusal = {"schema_version": "1.0", "status": "insufficient_context", "mode": "socratic", "task": None,
+               "tutor_turn": None, "safety": {"contains_final_answer": False, "grounded": False}}
+    with pytest.raises(ValueError, match="status must be ok"):
+        LLMGenerator._validate_response(refusal, context, "socratic")
+    service = dataclasses.replace(context, constraints={k: v for k, v in context.constraints.items()
+                                                        if k != "require_task"})
+    service_head = LLMGenerator._build_prompt(service).split("CONTEXT_JSON")[0]
+    assert "empty candidate_tasks list is not a reason for insufficient_context" in service_head
+    LLMGenerator._validate_response(refusal, service, "socratic")  # the service may refuse
+    for cond in ("C1", "C3"):
+        assert build_context(request("socratic"), cond, corpus(), RUNS, top_k=2)[0].constraints["require_task"]
 
 def test_new_task_working_comes_before_the_key_and_stays_private():
     """Pilot 5: without room to solve, the key was the model's first guess (endpoint (9, 10) for (10, 10))."""
