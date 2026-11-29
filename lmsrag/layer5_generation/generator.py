@@ -109,6 +109,8 @@ class LLMGenerator:
                             context.constraints.get("allow_new_task_generation", False)
                         ),
                         reference_free=self._reference_free(context),
+                        doc_ids=[str(doc.get("doc_id")) for doc in context.retrieved_docs],
+                        max_steps=context.constraints.get("max_steps", 4),
                     ),
                 )
             return self.generate_fn(value, json_mode=True)
@@ -297,8 +299,12 @@ class LLMGenerator:
     @staticmethod
     def _response_schema(
         mode: str, profile_paths: list[str], *, allow_new_task_generation: bool = False,
-        reference_free: bool = False,
+        reference_free: bool = False, doc_ids: list[str] | None = None, max_steps: int | None = None,
     ) -> dict[str, Any]:
+        """JSON schema of the response. ``doc_ids`` (the retrieved chunk ids) restricts ``supporting_doc_ids`` to
+        them: in the Kaggle pilots qwen3:8b cited the source document id without the chunk suffix ("...:111" for
+        "...:111#0"), which failed validation three times in a row. ``max_steps`` caps the Socratic questions
+        (first question + follow-ups), which the validator checks too."""
         task_required = [
             "item_id", "skill_tag", "difficulty", "prompt", "response_type",
             "hints", "personalization_reason", "personalization_basis", "supporting_doc_ids",
@@ -319,7 +325,9 @@ class LLMGenerator:
             ),
             "supporting_doc_ids": (
                 {"type": "array", "maxItems": 0} if reference_free
-                else {"type": "array", "minItems": 1, "items": {"type": "string"}}
+                else {"type": "array", "minItems": 1,
+                      "items": ({"type": "string", "enum": list(dict.fromkeys(doc_ids))} if doc_ids
+                                else {"type": "string"})}
             ),
         }
         if allow_new_task_generation:
@@ -351,6 +359,8 @@ class LLMGenerator:
                     "follow_up_questions": {
                         "type": "array",
                         "items": {"type": "string"},
+                        **({"maxItems": max_steps - 1} if isinstance(max_steps, int)
+                           and not isinstance(max_steps, bool) and max_steps >= 1 else {}),
                     },
                     "wait_for_learner": {"type": "boolean", "enum": [True]},
                 },

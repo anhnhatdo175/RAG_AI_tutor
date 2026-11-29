@@ -441,3 +441,21 @@ def test_one_queue_for_all_conditions_and_seeds(tmp_path):
         solved = R.read_jsonl(R.output_path(tmp_path, condition, 1, "solve"))
         assert sorted(r["request_id"] for r in solved) == sorted(r["request_id"] for r in reqs)
     assert not R.output_path(tmp_path, "C2", 1, "solve").exists()
+
+
+def test_schema_restricts_cited_ids_and_socratic_steps():
+    """Pilots: qwen3:8b cited "...:111" for chunk "...:111#0" and wrote too many follow-ups; the grammar now forbids it."""
+    from lmsrag.layer5_generation.generator import LLMGenerator
+
+    context, _ = build_context(request("socratic"), "C2", corpus(), RUNS, top_k=2, max_steps=3)
+    ids = [doc["doc_id"] for doc in context.retrieved_docs]
+    schema = LLMGenerator._response_schema("socratic", [], allow_new_task_generation=True, doc_ids=ids + ids[:1],
+                                           max_steps=3)
+    cited = schema["properties"]["task"]["anyOf"][0]["properties"]["supporting_doc_ids"]
+    assert cited["items"]["enum"] == ids and cited["minItems"] == 1  # duplicates dropped, order kept
+    assert all("#" in i for i in cited["items"]["enum"])  # the chunk ids, not the source document ids
+    turn = schema["properties"]["tutor_turn"]["anyOf"][0]
+    assert turn["properties"]["follow_up_questions"]["maxItems"] == 2  # first question + 2 follow-ups = max_steps
+    plain = LLMGenerator._response_schema("socratic", [], allow_new_task_generation=True)
+    assert "enum" not in plain["properties"]["task"]["anyOf"][0]["properties"]["supporting_doc_ids"]["items"]
+    assert "maxItems" not in plain["properties"]["tutor_turn"]["anyOf"][0]["properties"]["follow_up_questions"]
