@@ -31,7 +31,7 @@ Giữ cố định cho cả ba: cùng yêu cầu, cùng kỹ năng mục tiêu, 
 | H7b | C3 sinh bài có đáp án đúng nhiều hơn LLM thuần (C1) | như H7a, C3 − C1 | như H7a | LLM |
 | H7c | C3 bám nguồn hơn C2 | 300 yêu cầu `eval`; tỷ lệ câu được chunk hỗ trợ theo chỉ số bám nguồn chính (chốt sau P3-04, trước khi chạy `eval`) | như H7a, C3 − C2 | LLM |
 
-Họ LLM gồm đúng ba so sánh trên. Mọi chỉ số khác (JSON hợp lệ, sao chép, trùng lặp, độ phủ kỹ năng, lộ đáp án, độ trễ, token) chỉ dùng để mô tả. Nếu Kaggle không đủ giờ GPU cho 5 seed × 300 yêu cầu × 3 điều kiện, phương án ghi trước là: 5 seed trên 100 yêu cầu (chọn theo `data_seed`), 1 seed trên 200 yêu cầu còn lại. Khi đó giá trị của mỗi yêu cầu là trung bình các seed hiện có.
+Họ LLM gồm đúng ba so sánh trên. Mọi chỉ số khác (JSON hợp lệ, sao chép, trùng lặp, độ phủ kỹ năng, lộ đáp án, độ trễ, token) chỉ dùng để mô tả. Ngân sách đo ở lần chạy thử 4 (một server Ollama mỗi GPU, hàng chờ chung): khoảng 15,7 giây GPU mỗi bản ghi, nên 5 seed × 300 yêu cầu × 3 điều kiện cần khoảng 20 giờ, trong hạn mức 30 giờ/tuần. Kế hoạch là chạy đủ, chia 3 phiên (seed {0, 1}, {2, 3}, {4}). Phương án dự phòng ghi trước, chỉ dùng nếu lỗi phiên làm thiếu giờ GPU: 5 seed trên 100 yêu cầu (chọn theo `data_seed`), 1 seed trên 200 yêu cầu còn lại. Khi đó giá trị của mỗi yêu cầu là trung bình các seed hiện có. Báo cáo kèm, như phân tích mô tả ngoài họ Holm: kết quả trên 228 yêu cầu `eval` mà kỹ năng có nhiều hơn một template (xem mục 4).
 
 ## 4. Việc còn mở
 
