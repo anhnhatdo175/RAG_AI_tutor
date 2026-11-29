@@ -275,8 +275,9 @@ def agreement_rows(sheet: str, split: str, a: pd.DataFrame, b: pd.DataFrame, see
 def adjudication(sheet: str, split: str, a: pd.DataFrame, b: pd.DataFrame, out_dir: Path = LABELS) -> pd.DataFrame:
     """Disagreements of the binary columns, with an empty (or kept) ``final`` for the raters to fill together."""
     path = sheet_path(sheet, split, "adjudication", out_dir)
-    old = (pd.read_csv(path, encoding="utf-8-sig", dtype=str, keep_default_na=False)
-           .set_index(["item", "check"])["final"].to_dict() if path.is_file() else {})
+    kept = ["final", "note_final"]  # what the raters wrote survives a rerun
+    old = (pd.read_csv(path, encoding="utf-8-sig", dtype=str, keep_default_na=False).set_index(["item", "check"])
+           .reindex(columns=kept, fill_value="").to_dict("index") if path.is_file() else {})
     label = {1.0: "có", 0.0: "không", -1.0: "–"}
     rows = []
     for col in BINARY[sheet]:
@@ -284,8 +285,8 @@ def adjudication(sheet: str, split: str, a: pd.DataFrame, b: pd.DataFrame, out_d
         for item in a.index[both & (a[col] != b[col])]:
             rows.append({"item": item, "check": col, RATERS[0]: label[a.at[item, col]],
                          RATERS[1]: label[b.at[item, col]], f"note_{RATERS[0]}": a.at[item, "note"],
-                         f"note_{RATERS[1]}": b.at[item, "note"], "final": old.get((item, col), ""),
-                         "note_final": ""})
+                         f"note_{RATERS[1]}": b.at[item, "note"],
+                         **{c: old.get((item, col), {}).get(c, "") for c in kept}})
     out = pd.DataFrame(rows, columns=["item", "check", *RATERS, *(f"note_{r}" for r in RATERS), "final", "note_final"])
     out.to_csv(path, index=False, encoding="utf-8-sig")
     return out

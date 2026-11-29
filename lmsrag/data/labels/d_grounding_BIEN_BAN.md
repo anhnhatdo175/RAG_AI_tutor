@@ -81,8 +81,10 @@ số tự động có thể chủ yếu đến từ việc máy báo nhầm khá
 
 Một buổi ngồi chung của Người 1, Người 2 và Người 3 ngày 29/11/2026, làm trên tệp `d_grounding_dev_adjudication.csv`
 của commit 1741612 (rubric v1). Tệp trả về lưu lúc 22:30, SHA-256
-`5d7ecf9e68ac067033c3702bbeffe348c38d7c0ebbec7b2c0c4cca068b8f3630`; chỉ cột `final` và `note_final` thay đổi, đủ 22
-dòng.
+`5d7ecf9e68ac067033c3702bbeffe348c38d7c0ebbec7b2c0c4cca068b8f3630`, bản gốc giữ nguyên byte ở
+`d_submissions/d_grounding_dev_adjudication.csv`; chỉ cột `final` và `note_final` thay đổi, đủ 22 dòng. (Lần chạy
+`agree` đầu tiên sau khi nhận đã xoá `note_final`, do lỗi chỉ giữ lại `final`. Lỗi đã sửa, có test, và tệp được khôi
+phục từ bản gốc trước khi tính kết quả ở mục 6.)
 
 **Khác với dự kiến:** card ghi Người 3 (người viết prompt) không quyết nhãn, nhưng Người 3 có mặt trong buổi phân xử.
 Nhãn ban đầu của 100 câu vẫn là của hai người chấm độc lập; chỉ 22 nhãn cuối được quyết trong buổi chung. Báo cáo ghi
@@ -102,6 +104,35 @@ nêu đúng chỉ dẫn đó hoặc có đáp án đúng dạng đó, `không` n
 
 Nhãn cuối của 100 câu: 96 `có`, 2 `không`, 2 `–`.
 
-## 6. Kết quả so với máy
+## 6. Kết quả so với máy (rubric v1.2)
 
-Chưa có; tính khi phân xử xong.
+Chạy `agree` sau commit 4b3c07f (v1.2). Tính trên 98 câu (bỏ 2 câu `–`): người chấm 96 `có`, 2 `không`.
+
+| Chỉ số | κ | Tỷ lệ khớp | Báo nhầm (máy `không`, người `có`; n = 96) | Bỏ sót (máy `có`, người `không`; n = 2) |
+|---|---:|---:|---:|---:|
+| NLI | 0,01 | 0,60 | 0,40 | 1/2 (bắt được g036) |
+| LLM-judge | −0,04 | 0,71 | 0,27 | 2/2 |
+
+**Chọn:** chỉ có 2 câu `không` (dưới 10), nên so tỷ lệ khớp: judge 0,714 > NLI 0,602 + 0,02, vậy
+**`grounding_primary` = judge** (`reports/tables/d_grounding_primary.json`). Đã sửa `configs/llm_eval.yaml` cùng ngày.
+
+**Theo điều kiện.** Khoảng 95% bootstrap 2.000 lần theo bản ghi trong từng điều kiện (34 bản ghi mỗi điều kiện, mỗi
+bản ghi tối đa 2 câu), `data_seed`.
+
+| | Người `có` | NLI `có` | judge `có` | NLI báo nhầm | judge báo nhầm |
+|---|---:|---:|---:|---:|---:|
+| C2 (n = 50) | 0,98 | 0,44 | 0,80 | 0,55 | 0,20 |
+| C3 (n = 48) | 0,98 | 0,77 | 0,67 | 0,23 | 0,34 |
+| C3 − C2 | 0,00 | +0,33 [+0,15; +0,50] | −0,13 [−0,30; +0,04] | −0,32 [−0,49; −0,14] | +0,14 [−0,05; +0,31] |
+
+**Nhận xét:**
+1. Cả hai chỉ số đều xa người: κ xấp xỉ 0, và máy chấm `không` ở 27–40% số câu người thấy có căn cứ. Độ nhạy (bắt
+   được câu không có căn cứ) không đo được, vì chỉ có 2 câu như vậy.
+2. Tỷ lệ báo nhầm phụ thuộc điều kiện, và hai chỉ số lệch theo hai hướng ngược nhau. Người thấy C2 và C3 bám nguồn như
+   nhau (0,98 và 0,98). NLI cho C3 cao hơn C2 0,33, khoảng không chứa 0. Judge cho C3 thấp hơn C2 0,13, khoảng có chứa
+   0. Giả thuyết, chưa kiểm: C3 dùng lại câu chữ của template nhiều hơn (P3-03, `copied_exercise`), nên NLI dễ thấy
+   entailment hơn.
+3. Hệ quả cho H7c (C3 bám nguồn hơn C2): trên `dev`, riêng sai lệch của judge đã có thể làm C3 − C2 thấp đi khoảng
+   0,13, ngược hướng H7c; với NLI thì cao lên khoảng 0,33, thuận hướng H7c. Không chỉ số tự động nào đo H7c đáng tin
+   trên dữ liệu này. Cách xử lý H7c phải chốt trước khi chạy `eval` (28/12); xem `lmsrag/data/cards/human_eval.md`,
+   mục 5.

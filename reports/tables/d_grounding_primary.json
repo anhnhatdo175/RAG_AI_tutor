@@ -1,0 +1,22 @@
+{
+  "grounding_primary": "judge",
+  "criterion": "accuracy",
+  "human_unsupported": 2,
+  "rule": "higher Cohen's kappa against the final human label, or higher accuracy when fewer than 10 human labels are 'kh\u00f4ng'; within 0.02 keep nli",
+  "rubric": "v1.2",
+  "split": "dev",
+  "nli": {
+    "kappa": 0.01035732780942522,
+    "accuracy": 0.6020408163265306,
+    "n": 98,
+    "false_alarm": 0.3958333333333333,
+    "miss": 0.5
+  },
+  "judge": {
+    "kappa": -0.03939393939393954,
+    "accuracy": 0.7142857142857143,
+    "n": 98,
+    "false_alarm": 0.2708333333333333,
+    "miss": 1.0
+  }
+}

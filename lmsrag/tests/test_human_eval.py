@@ -93,6 +93,7 @@ def test_grounding_agreement_adjudication_and_primary_choice(tmp_path):
     adj_path = H.sheet_path("grounding", "dev", "adjudication", tmp_path)
     adj = pd.read_csv(adj_path, encoding="utf-8-sig", dtype=str, keep_default_na=False)
     adj["final"] = [human[0], human[1]]
+    adj["note_final"] = ["agreed after a look at chunk_2", ""]
     adj.to_csv(adj_path, index=False, encoding="utf-8-sig")
     status = H.agree("grounding", "dev", 0, out_dir=tmp_path, tables=tmp_path)
     assert status["open"] == 0 and status["grounding_primary"] == "judge"
@@ -103,8 +104,11 @@ def test_grounding_agreement_adjudication_and_primary_choice(tmp_path):
     assert {"agreement", "kappa", "nli_kappa", "judge_kappa"} <= set(table["metric"])
     rubric = lambda metric: set(table.loc[table["metric"] == metric, "rubric"])  # noqa: E731
     assert rubric("kappa") == {"v1"} and rubric("nli_kappa") == {H.RUBRIC_VERSION["grounding"]}
-    # the adjudicated finals survive a rerun
-    assert list(pd.read_csv(adj_path, encoding="utf-8-sig", dtype=str)["final"]) == [human[0], human[1]]
+    # the adjudicated finals and their notes survive a rerun
+    H.agree("grounding", "dev", 0, out_dir=tmp_path, tables=tmp_path)
+    kept = pd.read_csv(adj_path, encoding="utf-8-sig", dtype=str, keep_default_na=False)
+    assert list(kept["final"]) == [human[0], human[1]]
+    assert list(kept["note_final"]) == ["agreed after a look at chunk_2", ""]
 
 
 def test_grounding_tie_keeps_nli():
