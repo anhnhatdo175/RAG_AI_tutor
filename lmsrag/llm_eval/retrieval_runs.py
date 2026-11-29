@@ -6,8 +6,10 @@ own evaluation:
 
 ``bge_ce``        C2, Traditional RAG of P2-02 (``lmsrag.retrieval.pool_runs.run_dense``);
 ``adaptive_ltr``  C3, the learning-to-rank retriever of P2-06 (``lmsrag.retrieval.ltr``): features of
-                  ``ltr.Featurizer`` scored by the saved model ``<output_dir>/models/b3_ltr.txt``. After Mốc B the
-                  final model of P2-06 replaces this file; nothing else changes.
+                  ``ltr.Featurizer`` scored by the saved model ``<output_dir>/models/b3_ltr.txt`` and ordered by
+                  ``ltr.top_run`` (``ltr.template_order``: one chunk per Khan template before any second chunk,
+                  the rule P2-06 chose on validation for score ties). After Mốc B the final model of P2-06
+                  replaces this file; nothing else changes.
 
 Output: ``<runs_dir>/retrieval_<system>.csv`` (``query_id, chunk_id, rank, score``, the P2-02 format) and
 ``<runs_dir>/retrieval_manifest.json`` (model, corpus hash, seconds per query).
@@ -71,7 +73,6 @@ def run_adaptive_ltr(queries, worked, chunks, cand, texts, out_root: Path, table
     import lightgbm as lgb
 
     from lmsrag.retrieval import ltr
-    from lmsrag.retrieval import pool_runs as P
 
     model_path = out_root / "models" / "b3_ltr.txt"
     if not model_path.is_file():
@@ -79,12 +80,11 @@ def run_adaptive_ltr(queries, worked, chunks, cand, texts, out_root: Path, table
     booster = lgb.Booster(model_file=str(model_path))
     junyi = pd.read_parquet(out_root / "interactions_junyi2015.parquet")
     featurizer = ltr.Featurizer(chunks, worked, junyi[junyi["split"] == "history"], seed)
-    ids = worked["chunk_id"].to_numpy()
     frames = []
     for q in queries.itertuples():
         idx = cand[q.query_id]
         scores = booster.predict(featurizer(q.query, float(q.mastery), int(q.target_level), idx))
-        frames.append(P.top(q.query_id, ids[idx], scores, depth))
+        frames.append(ltr.top_run(q.query_id, worked, idx, scores, depth))
     return pd.concat(frames, ignore_index=True)
 
 
@@ -125,7 +125,7 @@ def main(argv: list[str] | None = None) -> int:
             model = {"encoder": P.BGE_MODEL, "reranker": P.CE_MODEL, "candidate_k": candidate_k}
         else:
             run = run_adaptive_ltr(queries, worked, chunks, cand, texts, out_root, tables, seed, depth)
-            model = {"ltr_model": "models/b3_ltr.txt"}
+            model = {"ltr_model": "models/b3_ltr.txt", "order": "ltr.template_order"}
         seconds = time.perf_counter() - started
         P.check_run(run, queries, worked, cand, depth)
         run.to_csv(runs_dir / f"retrieval_{system}.csv", index=False)

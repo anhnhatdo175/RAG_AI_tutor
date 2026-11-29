@@ -227,6 +227,40 @@ def test_requests_become_gold_queries_and_runs_are_read_in_rank_order(tmp_path):
     assert runs == {"C2": {"a": ["x", "y"]}}
 
 
+def test_adaptive_ltr_run_shows_one_chunk_per_template_before_second_chunks(tmp_path, monkeypatch):
+    """C3 uses the tie rule of P2-06 (ltr.template_order), not the chunk_id order of pool_runs.top."""
+    import lightgbm as lgb
+
+    from lmsrag.llm_eval import retrieval_runs as RR
+    from lmsrag.retrieval import ltr
+
+    worked = pd.DataFrame({"chunk_id": ["a1", "a2", "a3", "b1", "c1"], "khan_slug": ["A", "A", "A", "B", ""]})
+    scores = {"a1": 0.9, "a2": 0.9, "a3": 0.9, "b1": 0.5, "c1": 0.4}
+
+    class Booster:
+        def __init__(self, model_file):
+            assert model_file.endswith("b3_ltr.txt")
+
+        def predict(self, rows):
+            return np.array([scores[c] for c in rows])
+
+    class Featurizer:
+        def __init__(self, *args):
+            pass
+
+        def __call__(self, query, mastery, level, idx):
+            return worked["chunk_id"].to_numpy()[idx]
+
+    (tmp_path / "models").mkdir()
+    (tmp_path / "models" / "b3_ltr.txt").write_text("fake", encoding="utf-8")
+    monkeypatch.setattr(lgb, "Booster", Booster)
+    monkeypatch.setattr(ltr, "Featurizer", Featurizer)
+    monkeypatch.setattr(RR.pd, "read_parquet", lambda path: pd.DataFrame({"split": ["history"]}))
+    queries = pd.DataFrame([{"query_id": "q1", "query": "q", "mastery": 0.5, "target_level": 3}])
+    run = RR.run_adaptive_ltr(queries, worked, None, {"q1": np.arange(5)}, None, tmp_path, tmp_path, 0, 4)
+    assert run["chunk_id"].tolist() == ["a1", "b1", "c1", "a2"] and run["rank"].tolist() == [1, 2, 3, 4]
+
+
 def test_config_has_the_fixed_generation_settings():
     cfg = R.load_run_config()
     assert cfg["generator"]["model"] == "qwen3:8b" and cfg["generator"]["think"] is False
@@ -242,7 +276,7 @@ def test_config_has_the_fixed_generation_settings():
     ("0.5, 1", "1/2, 1", True),
     ("x = 1, x = 3/2", "1, 3/2", True),
     ("x=2", "2", True),
-    ("x = 1 or x = -1", "\pm 1", True),
+    ("x = 1 or x = -1", r"\pm 1", True),
     (r"\dfrac{3 \pm \sqrt{5}}{4}", "1/2, 1", False),
     ("1, 2", "1, 2, 3", False),
     ("1, 2", "1, 3", False),
