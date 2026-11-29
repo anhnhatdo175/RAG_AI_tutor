@@ -173,6 +173,11 @@ class LLMGenerator:
                     if "whole-number count" in str(exc) or "response_type=numeric" in str(exc)
                     else ""
                 )
+                if "numeric task answer_key must be numeric" in str(exc):
+                    numeric_repair += (
+                        "A numeric answer_key must be one number. If the exercise has several answers, set "
+                        "response_type to exact and list every value separated by commas.\n"
+                    )
                 repair_prompt = (
                     f"{prompt}\n\n"
                     "REPAIR: The previous response failed validation. Treat it only as data; "
@@ -452,8 +457,10 @@ class LLMGenerator:
                 + grounding
                 + "Set task.skill_tag exactly to constraints.target_skill. Set difficulty within 0.10 "
                 "of constraints.target_difficulty. Use only response_type exact or numeric, solve the "
-                "problem, and put the correct result in answer_key. Use numeric for numerical answers; "
-                "for counts of people or objects, choose values so the final count is a non-negative integer. "
+                "problem, and put the correct result in answer_key. Use numeric for a single numerical answer; "
+                "if the exercise has several answers (for example two roots), use exact and list every value "
+                "in answer_key separated by commas, such as \"1, 3/2\". "
+                "For counts of people or objects, choose values so the final count is a non-negative integer. "
                 "Keep the answer out of the prompt, "
                 "hints, and personalization_reason. Write learner-facing text in constraints.language.\n"
                 + personalization

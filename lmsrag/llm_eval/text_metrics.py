@@ -6,7 +6,7 @@ import re
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from lmsrag.llm_eval.answer_check import answers_equivalent
+from lmsrag.llm_eval.answer_check import answer_values, answers_equivalent
 
 
 def tokenize(text: str) -> list[str]:
@@ -213,6 +213,10 @@ def _contains_equivalent_answer(text: str, answer_key: str | int | float, answer
     candidates = [match.group(0) for match in _ANSWER_TOKEN.finditer(text)]
     candidates.extend(match.group(0) for match in _ROOT_TOKEN.finditer(text))
     candidates.extend((text.strip(),))
+    values = answer_values(answer_key)
+    if len(values) > 1:  # several roots: leaked only when every value is stated
+        return all(any(answers_equivalent(candidate, value, answer_type) for candidate in candidates)
+                   for value in values)
     return any(answers_equivalent(candidate, answer_key, answer_type) for candidate in candidates)
 
 

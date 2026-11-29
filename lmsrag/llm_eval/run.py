@@ -78,8 +78,11 @@ def make_chat(model_cfg: dict[str, Any], base_url: str | None = None) -> ChatFn:
     return chat
 
 
-def usage_of(response: dict[str, Any]) -> dict[str, int]:
-    return {key: int(response.get(key) or 0) for key in ("total_duration", "prompt_eval_count", "eval_count")}
+def usage_of(response: dict[str, Any]) -> dict[str, Any]:
+    usage: dict[str, Any] = {key: int(response.get(key) or 0)
+                             for key in ("total_duration", "prompt_eval_count", "eval_count")}
+    usage["done_reason"] = response.get("done_reason")  # "length" = cut at num_predict
+    return usage
 
 
 def output_path(runs_dir: Path, condition: str, seed: int, stage: str) -> Path:
@@ -204,19 +207,36 @@ def generate_record(request: dict[str, Any], condition: str, seed: int, corpus: 
     options = cfg["generator"]["options"]
     row["usage"] = {key: sum(c[key] for c in calls) for key in ("total_duration", "prompt_eval_count", "eval_count")}
     row["max_prompt_tokens"] = max((c["prompt_eval_count"] for c in calls), default=0)
+    row["truncated_calls"] = sum(c.get("done_reason") == "length" for c in calls)
     row["context_full"] = row["max_prompt_tokens"] >= int(options["num_ctx"]) - int(options["num_predict"])
     return row
 
 
-def stage_generate(cfg, requests, conditions, seeds, corpus, runs, chat: ChatFn, log=print) -> None:
+def run_parallel(fn: Callable[[Any], dict[str, Any]], items: list[Any], workers: int):
+    """Results of ``fn`` over ``items`` as they finish; ``workers`` > 1 sends that many Ollama calls at once
+    (start Ollama with ``OLLAMA_NUM_PARALLEL`` >= workers). The caller writes every result from this thread."""
+    if workers <= 1:
+        for item in items:
+            yield fn(item)
+        return
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(fn, item) for item in items]
+        for future in as_completed(futures):
+            yield future.result()
+
+
+def stage_generate(cfg, requests, conditions, seeds, corpus, runs, chat: ChatFn, log=print, workers: int = 1) -> None:
     for condition in conditions:
         for seed in seeds:
             path = output_path(cfg["runs_dir"], condition, seed, "generate")
             done = done_ids(path)
             todo = [r for r in requests if r["request_id"] not in done]
             started = time.perf_counter()
-            for n, request in enumerate(todo, 1):
-                append(path, generate_record(request, condition, seed, corpus, runs, cfg, chat))
+            make = lambda request, c=condition, k=seed: generate_record(request, c, k, corpus, runs, cfg, chat)  # noqa: E731
+            for n, row in enumerate(run_parallel(make, todo, workers), 1):
+                append(path, row)
                 if n % 10 == 0 or n == len(todo):
                     log(f"{condition} seed {seed}: {n}/{len(todo)} ({(time.perf_counter() - started) / n:.1f} s each)")
 
@@ -325,7 +345,7 @@ def models_record(record: dict[str, Any], models: TorchModels) -> dict[str, Any]
 
 # ---------------------------------------------------------------- CLI
 
-def stage_per_record(cfg, stage: str, requests, conditions, seeds, fn, log=print) -> None:
+def stage_per_record(cfg, stage: str, requests, conditions, seeds, fn, log=print, workers: int = 1) -> None:
     wanted = {r["request_id"] for r in requests}
     for condition in conditions:
         for seed in seeds:
@@ -334,8 +354,8 @@ def stage_per_record(cfg, stage: str, requests, conditions, seeds, fn, log=print
             path = output_path(cfg["runs_dir"], condition, seed, stage)
             done = done_ids(path)
             todo = [r for r in source if r["request_id"] not in done]
-            for n, record in enumerate(todo, 1):
-                append(path, fn(record))
+            for n, row in enumerate(run_parallel(fn, todo, workers), 1):
+                append(path, row)
                 if n % 20 == 0 or n == len(todo):
                     log(f"{stage} {condition} seed {seed}: {n}/{len(todo)}")
 
@@ -351,6 +371,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--limit", type=int, default=None, help="first N requests of the split (pilot)")
     ap.add_argument("--ids", nargs="+", default=None, help="only these request ids")
     ap.add_argument("--ollama", default=None, help="Ollama base URL (default: OLLAMA_BASE_URL)")
+    ap.add_argument("--workers", type=int, default=1, help="parallel Ollama calls (not for models)")
     args = ap.parse_args(argv)
     cfg = load_run_config(args.config)
     conditions = args.conditions or list(cfg["conditions"])
@@ -364,13 +385,16 @@ def main(argv: list[str] | None = None) -> int:
         missing = [c for c in conditions if c != "C1" and c not in runs]
         if missing:
             raise SystemExit(f"no retrieval run for {missing}: python -m lmsrag.llm_eval.retrieval_runs")
-        stage_generate(cfg, requests, conditions, seeds, corpus, runs, make_chat(cfg["generator"], args.ollama))
+        stage_generate(cfg, requests, conditions, seeds, corpus, runs, make_chat(cfg["generator"], args.ollama),
+                       workers=args.workers)
     elif args.stage == "solve":
         chat = make_chat(cfg["solver"], args.ollama)
-        stage_per_record(cfg, "solve", requests, conditions, seeds, lambda r: solve_record(r, cfg, chat))
+        stage_per_record(cfg, "solve", requests, conditions, seeds, lambda r: solve_record(r, cfg, chat),
+                         workers=args.workers)
     elif args.stage == "judge":
         chat = make_chat(cfg["judge"], args.ollama)
-        stage_per_record(cfg, "judge", requests, conditions, seeds, lambda r: judge_record(r, cfg, chat))
+        stage_per_record(cfg, "judge", requests, conditions, seeds, lambda r: judge_record(r, cfg, chat),
+                         workers=args.workers)
     else:
         models = TorchModels(cfg["nli_model"], cfg["embedder"])
         stage_per_record(cfg, "models", requests, conditions, seeds, lambda r: models_record(r, models))

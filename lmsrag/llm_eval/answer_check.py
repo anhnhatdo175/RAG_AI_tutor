@@ -108,15 +108,56 @@ def _expected_expression(answer_key: str | int | float, answer_type: str | None)
     return expected
 
 
-def answers_equivalent(
-    candidate: str | int | float,
-    answer_key: str | int | float,
-    answer_type: str | None = None,
-    *,
-    rel_tol: float = 1e-9,
-    abs_tol: float = 1e-9,
-) -> bool:
-    """Compare exact/symbolic answers, restoring Khan radical answer formats."""
+_ASSIGNMENT = re.compile(r"^\s*[A-Za-z](?:_\{?\w+\}?)?\s*=\s*")
+_THOUSANDS = re.compile(r"(?<![\d/.,])\d{1,3}(?:,\d{3})+(?![\d,])")
+_PLUS_MINUS = re.compile(r"\\pm|±|\+/-")
+
+
+def _split_top_level(text: str) -> list[str]:
+    """Split on commas, semicolons, ' or ', ' and ' that are outside (), [], {}."""
+    parts, depth, start, i = [], 0, 0, 0
+    lowered = text.casefold()
+    while i < len(text):
+        char = text[i]
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth = max(0, depth - 1)
+        elif depth == 0:
+            for sep in (",", ";", " or ", " and "):
+                if lowered.startswith(sep, i):
+                    parts.append(text[start:i])
+                    i += len(sep)
+                    start = i
+                    break
+            else:
+                i += 1
+                continue
+            continue
+        i += 1
+    parts.append(text[start:])
+    return [part.strip() for part in parts if part.strip()]
+
+
+def answer_values(value: str | int | float) -> list[str]:
+    """The separate values of an answer: ``"x = 1, x = 3/2"`` -> ``["1", "3/2"]``; ``a \\pm b`` -> ``[a+b, a-b]``.
+
+    A single-valued answer gives a one-element list. Thousands separators (``1,000``) are not split.
+    """
+    if not isinstance(value, str):
+        return [str(value)]
+    text = _THOUSANDS.sub(lambda m: m.group(0).replace(",", ""), value.strip().strip("$").strip())
+    values = []
+    for part in _split_top_level(text):
+        part = _ASSIGNMENT.sub("", part.strip().strip("$").strip())
+        if _PLUS_MINUS.search(part):
+            values += [_PLUS_MINUS.sub("+", part, count=1), _PLUS_MINUS.sub("-", part, count=1)]
+        elif part:
+            values.append(part)
+    return values or [text]
+
+
+def _single_equivalent(candidate, answer_key, answer_type, rel_tol, abs_tol) -> bool:
     if (answer_type or "").casefold() not in {"radical", "cuberoot"}:
         if isinstance(candidate, str) and isinstance(answer_key, str):
             if re.sub(r"\s+", "", candidate).casefold() == re.sub(r"\s+", "", answer_key).casefold():
@@ -134,6 +175,36 @@ def answers_equivalent(
     except (ValueError, TypeError, ZeroDivisionError, OverflowError):
         return False
     return False
+
+
+def answers_equivalent(
+    candidate: str | int | float,
+    answer_key: str | int | float,
+    answer_type: str | None = None,
+    *,
+    rel_tol: float = 1e-9,
+    abs_tol: float = 1e-9,
+) -> bool:
+    """Compare exact/symbolic answers, restoring Khan radical answer formats.
+
+    Answers with several values (roots of an equation, ``a \\pm b``) are compared as multisets, in any order;
+    a leading ``x =`` is ignored.
+    """
+    if _single_equivalent(candidate, answer_key, answer_type, rel_tol, abs_tol):
+        return True
+    left, right = answer_values(candidate), answer_values(answer_key)
+    if len(left) != len(right):
+        return False
+    if len(left) == 1:  # e.g. "x = 2" against "2"
+        return _single_equivalent(left[0], right[0], answer_type, rel_tol, abs_tol)
+    remaining = list(right)
+    for value in left:
+        match = next((k for k, other in enumerate(remaining)
+                      if _single_equivalent(value, other, answer_type, rel_tol, abs_tol)), None)
+        if match is None:
+            return False
+        remaining.pop(match)
+    return True
 
 
 def is_numeric_expression(problem: str) -> bool:

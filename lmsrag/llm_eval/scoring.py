@@ -13,7 +13,7 @@ record, the metrics of P3-02 with the checkers of ``lmsrag.llm_eval``:
 * ``copied`` (longest common run >= 12 tokens or ROUGE-L >= 0.8 against a chunk), ``duplicate`` (another task of the
   same skill, condition and seed with BGE cosine > 0.9), ``skill_covered`` (rule and judge agree it is the target
   skill; ``None`` when they disagree), ``leaked`` (Socratic: the answer appears in a tutor turn before the learner
-  said it), Ollama seconds and tokens, retrieval seconds per query.
+  said it), Ollama seconds and tokens, ``truncated`` (a call stopped at ``num_predict``), retrieval seconds per query.
 
 Outputs: ``<tables_dir>/d_llm_auto.csv`` (condition x mode x metric: mean of the per-seed means, sd over seeds, n) and,
 for the ``eval`` split, ``<tables_dir>/d_llm_h7.csv``: paired bootstrap over requests (value of a request = mean over
@@ -40,7 +40,7 @@ from lmsrag.stats.bootstrap import holm, p_two_sided
 METRICS = ("json_valid", "retry_count", "normalized_safety", "insufficient_context", "has_task", "answer_correct",
            "task_correct", "no_majority", "grounding_nli", "grounding_judge", "copied", "duplicate", "skill_rule",
            "skill_judge", "skill_covered", "leaked", "generation_seconds", "ollama_seconds", "prompt_tokens",
-           "output_tokens", "retrieval_seconds", "context_full", "generated_difficulty", "target_difficulty")
+           "output_tokens", "retrieval_seconds", "context_full", "truncated", "generated_difficulty", "target_difficulty")
 H7_PAIRS = (("H7a", "task_correct", "C3", "C2"), ("H7b", "task_correct", "C3", "C1"),
             ("H7c", "grounding", "C3", "C2"))
 
@@ -83,6 +83,7 @@ def record_metrics(gen: dict[str, Any], solver: dict | None, judge: dict | None,
         "output_tokens": usage.get("eval_count", 0),
         "retrieval_seconds": retrieval_seconds,
         "context_full": bool(gen.get("context_full")),
+        "truncated": int(gen.get("truncated_calls") or 0) > 0,
         "target_difficulty": gen.get("target_difficulty"),
     })
     empty = {key: None for key in ("answer_correct", "no_majority", "grounding_nli", "grounding_judge", "copied",

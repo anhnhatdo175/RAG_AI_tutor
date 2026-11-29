@@ -35,8 +35,16 @@ Họ LLM gồm đúng ba so sánh trên. Mọi chỉ số khác (JSON hợp lệ
 
 ## 4. Việc còn mở
 
-- [ ] Lấy corpus v2 (`corpus_chunks.jsonl`, `exercise_bank_v2.jsonl`), `interactions_junyi2015.parquet` và `models/b3_ltr.txt` từ máy của Người 1/Người 2 vào `lmsrag/artifacts/v2/`. Máy của Người 3 không có log Junyi gốc nên không build lại được.
-- [ ] Chạy thử 20 yêu cầu `dev` trên Kaggle để đo thời gian mỗi yêu cầu và mỗi lần giải. Tổng là 300 × 3 × 5 = 4.500 lần sinh, cộng khoảng 2.250 × 3 lượt trả lời Socratic và tối đa 22.500 lần giải.
+- [x] Corpus v2 và `interactions_junyi2015.parquet` đã có trong `lmsrag/artifacts/v2/` (29/11). `models/b3_ltr.txt` được train lại bằng `python -m lmsrag.retrieval.ltr` trong container Linux, vì Windows Application Control chặn DLL parquet của pyarrow. Kết quả trùng từng số với `reports/tables/b3_ltr_validation.csv` đã commit (`ltr_all` NDCG@5 0,6120).
+- [x] Truy xuất cho 360 yêu cầu (29/11, corpus sha256 `6892bfd8034399fc`). `adaptive_ltr` chạy trong 27 giây. `bge_ce` chạy trên CPU trong container hết 674 giây. Giá trị `seconds_per_query` trong manifest là thời gian của cả lô chia cho số truy vấn, gồm cả lần mã hóa toàn kho, nên không phải độ trễ trực tuyến của một truy vấn; độ trễ trực tuyến lấy từ benchmark của P3-05.
+- Ghi chú cho Người 2: 124/360 yêu cầu có 5 chunk đầu của `adaptive_ltr` cùng một điểm. Mô hình cây 15 lá cho điểm bậc thang, nên thứ tự trong nhóm hòa điểm do `chunk_id` quyết định. Điều này cũng ảnh hưởng run `adaptive_ltr` trên gold set.
+- [x] Chạy thử phần nối trên máy (29/11), không lấy số liệu: `qwen3:4b` trên RTX 3050 Ti, 2 yêu cầu `dev` (phương trình bậc hai, practice và socratic) × C1–C3 × seed 0. Chạy đủ `generate` → `solve` → `judge` → `models` (NLI và BGE trên CPU trong container) → `scoring`. Những gì lộ ra và đã sửa:
+    - Bài có nhiều đáp án (hai nghiệm) được viết thành `x = 1, x = 3/2`, `1/2, 1` hoặc `a \pm b`. Trước đây bộ so sánh chỉ khớp khi hai chuỗi giống hệt nhau. Giờ `answer_check.answer_values` tách các giá trị và so như tập hợp; phát hiện lộ đáp án chỉ tính khi tutor nói đủ mọi giá trị. Prompt cũng dặn dùng `exact` và liệt kê các giá trị, cách nhau bằng dấu phẩy.
+    - C3 socratic hỏng cả 3 lần do JSON bị cắt đúng ở 512 token (`num_predict`). Mỗi bản ghi giờ ghi `done_reason` của Ollama, và bước chấm có chỉ số `truncated`. Lần chạy thử trên Kaggle với `qwen3:8b` sẽ cho biết có cần nâng `num_predict` trước khi chốt `prompt-v1` không.
+    - Bộ giải độc lập bắt được một đáp án sai: bài C3 có `answer_key` = (3 ± √5)/4, trong khi nghiệm đúng là {1/2, 1}, và cả 5 lần giải đều ra {1/2, 1}.
+    - Luật `SkillMapper` không nhận ra kỹ năng phương trình bậc hai trong khi judge nói có, nên `skill_covered` để trống.
+    - Mỗi yêu cầu mất 40–120 giây, chạy tuần tự. Đã thêm `--workers` (gọi Ollama song song, notebook đặt `OLLAMA_NUM_PARALLEL=4`).
+- [ ] Chạy thử 20 yêu cầu `dev` trên Kaggle với `qwen3:8b` để đo thời gian mỗi yêu cầu, mỗi lần giải, và tỷ lệ bị cắt ở 512 token. Tổng là 300 × 3 × 5 = 4.500 lần sinh, cộng khoảng 2.250 × 3 lượt trả lời Socratic và tối đa 22.500 lần giải.
 - [ ] Chỉnh prompt chỉ trên tập `dev`; commit rồi gắn tag `prompt-v1` ngày 20/12.
 - [ ] Đo độ chính xác của bộ kiểm tra đáp án và chọn `grounding_primary` bằng nhãn của P3-04.
 - [ ] Sau Mốc B: chạy tập `eval` một lần với `final-config`.

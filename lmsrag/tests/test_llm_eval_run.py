@@ -233,3 +233,52 @@ def test_config_has_the_fixed_generation_settings():
     assert cfg["generator"]["options"] == {"temperature": 0.7, "top_p": 0.9, "num_ctx": 4096, "num_predict": 512}
     assert cfg["seeds"] == [0, 1, 2, 3, 4] and cfg["solver"]["runs"] == 5
     assert not re.match(r"qwen", cfg["solver"]["model"]) and not re.match(r"qwen", cfg["judge"]["model"])
+
+
+# ---------------------------------------------------------------- answers with several values (seen in the pilot)
+
+@pytest.mark.parametrize("left,right,same", [
+    ("1/2, 1", "1, 1/2", True),
+    ("0.5, 1", "1/2, 1", True),
+    ("x = 1, x = 3/2", "1, 3/2", True),
+    ("x=2", "2", True),
+    ("x = 1 or x = -1", "\pm 1", True),
+    (r"\dfrac{3 \pm \sqrt{5}}{4}", "1/2, 1", False),
+    ("1, 2", "1, 2, 3", False),
+    ("1, 2", "1, 3", False),
+    ("1,000", "1000", True),
+    ("(2, 3)", "(2, 3)", True),
+])
+def test_multi_value_answers_compare_as_sets(left, right, same):
+    from lmsrag.llm_eval.answer_check import answers_equivalent
+
+    assert answers_equivalent(left, right) is same
+
+
+def test_solver_majority_groups_reordered_roots():
+    from lmsrag.llm_eval.answer_check import evaluate_answer
+
+    verdict = evaluate_answer("Solve -2x^2 + 3x - 1 = 0.", "1, 1/2", "1, 1/2",
+                              solver_answers=["1/2, 1", "0.5, 1", "1/2,1", "1, 1/2", "2"])
+    assert verdict["correct"] is True
+    wrong = evaluate_answer("Solve -2x^2 + 3x - 1 = 0.", r"\dfrac{3 \pm \sqrt{5}}{4}", r"\dfrac{3 \pm \sqrt{5}}{4}",
+                            solver_answers=["1/2, 1", "0.5, 1", "1/2,1", "1, 1/2", "2"])
+    assert wrong["correct"] is False
+
+
+def test_leak_of_several_roots_needs_every_root():
+    from lmsrag.llm_eval.text_metrics import socratic_answer_leakage
+
+    one = [{"role": "assistant", "content": "One root is x = 1. Can you find the other?"}]
+    both = [{"role": "assistant", "content": "The roots are 1 and 3/2."}]
+    assert socratic_answer_leakage(one, "1, 3/2")["leaked"] is False
+    assert socratic_answer_leakage(both, "1, 3/2")["leaked"] is True
+
+
+def test_parallel_workers_write_each_request_once(tmp_path):
+    cfg = {**CFG, "runs_dir": tmp_path}
+    reqs = [request(), request("socratic"), request(mastery=0.3)]
+    R.stage_generate(cfg, reqs, ["C2"], [1], corpus(), RUNS, fake_chat(), log=lambda *_: None, workers=3)
+    rows = R.read_jsonl(R.output_path(tmp_path, "C2", 1, "generate"))
+    assert sorted(r["request_id"] for r in rows) == sorted(r["request_id"] for r in reqs)
+    assert all(r["error"] is None for r in rows)
