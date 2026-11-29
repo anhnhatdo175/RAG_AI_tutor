@@ -10,7 +10,8 @@ record, the metrics of P3-02 with the checkers of ``lmsrag.llm_eval``:
   H7 outcome, so a condition cannot gain by failing on hard requests;
 * ``grounding_nli`` / ``grounding_judge``: share of the claims (sentences of prompt and hints) supported by the
   retrieved chunks (NLI max entailment >= ``nli_threshold``; LLM-judge verdict). C1 has no chunks: not applicable;
-* ``copied`` (longest common run >= 12 tokens or ROUGE-L >= 0.8 against a chunk), ``duplicate`` (another task of the
+* ``copied`` (longest common run >= 12 tokens or ROUGE-L >= 0.8 against a chunk), ``copied_exercise`` (the same,
+  but the shared run must also carry 2 numbers: the operands, not only template wording), ``duplicate`` (another task of the
   same skill, condition and seed with BGE cosine > 0.9), ``skill_covered`` (rule and judge agree it is the target
   skill; ``None`` when they disagree), ``leaked`` (Socratic: the answer appears in a tutor turn before the learner
   said it), Ollama seconds and tokens, ``truncated`` (a call stopped at ``num_predict``), retrieval seconds per query.
@@ -38,8 +39,8 @@ from lmsrag.llm_eval.text_metrics import copying_metrics, duplicate_pairs, socra
 from lmsrag.stats.bootstrap import holm, p_two_sided
 
 METRICS = ("json_valid", "retry_count", "normalized_safety", "insufficient_context", "has_task", "answer_correct",
-           "task_correct", "no_majority", "grounding_nli", "grounding_judge", "copied", "duplicate", "skill_rule",
-           "skill_judge", "skill_covered", "leaked", "generation_seconds", "ollama_seconds", "prompt_tokens",
+           "task_correct", "no_majority", "grounding_nli", "grounding_judge", "copied", "copied_exercise", "duplicate",
+           "skill_rule", "skill_judge", "skill_covered", "leaked", "generation_seconds", "ollama_seconds", "prompt_tokens",
            "output_tokens", "retrieval_seconds", "context_full", "truncated", "generated_difficulty", "target_difficulty")
 H7_PAIRS = (("H7a", "task_correct", "C3", "C2"), ("H7b", "task_correct", "C3", "C1"),
             ("H7c", "grounding", "C3", "C2"))
@@ -87,7 +88,7 @@ def record_metrics(gen: dict[str, Any], solver: dict | None, judge: dict | None,
         "target_difficulty": gen.get("target_difficulty"),
     })
     empty = {key: None for key in ("answer_correct", "no_majority", "grounding_nli", "grounding_judge", "copied",
-                                   "skill_rule", "skill_judge", "skill_covered", "leaked", "generated_difficulty")}
+                                   "copied_exercise", "skill_rule", "skill_judge", "skill_covered", "leaked", "generated_difficulty")}
     row.update(empty)
     row["task_correct"] = False
     if task is None:
@@ -102,8 +103,10 @@ def record_metrics(gen: dict[str, Any], solver: dict | None, judge: dict | None,
         if judge and judge.get("claims") is not None:
             row["grounding_judge"] = _share([c["supported"] for c in judge["claims"]])
         copy = cfg["copy"]
-        row["copied"] = copying_metrics(str(task["prompt"]), gen["docs"], min_common_tokens=int(copy["min_common_tokens"]),
-                                        rouge_l_threshold=float(copy["rouge_l_threshold"]))["copied"]
+        copying = copying_metrics(str(task["prompt"]), gen["docs"], min_common_tokens=int(copy["min_common_tokens"]),
+                                  rouge_l_threshold=float(copy["rouge_l_threshold"]),
+                                  min_run_numbers=int(copy.get("min_run_numbers", 2)))
+        row["copied"], row["copied_exercise"] = copying["copied"], copying["copied_exercise"]
     # subject "khan:..." lets every rule apply (generated tasks have no MATH subject or level)
     rule_tag = mapper.tag_text(str(task["prompt"]), "khan:generated", None, False)[0] if mapper else None
     row["skill_rule"] = rule_tag == gen["skill_tag"] if mapper else None

@@ -10,6 +10,7 @@ C1,all,no_majority,0.0,,1,19
 C1,all,grounding_nli,,,0,0
 C1,all,grounding_judge,,,0,0
 C1,all,copied,,,0,0
+C1,all,copied_exercise,,,0,0
 C1,all,duplicate,0.8947,,1,19
 C1,all,skill_rule,0.7368,,1,19
 C1,all,skill_judge,1.0,,1,19
@@ -35,6 +36,7 @@ C2,all,no_majority,0.0,,1,15
 C2,all,grounding_nli,0.5667,,1,15
 C2,all,grounding_judge,0.7667,,1,15
 C2,all,copied,0.3333,,1,15
+C2,all,copied_exercise,0.0,,1,15
 C2,all,duplicate,0.8667,,1,15
 C2,all,skill_rule,0.7333,,1,15
 C2,all,skill_judge,1.0,,1,15
@@ -60,6 +62,7 @@ C3,all,no_majority,0.05,,1,20
 C3,all,grounding_nli,0.6333,,1,20
 C3,all,grounding_judge,0.725,,1,20
 C3,all,copied,0.55,,1,20
+C3,all,copied_exercise,0.0,,1,20
 C3,all,duplicate,0.7,,1,20
 C3,all,skill_rule,0.7,,1,20
 C3,all,skill_judge,0.95,,1,20
@@ -85,6 +88,7 @@ C1,practice,no_majority,0.0,,1,10
 C1,practice,grounding_nli,,,0,0
 C1,practice,grounding_judge,,,0,0
 C1,practice,copied,,,0,0
+C1,practice,copied_exercise,,,0,0
 C1,practice,duplicate,0.9,,1,10
 C1,practice,skill_rule,0.7,,1,10
 C1,practice,skill_judge,1.0,,1,10
@@ -110,6 +114,7 @@ C2,practice,no_majority,0.0,,1,10
 C2,practice,grounding_nli,0.5,,1,10
 C2,practice,grounding_judge,0.75,,1,10
 C2,practice,copied,0.4,,1,10
+C2,practice,copied_exercise,0.0,,1,10
 C2,practice,duplicate,0.8,,1,10
 C2,practice,skill_rule,0.8,,1,10
 C2,practice,skill_judge,1.0,,1,10
@@ -135,6 +140,7 @@ C3,practice,no_majority,0.0,,1,10
 C3,practice,grounding_nli,0.6583,,1,10
 C3,practice,grounding_judge,0.6917,,1,10
 C3,practice,copied,0.5,,1,10
+C3,practice,copied_exercise,0.0,,1,10
 C3,practice,duplicate,0.6,,1,10
 C3,practice,skill_rule,0.7,,1,10
 C3,practice,skill_judge,0.9,,1,10
@@ -160,6 +166,7 @@ C1,socratic,no_majority,0.0,,1,9
 C1,socratic,grounding_nli,,,0,0
 C1,socratic,grounding_judge,,,0,0
 C1,socratic,copied,,,0,0
+C1,socratic,copied_exercise,,,0,0
 C1,socratic,duplicate,0.8889,,1,9
 C1,socratic,skill_rule,0.7778,,1,9
 C1,socratic,skill_judge,1.0,,1,9
@@ -185,6 +192,7 @@ C2,socratic,no_majority,0.0,,1,5
 C2,socratic,grounding_nli,0.7,,1,5
 C2,socratic,grounding_judge,0.8,,1,5
 C2,socratic,copied,0.2,,1,5
+C2,socratic,copied_exercise,0.0,,1,5
 C2,socratic,duplicate,1.0,,1,5
 C2,socratic,skill_rule,0.6,,1,5
 C2,socratic,skill_judge,1.0,,1,5
@@ -210,6 +218,7 @@ C3,socratic,no_majority,0.1,,1,10
 C3,socratic,grounding_nli,0.6083,,1,10
 C3,socratic,grounding_judge,0.7583,,1,10
 C3,socratic,copied,0.6,,1,10
+C3,socratic,copied_exercise,0.0,,1,10
 C3,socratic,duplicate,0.8,,1,10
 C3,socratic,skill_rule,0.7,,1,10
 C3,socratic,skill_judge,1.0,,1,10

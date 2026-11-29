@@ -54,33 +54,66 @@ def rouge_l_f1(left: Sequence[str], right: Sequence[str]) -> float:
     return 2 * precision * recall / (precision + recall) if precision + recall else 0.0
 
 
+_NUMBER_TOKEN = re.compile(r"\d+")
+
+
+def longest_common_run_tokens(left: Sequence[str], right: Sequence[str]) -> list[str]:
+    """The longest contiguous token sequence shared by ``left`` and ``right`` (the first one found)."""
+    row = [0] * (len(right) + 1)
+    longest, end = 0, 0
+    for i, left_token in enumerate(left, start=1):
+        previous = 0
+        for index, right_token in enumerate(right, start=1):
+            old = row[index]
+            row[index] = previous + 1 if left_token == right_token else 0
+            previous = old
+            if row[index] > longest:
+                longest, end = row[index], i
+    return list(left[end - longest:end])
+
+
 def copying_metrics(
     generated_problem: str,
     chunks: Sequence[str | dict[str, Any]],
     *,
     min_common_tokens: int = 12,
     rouge_l_threshold: float = 0.8,
+    min_run_numbers: int = 2,
 ) -> dict[str, Any]:
-    if min_common_tokens < 1 or not 0 <= rouge_l_threshold <= 1:
+    """``copied``: a shared run of ``min_common_tokens`` tokens or ROUGE-L >= threshold against a chunk (P3-02).
+
+    ``copied_exercise`` is stricter: the shared run must also carry ``min_run_numbers`` numbers, i.e. the operands
+    of the source problem, or ROUGE-L reaches the threshold. In the Kaggle pilots every ``copied`` hit of C2/C3 was
+    template wording with new numbers ("Express your answer as an ordered pair", the quadratic formula in LaTeX),
+    which ``copied`` counts and ``copied_exercise`` does not.
+    """
+    if min_common_tokens < 1 or not 0 <= rouge_l_threshold <= 1 or min_run_numbers < 0:
         raise ValueError("Copy thresholds must be positive and within [0, 1]")
     generated_tokens = tokenize(generated_problem)
     best: dict[str, Any] = {"chunk_id": None, "common_tokens": 0, "rouge_l": 0.0}
+    exercise = False
     for chunk in chunks:
         text = chunk if isinstance(chunk, str) else chunk.get("text")
         if not isinstance(text, str):
             raise ValueError("Every chunk must be a string or contain string text")
         source_tokens = tokenize(text)
-        common = longest_common_run(generated_tokens, source_tokens)
+        run = longest_common_run_tokens(generated_tokens, source_tokens)
+        common = len(run)
         rouge = rouge_l_f1(generated_tokens, source_tokens)
+        run_numbers = sum(1 for token in run if _NUMBER_TOKEN.fullmatch(token))
+        exercise = exercise or rouge >= rouge_l_threshold or (
+            common >= min_common_tokens and run_numbers >= min_run_numbers)
         if (common, rouge) > (best["common_tokens"], best["rouge_l"]):
             best = {
                 "chunk_id": None if isinstance(chunk, str) else chunk.get("doc_id", chunk.get("chunk_id")),
                 "common_tokens": common,
                 "rouge_l": rouge,
+                "run_numbers": run_numbers,
             }
     return {
         **best,
         "copied": best["common_tokens"] >= min_common_tokens or best["rouge_l"] >= rouge_l_threshold,
+        "copied_exercise": exercise,
     }
 
 

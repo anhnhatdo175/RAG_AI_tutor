@@ -396,6 +396,21 @@ def test_parallel_workers_write_each_request_once(tmp_path):
     assert all(r["error"] is None for r in rows)
 
 
+def test_copied_exercise_needs_the_operands_not_only_template_wording():
+    """Pilots: every copied C2/C3 task shared Khan template wording with new numbers; copied_exercise excludes those."""
+    from lmsrag.llm_eval.text_metrics import copying_metrics, longest_common_run_tokens
+
+    chunk = {"doc_id": "khan:midpoint#0", "text": "Problem: Find the midpoint of (2, 6) and (8, 4). Express your answer "
+             "as an ordered pair, $(x, y)$. Solution: (5, 5)."}
+    template = copying_metrics("Find the midpoint of (-4, 7) and (6, -3). Express your answer as an ordered pair, "
+                               "$(x, y)$.", [chunk])
+    assert template["copied"] is True and template["copied_exercise"] is False and template["run_numbers"] == 0
+    same = copying_metrics("Find the midpoint of (2, 6) and (8, 4). Express your answer as an ordered pair.", [chunk])
+    assert same["copied"] is True and same["copied_exercise"] is True and same["run_numbers"] >= 2
+    assert longest_common_run_tokens(list("xabcy"), list("zabcw")) == ["a", "b", "c"]
+    assert copying_metrics("Nothing alike here", [chunk])["copied_exercise"] is False
+
+
 def test_one_queue_for_all_conditions_and_seeds(tmp_path):
     """All condition x seed jobs share one queue; each row lands in its own file; Socratic jobs start first."""
     cfg = {**CFG, "runs_dir": tmp_path}
