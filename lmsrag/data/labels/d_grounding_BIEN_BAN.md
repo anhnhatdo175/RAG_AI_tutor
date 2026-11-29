@@ -12,9 +12,9 @@ Lưu lại để làm bằng chứng cho báo cáo. Các số trong tệp này t
 | Mẫu | 100 câu của đề và gợi ý: 50 của C2, 50 của C3, từ 68 bản ghi của lần chạy thử 6 (seed 0–1), mỗi bản ghi tối đa 2 câu, kèm tối đa 5 chunk truy xuất. Chỉ cân bằng theo điều kiện, không theo nhãn máy |
 | Seed | `data_seed` = 2026; thứ tự đã xáo trộn |
 | Sinh phiếu | `python -m lmsrag.llm_eval.human_eval sheets --sheet grounding --split dev`, ngày 29/11/2026; khóa ở `d_grounding_dev_key.csv` (điều kiện, NLI, LLM-judge; không gửi cho người chấm). Dấu sha256 của các tệp kết quả trong `d_grounding_dev_manifest.json` |
-| Câu hỏi | `supported`: `có` / `không` / `–` (không có nội dung toán để kiểm). Rubric v1 lúc chấm, v1.1 khi phân xử (mục 4) |
+| Câu hỏi | `supported`: `có` / `không` / `–` (không có nội dung toán để kiểm). Rubric v1 lúc chấm và lúc phân xử; v1.2 ghi lại cách đã thống nhất khi phân xử (mục 4–5) |
 | Người chấm | Người 1: Nhật Anh (`d_grounding_dev_nguoi1.csv`); Người 2: Dương (`d_grounding_dev_nguoi2.csv`); chấm độc lập |
-| Phân xử | Hai người chấm cùng điền `final` cho các câu khác nhau; Người 3 không quyết |
+| Phân xử | Dự kiến: hai người chấm cùng điền `final`, Người 3 không quyết. Thực tế: một buổi ngồi chung của cả ba người (mục 5) |
 
 ## 2. Tệp đã nộp
 
@@ -48,7 +48,7 @@ nguồn: ở 78 câu còn lại hai người khớp hoàn toàn (76 `có`, 2 `�
 ## 4. Vấn đề và quyết định (29/11/2026, trước khi phân xử)
 
 **Nhãn người gần như chỉ có một giá trị.** Không câu nào cả hai người cùng chấm `không`; trong 200 lượt chấm chỉ có một
-`không` (g089), và theo v1.1 câu đó là `–`. So với một nhãn gần như hằng số, κ của NLI và của LLM-judge đều xấp xỉ 0,
+`không` (g089). So với một nhãn gần như hằng số, κ của NLI và của LLM-judge đều xấp xỉ 0,
 nên quy tắc ghi trước ("κ cao hơn thắng") không phân biệt được hai chỉ số; kết quả sẽ do một câu quyết định.
 
 **Không làm phiếu bổ sung.** Đã tính lấy thêm khoảng 60 câu `dev`, cân bằng theo bốn ô NLI có/không × judge có/không,
@@ -58,9 +58,10 @@ NLI không, judge có 11; NLI có, judge không 3; cả hai không 3). Hơn nữ
 Câu thật sự không có căn cứ hiếm vì bài sinh ra bám sát dạng bài của chunk.
 
 **Quyết định của Người 3:**
-1. Rubric v1.1: câu chỉ dẫn cách trình bày đáp án là `–` (`d_grounding_HUONG_DAN.md`, mục 2). Nhãn đã chấm giữ
-   nguyên; hai người phân xử 22 câu theo v1.1.
-2. Quy tắc dự phòng, thêm vào quy tắc ghi trước: nếu nhãn cuối có ít hơn 10 câu `không` thì so **tỷ lệ khớp** với người
+1. Rubric v1.1 (push lúc 22:27): câu chỉ dẫn cách trình bày đáp án là `–`. **Không áp dụng:** buổi phân xử xong lúc
+   22:30 và làm từ bản v1 (commit 1741612), nên đã tự thống nhất một cách khác (mục 5). Rubric v1.2 thay dòng này bằng
+   cách đã thống nhất; nhãn đã chấm theo v1 giữ nguyên.
+2. Quy tắc dự phòng (v1.1, giữ ở v1.2), thêm vào quy tắc ghi trước: nếu nhãn cuối có ít hơn 10 câu `không` thì so **tỷ lệ khớp** với người
    thay cho κ; chênh không quá 0,02 thì vẫn giữ NLI (`GROUNDING_MIN_UNSUPPORTED` trong `human_eval.py`). Bảng kết quả
    báo thêm tỷ lệ máy báo nhầm (`false_alarm`: máy `không`, người `có`) và bỏ sót (`miss`: máy `có`, người `không`).
 3. Ghi thành kết quả: trong 100 câu ngẫu nhiên của C2 và C3, người chấm gần như không thấy câu nào thiếu căn cứ. Độ nhạy
@@ -69,8 +70,8 @@ Câu thật sự không có căn cứ hiếm vì bài sinh ra bám sát dạng b
 **Công khai:** khi đặt quy tắc dự phòng, Người 3 đã biết tỷ lệ máy chấm `có` trên 100 câu này (NLI 61%, LLM-judge 74%;
 ghi ở `reports/RESULTS.md` ngày 29/11, lúc sinh phiếu), và đã biết nhãn người gần như toàn `có`. Khi người gần như chỉ
 chấm `có`, tỷ lệ khớp gần bằng tỷ lệ máy chấm `có`, nên có thể đoán trước LLM-judge sẽ được chọn. Lý do đổi quy tắc là κ
-không có ý nghĩa khi nhãn người chỉ có một giá trị, không phải để chọn một chỉ số cụ thể. Chưa ai mở bảng so từng câu
-giữa người và máy (tệp khóa chưa mở) trước khi ghi quy tắc này.
+không có ý nghĩa khi nhãn người chỉ có một giá trị, không phải để chọn một chỉ số cụ thể. Bảng so từng câu giữa người
+và máy chưa được tính (lệnh `agree` chưa tới bước so với máy) trước khi ghi quy tắc này và trước khi chốt v1.2.
 
 **Hệ quả cho H7c (C3 bám nguồn hơn C2):** nếu người thấy cả C2 lẫn C3 gần như luôn bám nguồn, phần chênh C3 − C2 theo chỉ
 số tự động có thể chủ yếu đến từ việc máy báo nhầm khác nhau giữa hai điều kiện. Kết quả H7c phải được viết kèm tỷ lệ
@@ -78,7 +79,28 @@ số tự động có thể chủ yếu đến từ việc máy báo nhầm khá
 
 ## 5. Phân xử
 
-Chưa làm. Tệp `d_grounding_dev_adjudication.csv` có 22 dòng, cột `final` trống.
+Một buổi ngồi chung của Người 1, Người 2 và Người 3 ngày 29/11/2026, làm trên tệp `d_grounding_dev_adjudication.csv`
+của commit 1741612 (rubric v1). Tệp trả về lưu lúc 22:30, SHA-256
+`5d7ecf9e68ac067033c3702bbeffe348c38d7c0ebbec7b2c0c4cca068b8f3630`; chỉ cột `final` và `note_final` thay đổi, đủ 22
+dòng.
+
+**Khác với dự kiến:** card ghi Người 3 (người viết prompt) không quyết nhãn, nhưng Người 3 có mặt trong buổi phân xử.
+Nhãn ban đầu của 100 câu vẫn là của hai người chấm độc lập; chỉ 22 nhãn cuối được quyết trong buổi chung. Báo cáo ghi
+điều này như một giới hạn.
+
+**Cách đã thống nhất (thành rubric v1.2):** câu chỉ dẫn cách trình bày đáp án có nội dung để kiểm; `có` nếu tài liệu
+nêu đúng chỉ dẫn đó hoặc có đáp án đúng dạng đó, `không` nếu không. Câu cắt dở chấm phần có trong câu.
+
+| Lý do (theo `note_final`) | Câu | `final` |
+|---|---|---|
+| Chỉ dẫn trùng nguyên văn hoặc đúng dạng đáp án trong tài liệu | g001, g006, g008, g012, g014, g037, g045, g047, g049, g081, g095, g098 | `có` |
+| Dạng (a ± √b)/c có trong đáp án bài giải phương trình bậc hai | g003, g018, g020, g071 | `có` |
+| Đáp án trong tài liệu là phân số hoặc dạng rút gọn | g029, g052, g075 | `có` |
+| Câu cắt dở, là dữ kiện đề; có bài cùng dạng (trung điểm) | g027 | `có` |
+| Dạng ± √(giá trị)/mẫu (không có số hạng a) không có trong tài liệu | g036 | `không` |
+| Tài liệu chỉ làm tròn 4 chữ số, câu đòi 2 | g089 | `không` |
+
+Nhãn cuối của 100 câu: 96 `có`, 2 `không`, 2 `–`.
 
 ## 6. Kết quả so với máy
 

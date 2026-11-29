@@ -51,7 +51,8 @@ from lmsrag.llm_eval.text_metrics import socratic_answer_leakage
 LABELS = REPO / "lmsrag" / "data" / "labels"
 TABLES = REPO / "reports" / "tables"
 RATERS = ("nguoi1", "nguoi2")
-RUBRIC_VERSION = {"grounding": "v1.1", "difficulty": "v1", "socratic": "v1"}  # v1.1: answer-format lines are "–"
+# grounding v1.1: accuracy fallback; v1.2: answer-format lines rated as content, as adjudicated (d_grounding_BIEN_BAN.md)
+RUBRIC_VERSION = {"grounding": "v1.2", "difficulty": "v1", "socratic": "v1"}
 SHEETS = ("grounding", "difficulty", "socratic")
 SIZES = {"grounding": 100, "difficulty": 100, "socratic": 60}
 CONDITIONS = ("C1", "C2", "C3")
