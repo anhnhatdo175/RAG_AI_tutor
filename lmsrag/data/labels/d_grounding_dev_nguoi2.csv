@@ -1,5 +1,5 @@
 ﻿item,claim,supported,note,chunk_1,chunk_2,chunk_3,chunk_4,chunk_5,claim_tex
-g001,"Express your answer as an ordered pair, (x,y).",,,"Problem: Find the midpoint of the line segment between (-5,5) and (3,7). Express your answer as an ordered pair, (x,y).
+g001,"Express your answer as an ordered pair, (x,y).",có,,"Problem: Find the midpoint of the line segment between (-5,5) and (3,7). Express your answer as an ordered pair, (x,y).
 Solution: Applying the midpoint formula gives us ((-5+3)/(2),(5+7)/(2))=(-1,6).
 Answer: (-1,6)","Problem: Point A is at (-5, -8) and
 point B is at (4, 5) .
@@ -36,7 +36,7 @@ y = (1)/(2)(-1)
 y = -0.5
 The midpoint is (0.5, -0.5) .
 Answer: ( 0.5, -0.5 )","Express your answer as an ordered pair, $(x,y)$."
-g002,"Point A is at (-9, -5) and point B is at (-3, -1).",,,"Problem: Point A is at (-7, -6) and
+g002,"Point A is at (-9, -5) and point B is at (-3, -1).",có,,"Problem: Point A is at (-7, -6) and
 point M is at (-5, 0.5) .
 Point M is the midpoint of point A and point B .
 What are the coordinates of point B ?
@@ -85,7 +85,7 @@ Solution: The midpoint of đoạn PQ is ((5+(-3))/(2), (3+6)/(2)) = (1,(9)/(2)).
 Answer: (1,(9)/(2))","Problem: The midpoint of the line segment between (x,y) and (-9,1) is (3,-5). Find (x,y).
 Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).Solving (-9+x)/(2) =3 for x and solving (1+y)/(2)=-5 for y, we find the coordinates (x,y) to be (15,-11).
 Answer: (15,-11)","Point $\blue{A}$ is at $\blue{(-9, -5)}$ and point $\green{B}$ is at $\green{(-3, -1)}$."
-g003,"Provide the exact solutions in the form of x = (a ± √(b))/(c), where a, b, and c are integers.",,,"Problem: -4x^2-5x+2 = 0
+g003,"Provide the exact solutions in the form of x = (a ± √(b))/(c), where a, b, and c are integers.",có,,"Problem: -4x^2-5x+2 = 0
 Solve for x .
 x =-(5)/(9),1
 x =5 ± 3√(2)
@@ -185,7 +185,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution","Provide the exact solutions in the form of $x = \frac{a \pm \sqrt{b}}{c}$, where $a$, $b$, and $c$ are integers."
-g004,3(1)/(4) + 2(3)/(8) = ?,,,"Problem: (2)/(3) + (4)/(8) = ?
+g004,3(1)/(4) + 2(3)/(8) = ?,có,,"Problem: (2)/(3) + (4)/(8) = ?
 Solution: (2)/(3) (4)/(8) +
 (2 × 8)/(3 × 8) (4 × 3)/(8 × 3) +
 (16)/(24) (12)/(24) +
@@ -272,7 +272,7 @@ Solution: =
 1(23)/(24)
 
 Answer: 1.9583333333333333",$3\dfrac{1}{4} + 2\dfrac{3}{8} = {?}$
-g005,"Find the coordinates of (x, y).",,,"Problem: Point A is at (-7, -6) and
+g005,"Find the coordinates of (x, y).",có,,"Problem: Point A is at (-7, -6) and
 point M is at (-5, 0.5) .
 Point M is the midpoint of point A and point B .
 What are the coordinates of point B ?
@@ -299,7 +299,7 @@ Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).S
 Answer: (15,-11)","Problem: Given that M( 1, -6) is the midpoint of đoạn AB and A(-2, 1) is one endpoint, what is the sum of the coordinates of point B?
 Solution: Call the coordinates of point B (x,y). The coordinates of a midpoint are the average of the coordinates of the two endpoints, so we know that (-2+x)/(2) = 1 and (1+y)/(2) = -6. Solving for x and y gives x = 4 and y = -13. We take the sum of x and y for an answer of -9.
 Answer: -9","Find the coordinates of $(x, y)$."
-g006,"Express your answer as an ordered pair, (x, y).",,,"Problem: Point A is at (-5, -8) and
+g006,"Express your answer as an ordered pair, (x, y).",có,,"Problem: Point A is at (-5, -8) and
 point B is at (4, 5) .
 What is the midpoint of line segment đoạn AB ?
 ( , )
@@ -349,7 +349,7 @@ y = (1)/(2)(-7)
 y = -3.5
 The midpoint is (-7, -3.5) .
 Answer: ( -7, -3.5 )","Express your answer as an ordered pair, $(x, y)$."
-g007,Simplify the expression (2)/(5) + (3)/(10) - (1)/(4).,,,"Problem: What is (1)/(2) + (1)/(3)?
+g007,Simplify the expression (2)/(5) + (3)/(10) - (1)/(4).,có,,"Problem: What is (1)/(2) + (1)/(3)?
 Solution: We want to have the least common denominator, 2 · 3 = 6, in the denominator when we add the two fractions. We write one half as (1)/(2) · (3)/(3) = (3)/(6). Also, we write one third as (1)/(3) · (2)/(2) = (2)/(6). Adding these, we obtain (3)/(6) + (2)/(6) = (5)/(6), which is in the most simplified form. So, (1)/(2) + (1)/(3) = (5)/(6).
 Answer: (5)/(6)","[Problem: What is the value of (2-(4)/(3))+((1)/(2)-(3)/(4))? ...]
  =((2)/(3))+((1)/(2)-(3)/(4)).Next we simplify the second part of the expression by using a common denominator of 4: ((2)/(3))+((1)/(2)· (2)/(2)-(3)/(4))=((2)/(3))+((2-3)/(4)) 
@@ -374,7 +374,7 @@ Solution: We want to have the least common denominator, 6, in the denominator wh
 
 Adding this to (1)/(6), we obtain (1)/(6) + (2)/(6) = (3)/(6), which can be simplified further since 3 and 6 have a common divisor, 3. Dividing both the numerator and denominator by 3, we find that (3)/(6) = (1)/(2), which is in the most simplified form. So, (1)/(6) + (1)/(3) = (1)/(2).
 Answer: (1)/(2)",Simplify the expression $\frac{2}{5} + \frac{3}{10} - \frac{1}{4}$.
-g008,"Express your answer as an ordered pair, (x,y).",,,"Problem: Find the midpoint of the line segment between (-5,5) and (3,7). Express your answer as an ordered pair, (x,y).
+g008,"Express your answer as an ordered pair, (x,y).",có,,"Problem: Find the midpoint of the line segment between (-5,5) and (3,7). Express your answer as an ordered pair, (x,y).
 Solution: Applying the midpoint formula gives us ((-5+3)/(2),(5+7)/(2))=(-1,6).
 Answer: (-1,6)","Problem: Point A is at (-5, -8) and
 point B is at (4, 5) .
@@ -411,7 +411,7 @@ y = (1)/(2)(-1)
 y = -0.5
 The midpoint is (0.5, -0.5) .
 Answer: ( 0.5, -0.5 )","Express your answer as an ordered pair, $(x,y)$."
-g009,Write your answer in the form x = (-b ± √(b^2 - 4ac))/(2a) and simplify the expression.,,,"Problem: -x^2-5x-4 = 0
+g009,Write your answer in the form x = (-b ± √(b^2 - 4ac))/(2a) and simplify the expression.,có,,"Problem: -x^2-5x-4 = 0
 Solve for x .
 x =-(7)/(4),1
 x =-4,-1
@@ -501,7 +501,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Write your answer in the form $x = \dfrac{-b \pm \sqrt{b^2 - 4ac}}{2a}$ and simplify the expression.
-g010,Convert the decimal to a percent: 0.625,,,"Problem: Express the decimal as a percent.
+g010,Convert the decimal to a percent: 0.625,có,,"Problem: Express the decimal as a percent.
 0.55
 Solution: Rewrite the decimal as a fraction with a denominator of 100.
 0.55 = (55)/(100)
@@ -536,7 +536,7 @@ Solution: Rewrite the decimal as a fraction with a denominator of 100.
 107.8 per hundred = 107.8 per cent = 107.8 percent
 Another way to convert a decimal to a percent is to multiply by 100 (or move the decimal two places to the right) and add a percent sign.
 Answer: 1.078",Convert the decimal to a percent: 0.625
-g011,Write your answer in the form (-b ± √(b^2 - 4ac))/(2a).,,,"Problem: Describe the solutions to the following quadratic equation:
+g011,Write your answer in the form (-b ± √(b^2 - 4ac))/(2a).,có,,"Problem: Describe the solutions to the following quadratic equation:
 3x^2+6x+3 = 0
 One rational solution
 Two rational solutions
@@ -638,7 +638,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Write your answer in the form $\dfrac{-b \pm \sqrt{b^2 - 4ac}}{2a}$.
-g012,"Express your answer as an ordered pair, (x,y).",,,"Problem: Find the midpoint of the line segment between (-5,5) and (3,7). Express your answer as an ordered pair, (x,y).
+g012,"Express your answer as an ordered pair, (x,y).",có,,"Problem: Find the midpoint of the line segment between (-5,5) and (3,7). Express your answer as an ordered pair, (x,y).
 Solution: Applying the midpoint formula gives us ((-5+3)/(2),(5+7)/(2))=(-1,6).
 Answer: (-1,6)","Problem: What is the product of the coordinates of the midpoint of a line segment with endpoints at (1,1) and (-7,5)?
 Solution: We see that the midpoint has coordinates ((1 + (-7))/(2), (1+5)/(2)) = (-3, 3). Thus our desired answer is -3· 3 = -9.
@@ -649,7 +649,7 @@ Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).S
 Answer: (15,-11)","Problem: What is the sum of the coordinates of the midpoint of a line segment with endpoints at (3,1) and (5,1)?
 Solution: Since the midpoint of a segment has coordinates that are the average of the coordinates of the endpoints, we see that the midpoint has coordinates ((5+3)/(2), (1+1)/(2)) = (4,1). Thus our desired answer is 4 + 1 = 5.
 Answer: 5","Express your answer as an ordered pair, $(x,y)$."
-g013,"( , )",,,"Problem: Point A is at (-7, -6) and
+g013,"( , )",–,"Chỉ là chỗ trống định dạng, không có nội dung toán để kiểm.","Problem: Point A is at (-7, -6) and
 point M is at (-5, 0.5) .
 Point M is the midpoint of point A and point B .
 What are the coordinates of point B ?
@@ -698,7 +698,7 @@ Solution: The midpoint of đoạn PQ is ((5+(-3))/(2), (3+6)/(2)) = (1,(9)/(2)).
 Answer: (1,(9)/(2))","Problem: The midpoint of the line segment between (x,y) and (-9,1) is (3,-5). Find (x,y).
 Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).Solving (-9+x)/(2) =3 for x and solving (1+y)/(2)=-5 for y, we find the coordinates (x,y) to be (15,-11).
 Answer: (15,-11)","$($ , $)$"
-g014,Round to 4 decimal places if necessary.,,,"[Problem: Express the fraction as a decimal. Round to 4 decimal places if necessary. (65)/(9) ...]
+g014,Round to 4 decimal places if necessary.,có,,"[Problem: Express the fraction as a decimal. Round to 4 decimal places if necessary. (65)/(9) ...]
 a remainder of 2 How many times does 9 go into 20? 0 0 2 1 8 - 2 20÷9=2 with a remainder of 2 How many times does 9 go into 20? 0 0 2 1 8 - 2 20÷9=2 with a remainder of 2 How many times does 9 go into 20? 0 0 2 1 8 - 2 20÷9=2 with a remainder of 2 How many times does 9 go into 20? 0 0 2 2 1 8 - 2 2 20÷9=2 with a remainder of 2","Problem: Express the decimal as a percent.
 1.078
 Solution: Rewrite the decimal as a fraction with a denominator of 100.
@@ -738,7 +738,7 @@ Now we have:
 -0.1 - 0.8 - 1.375 = -2.275
 
 Answer: -2.275",Round to 4 decimal places if necessary.
-g015,"Find the midpoint of the line segment connecting the points (-2, 7) and (6, -3).",,,"Problem: Find the midpoint of the line segment between (-5,5) and (3,7). Express your answer as an ordered pair, (x,y).
+g015,"Find the midpoint of the line segment connecting the points (-2, 7) and (6, -3).",có,,"Problem: Find the midpoint of the line segment between (-5,5) and (3,7). Express your answer as an ordered pair, (x,y).
 Solution: Applying the midpoint formula gives us ((-5+3)/(2),(5+7)/(2))=(-1,6).
 Answer: (-1,6)","Problem: Point A is at (-5, -8) and
 point B is at (4, 5) .
@@ -775,7 +775,7 @@ y = (1)/(2)(-1)
 y = -0.5
 The midpoint is (0.5, -0.5) .
 Answer: ( 0.5, -0.5 )","Find the midpoint of the line segment connecting the points $(-2, 7)$ and $(6, -3)$."
-g016,Point M is the midpoint of point A and point B.,,,"Problem: Point A is at (-7, -6) and
+g016,Point M is the midpoint of point A and point B.,có,,"Problem: Point A is at (-7, -6) and
 point M is at (-5, 0.5) .
 Point M is the midpoint of point A and point B .
 What are the coordinates of point B ?
@@ -802,7 +802,7 @@ Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).S
 Answer: (15,-11)","Problem: Given that M( 1, -6) is the midpoint of đoạn AB and A(-2, 1) is one endpoint, what is the sum of the coordinates of point B?
 Solution: Call the coordinates of point B (x,y). The coordinates of a midpoint are the average of the coordinates of the two endpoints, so we know that (-2+x)/(2) = 1 and (1+y)/(2) = -6. Solving for x and y gives x = 4 and y = -13. We take the sum of x and y for an answer of -9.
 Answer: -9",Point $\purple{M}$ is the midpoint of point $\blue{A}$ and point $\green{B}$.
-g017,Convert the decimal 0.875 to a percent.,,,"Problem: Express the decimal as a percent.
+g017,Convert the decimal 0.875 to a percent.,có,,"Problem: Express the decimal as a percent.
 0.55
 Solution: Rewrite the decimal as a fraction with a denominator of 100.
 0.55 = (55)/(100)
@@ -837,7 +837,7 @@ Solution: 55 percent = 55 per cent = 55 per hundred
  = 0.55
 Another way to convert a percent to a decimal is to divide by 100 (or move the decimal two places to the left) and remove the percent sign.
 Answer: 0.55",Convert the decimal 0.875 to a percent.
-g018,"Write the answer in the form (a ± √(b))/(c), where a, b, and c are integers.",,,"Problem: Describe the solutions to the following quadratic equation:
+g018,"Write the answer in the form (a ± √(b))/(c), where a, b, and c are integers.",có,,"Problem: Describe the solutions to the following quadratic equation:
 3x^2+6x+3 = 0
 One rational solution
 Two rational solutions
@@ -959,7 +959,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution","Write the answer in the form $\dfrac{a \pm \sqrt{b}}{c}$, where $a$, $b$, and $c$ are integers."
-g019,What are the coordinates of point B?,,,"Problem: Point A is at (-7, -6) and
+g019,What are the coordinates of point B?,có,,"Problem: Point A is at (-7, -6) and
 point M is at (-5, 0.5) .
 Point M is the midpoint of point A and point B .
 What are the coordinates of point B ?
@@ -986,7 +986,7 @@ Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).S
 Answer: (15,-11)","Problem: Given that M( 1, -6) is the midpoint of đoạn AB and A(-2, 1) is one endpoint, what is the sum of the coordinates of point B?
 Solution: Call the coordinates of point B (x,y). The coordinates of a midpoint are the average of the coordinates of the two endpoints, so we know that (-2+x)/(2) = 1 and (1+y)/(2) = -6. Solving for x and y gives x = 4 and y = -13. We take the sum of x and y for an answer of -9.
 Answer: -9",What are the coordinates of point $B$?
-g020,"Provide the final answer in the form x = (a ± √(b))/(c), where a, b, and c are integers.",,,"Problem: -4x^2-5x+2 = 0
+g020,"Provide the final answer in the form x = (a ± √(b))/(c), where a, b, and c are integers.",có,,"Problem: -4x^2-5x+2 = 0
 Solve for x .
 x =-(5)/(9),1
 x =5 ± 3√(2)
@@ -1086,7 +1086,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution","Provide the final answer in the form $x = \frac{a \pm \sqrt{b}}{c}$, where $a$, $b$, and $c$ are integers."
-g021,Solve the quadratic equation 2x^2 + 8x + 6 = 0 using the quadratic formula.,,,"Problem: Describe the solutions to the following quadratic equation:
+g021,Solve the quadratic equation 2x^2 + 8x + 6 = 0 using the quadratic formula.,có,,"Problem: Describe the solutions to the following quadratic equation:
 x^2-4x+4 = 0
 One rational solution
 Two rational solutions
@@ -1208,7 +1208,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Solve the quadratic equation $2x^2 + 8x + 6 = 0$ using the quadratic formula.
-g022,Convert the fraction (12)/(20) to a decimal.,,,"Problem: Express the decimal as a percent.
+g022,Convert the fraction (12)/(20) to a decimal.,có,,"Problem: Express the decimal as a percent.
 1.078
 Solution: Rewrite the decimal as a fraction with a denominator of 100.
 1.078 = (107.8)/(100)
@@ -1240,7 +1240,7 @@ Solution: 4.94 can be represented as follows:
 = 4 + (9)/(10) + (4)/(100)
 = 4(94)/(100)
 Answer: 4.9399999999999995",Convert the fraction $\dfrac{12}{20}$ to a decimal.
-g023,Convert the decimal to a percent: 0.0875,,,"Problem: Express the decimal as a percent.
+g023,Convert the decimal to a percent: 0.0875,có,,"Problem: Express the decimal as a percent.
 1.078
 Solution: Rewrite the decimal as a fraction with a denominator of 100.
 1.078 = (107.8)/(100)
@@ -1278,7 +1278,7 @@ Solution: 0.0583 can be represented as follows.
 
 = (583)/(10000)
 Answer: 0.0583",Convert the decimal to a percent: 0.0875
-g024,Solve the quadratic equation 2x^2 + 8x + 6 = 0 using the quadratic formula.,,,"Problem: Describe the solutions to the following quadratic equation:
+g024,Solve the quadratic equation 2x^2 + 8x + 6 = 0 using the quadratic formula.,có,,"Problem: Describe the solutions to the following quadratic equation:
 x^2-4x+4 = 0
 One rational solution
 Two rational solutions
@@ -1400,7 +1400,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Solve the quadratic equation $2x^2 + 8x + 6 = 0$ using the quadratic formula.
-g025,Convert the decimal 0.25 to a percent.,,,"Problem: Express the decimal as a percent.
+g025,Convert the decimal 0.25 to a percent.,có,,"Problem: Express the decimal as a percent.
 0.55
 Solution: Rewrite the decimal as a fraction with a denominator of 100.
 0.55 = (55)/(100)
@@ -1435,7 +1435,7 @@ Solution: 55 percent = 55 per cent = 55 per hundred
  = 0.55
 Another way to convert a percent to a decimal is to divide by 100 (or move the decimal two places to the left) and remove the percent sign.
 Answer: 0.55",Convert the decimal $0.25$ to a percent.
-g026,Solve the quadratic equation 2x^2 - 8x + 6 = 0 using the quadratic formula.,,,"Problem: Describe the solutions to the following quadratic equation:
+g026,Solve the quadratic equation 2x^2 - 8x + 6 = 0 using the quadratic formula.,có,,"Problem: Describe the solutions to the following quadratic equation:
 3x^2+6x+3 = 0
 One rational solution
 Two rational solutions
@@ -1537,7 +1537,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Solve the quadratic equation $2x^2 - 8x + 6 = 0$ using the quadratic formula.
-g027,"Point A is at (-9, -5) and",,,"Problem: Point A is at (-7, -6) and
+g027,"Point A is at (-9, -5) and",có,,"Problem: Point A is at (-7, -6) and
 point M is at (-5, 0.5) .
 Point M is the midpoint of point A and point B .
 What are the coordinates of point B ?
@@ -1586,7 +1586,7 @@ Solution: The midpoint of đoạn PQ is ((5+(-3))/(2), (3+6)/(2)) = (1,(9)/(2)).
 Answer: (1,(9)/(2))","Problem: The midpoint of the line segment between (x,y) and (-9,1) is (3,-5). Find (x,y).
 Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).Solving (-9+x)/(2) =3 for x and solving (1+y)/(2)=-5 for y, we find the coordinates (x,y) to be (15,-11).
 Answer: (15,-11)","Point $\blue{A}$ is at $\blue{(-9, -5)}$ and"
-g028,Solve the quadratic equation 2x^2 + 8x + 6 = 0 using the quadratic formula.,,,"Problem: Describe the solutions to the following quadratic equation:
+g028,Solve the quadratic equation 2x^2 + 8x + 6 = 0 using the quadratic formula.,có,,"Problem: Describe the solutions to the following quadratic equation:
 3x^2+6x+3 = 0
 One rational solution
 Two rational solutions
@@ -1688,7 +1688,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Solve the quadratic equation $2x^2 + 8x + 6 = 0$ using the quadratic formula.
-g029,Write your answer as a simplified fraction.,,,"Problem: Describe the solutions to the following quadratic equation:
+g029,Write your answer as a simplified fraction.,có,,"Problem: Describe the solutions to the following quadratic equation:
 3x^2+6x+3 = 0
 One rational solution
 Two rational solutions
@@ -1810,7 +1810,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Write your answer as a simplified fraction.
-g030,"If point A is at (-4, 2) and point M is at (1, -3), what are the coordinates of point B?",,,"Problem: Point A is at (-7, -6) and
+g030,"If point A is at (-4, 2) and point M is at (1, -3), what are the coordinates of point B?",có,,"Problem: Point A is at (-7, -6) and
 point M is at (-5, 0.5) .
 Point M is the midpoint of point A and point B .
 What are the coordinates of point B ?
@@ -1837,7 +1837,7 @@ Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).S
 Answer: (15,-11)","Problem: Given that M( 1, -6) is the midpoint of đoạn AB and A(-2, 1) is one endpoint, what is the sum of the coordinates of point B?
 Solution: Call the coordinates of point B (x,y). The coordinates of a midpoint are the average of the coordinates of the two endpoints, so we know that (-2+x)/(2) = 1 and (1+y)/(2) = -6. Solving for x and y gives x = 4 and y = -13. We take the sum of x and y for an answer of -9.
 Answer: -9","If point $A$ is at $(-4, 2)$ and point $M$ is at $(1, -3)$, what are the coordinates of point $B$?"
-g031,3(1)/(4) + 2(3)/(8) = ?,,,"Problem: (2)/(3) + (4)/(8) = ?
+g031,3(1)/(4) + 2(3)/(8) = ?,có,,"Problem: (2)/(3) + (4)/(8) = ?
 Solution: (2)/(3) (4)/(8) +
 (2 × 8)/(3 × 8) (4 × 3)/(8 × 3) +
 (16)/(24) (12)/(24) +
@@ -1924,7 +1924,7 @@ Solution: =
 1(23)/(24)
 
 Answer: 1.9583333333333333",$3\dfrac{1}{4} + 2\dfrac{3}{8} = {?}$
-g032,Write your answer in the form x = (-b ± √(b^2 - 4ac))/(2a) and simplify it completely.,,,"Problem: Describe the solutions to the following quadratic equation:
+g032,Write your answer in the form x = (-b ± √(b^2 - 4ac))/(2a) and simplify it completely.,có,,"Problem: Describe the solutions to the following quadratic equation:
 3x^2+6x+3 = 0
 One rational solution
 Two rational solutions
@@ -2026,7 +2026,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Write your answer in the form $x = \dfrac{-b \pm \sqrt{b^2 - 4ac}}{2a}$ and simplify it completely.
-g033,Solve the quadratic equation 2x^2 + 8x + 6 = 0 using the quadratic formula.,,,"Problem: -x^2-5x-4 = 0
+g033,Solve the quadratic equation 2x^2 + 8x + 6 = 0 using the quadratic formula.,có,,"Problem: -x^2-5x-4 = 0
 Solve for x .
 x =-(7)/(4),1
 x =-4,-1
@@ -2116,7 +2116,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Solve the quadratic equation $2x^2 + 8x + 6 = 0$ using the quadratic formula.
-g034,Solve the quadratic equation 2x^2 + 8x + 6 = 0 using the quadratic formula.,,,"Problem: Describe the solutions to the following quadratic equation:
+g034,Solve the quadratic equation 2x^2 + 8x + 6 = 0 using the quadratic formula.,có,,"Problem: Describe the solutions to the following quadratic equation:
 3x^2+6x+3 = 0
 One rational solution
 Two rational solutions
@@ -2218,7 +2218,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Solve the quadratic equation $2x^2 + 8x + 6 = 0$ using the quadratic formula.
-g035,"Find the midpoint of the line segment between (-2, 4) and (6, -6).",,,"Problem: Find the midpoint of the line segment between (-5,5) and (3,7). Express your answer as an ordered pair, (x,y).
+g035,"Find the midpoint of the line segment between (-2, 4) and (6, -6).",có,,"Problem: Find the midpoint of the line segment between (-5,5) and (3,7). Express your answer as an ordered pair, (x,y).
 Solution: Applying the midpoint formula gives us ((-5+3)/(2),(5+7)/(2))=(-1,6).
 Answer: (-1,6)","Problem: What is the product of the coordinates of the midpoint of a line segment with endpoints at (1,1) and (-7,5)?
 Solution: We see that the midpoint has coordinates ((1 + (-7))/(2), (1+5)/(2)) = (-3, 3). Thus our desired answer is -3· 3 = -9.
@@ -2229,7 +2229,7 @@ Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).S
 Answer: (15,-11)","Problem: What is the sum of the coordinates of the midpoint of a line segment with endpoints at (3,1) and (5,1)?
 Solution: Since the midpoint of a segment has coordinates that are the average of the coordinates of the endpoints, we see that the midpoint has coordinates ((5+3)/(2), (1+1)/(2)) = (4,1). Thus our desired answer is 4 + 1 = 5.
 Answer: 5","Find the midpoint of the line segment between $(-2, 4)$ and $(6, -6)$."
-g036,Provide the solutions in the form x = (± √(value))/(denominator).,,,"Problem: -4x^2-5x+2 = 0
+g036,Provide the solutions in the form x = (± √(value))/(denominator).,có,,"Problem: -4x^2-5x+2 = 0
 Solve for x .
 x =-(5)/(9),1
 x =5 ± 3√(2)
@@ -2329,7 +2329,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Provide the solutions in the form $x = \dfrac{\pm \sqrt{\text{value}}}{\text{denominator}}$.
-g037,"Express your answer as an ordered pair, (x, y).",,,"Problem: Point A is at (-5, -8) and
+g037,"Express your answer as an ordered pair, (x, y).",có,,"Problem: Point A is at (-5, -8) and
 point B is at (4, 5) .
 What is the midpoint of line segment đoạn AB ?
 ( , )
@@ -2379,7 +2379,7 @@ y = (1)/(2)(-7)
 y = -3.5
 The midpoint is (-7, -3.5) .
 Answer: ( -7, -3.5 )","Express your answer as an ordered pair, $(x, y)$."
-g038,Solve the quadratic equation 2x^2 + 8x + 6 = 0 using the quadratic formula.,,,"Problem: Describe the solutions to the following quadratic equation:
+g038,Solve the quadratic equation 2x^2 + 8x + 6 = 0 using the quadratic formula.,có,,"Problem: Describe the solutions to the following quadratic equation:
 3x^2+6x+3 = 0
 One rational solution
 Two rational solutions
@@ -2481,7 +2481,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Solve the quadratic equation $2x^2 + 8x + 6 = 0$ using the quadratic formula.
-g039,Convert the decimal 0.0625 to a percent.,,,"Problem: Express the decimal as a percent.
+g039,Convert the decimal 0.0625 to a percent.,có,,"Problem: Express the decimal as a percent.
 1.078
 Solution: Rewrite the decimal as a fraction with a denominator of 100.
 1.078 = (107.8)/(100)
@@ -2519,7 +2519,7 @@ Solution: 0.0583 can be represented as follows.
 
 = (583)/(10000)
 Answer: 0.0583",Convert the decimal $0.0625$ to a percent.
-g040,"What is the midpoint of the line segment connecting points (-10, 2) and (6, -6)?",,,"Problem: Point A is at (-5, -8) and
+g040,"What is the midpoint of the line segment connecting points (-10, 2) and (6, -6)?",có,,"Problem: Point A is at (-5, -8) and
 point B is at (4, 5) .
 What is the midpoint of line segment đoạn AB ?
 ( , )
@@ -2569,7 +2569,7 @@ y = (1)/(2)(-7)
 y = -3.5
 The midpoint is (-7, -3.5) .
 Answer: ( -7, -3.5 )","What is the midpoint of the line segment connecting points $(-10, 2)$ and $(6, -6)$?"
-g041,Solve the quadratic equation 2x^2 + 8x + 6 = 0 using the quadratic formula.,,,"Problem: Describe the solutions to the following quadratic equation:
+g041,Solve the quadratic equation 2x^2 + 8x + 6 = 0 using the quadratic formula.,có,,"Problem: Describe the solutions to the following quadratic equation:
 x^2-4x+4 = 0
 One rational solution
 Two rational solutions
@@ -2691,7 +2691,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Solve the quadratic equation $2x^2 + 8x + 6 = 0$ using the quadratic formula.
-g042,"Find the midpoint of the line segment between (-2, 4) and (6, -2).",,,"Problem: Find the midpoint of the line segment between (-5,5) and (3,7). Express your answer as an ordered pair, (x,y).
+g042,"Find the midpoint of the line segment between (-2, 4) and (6, -2).",có,,"Problem: Find the midpoint of the line segment between (-5,5) and (3,7). Express your answer as an ordered pair, (x,y).
 Solution: Applying the midpoint formula gives us ((-5+3)/(2),(5+7)/(2))=(-1,6).
 Answer: (-1,6)","Problem: What is the product of the coordinates of the midpoint of a line segment with endpoints at (1,1) and (-7,5)?
 Solution: We see that the midpoint has coordinates ((1 + (-7))/(2), (1+5)/(2)) = (-3, 3). Thus our desired answer is -3· 3 = -9.
@@ -2702,7 +2702,7 @@ Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).S
 Answer: (15,-11)","Problem: What is the sum of the coordinates of the midpoint of a line segment with endpoints at (3,1) and (5,1)?
 Solution: Since the midpoint of a segment has coordinates that are the average of the coordinates of the endpoints, we see that the midpoint has coordinates ((5+3)/(2), (1+1)/(2)) = (4,1). Thus our desired answer is 4 + 1 = 5.
 Answer: 5","Find the midpoint of the line segment between $(-2, 4)$ and $(6, -2)$."
-g043,Solve the quadratic equation 2x^2 + 8x + 6 = 0 using the quadratic formula.,,,"Problem: -x^2-5x-4 = 0
+g043,Solve the quadratic equation 2x^2 + 8x + 6 = 0 using the quadratic formula.,có,,"Problem: -x^2-5x-4 = 0
 Solve for x .
 x =-(7)/(4),1
 x =-4,-1
@@ -2792,7 +2792,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Solve the quadratic equation $2x^2 + 8x + 6 = 0$ using the quadratic formula.
-g044,Solve the quadratic equation 2x^2 + 10x + 8 = 0 for x.,,,"Problem: -x^2-5x-4 = 0
+g044,Solve the quadratic equation 2x^2 + 10x + 8 = 0 for x.,có,,"Problem: -x^2-5x-4 = 0
 Solve for x .
 x =-(7)/(4),1
 x =-4,-1
@@ -2882,7 +2882,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Solve the quadratic equation $2x^2 + 10x + 8 = 0$ for $x$.
-g045,"Express your answer as an ordered pair, (x,y).",,,"Problem: Find the midpoint of the line segment between (-5,5) and (3,7). Express your answer as an ordered pair, (x,y).
+g045,"Express your answer as an ordered pair, (x,y).",có,,"Problem: Find the midpoint of the line segment between (-5,5) and (3,7). Express your answer as an ordered pair, (x,y).
 Solution: Applying the midpoint formula gives us ((-5+3)/(2),(5+7)/(2))=(-1,6).
 Answer: (-1,6)","Problem: What is the product of the coordinates of the midpoint of a line segment with endpoints at (1,1) and (-7,5)?
 Solution: We see that the midpoint has coordinates ((1 + (-7))/(2), (1+5)/(2)) = (-3, 3). Thus our desired answer is -3· 3 = -9.
@@ -2893,7 +2893,7 @@ Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).S
 Answer: (15,-11)","Problem: What is the sum of the coordinates of the midpoint of a line segment with endpoints at (3,1) and (5,1)?
 Solution: Since the midpoint of a segment has coordinates that are the average of the coordinates of the endpoints, we see that the midpoint has coordinates ((5+3)/(2), (1+1)/(2)) = (4,1). Thus our desired answer is 4 + 1 = 5.
 Answer: 5","Express your answer as an ordered pair, $(x,y)$."
-g046,"Find the midpoint of the line segment between (-7, 2) and (9, -4).",,,"Problem: Find the midpoint of the line segment between (-5,5) and (3,7). Express your answer as an ordered pair, (x,y).
+g046,"Find the midpoint of the line segment between (-7, 2) and (9, -4).",có,,"Problem: Find the midpoint of the line segment between (-5,5) and (3,7). Express your answer as an ordered pair, (x,y).
 Solution: Applying the midpoint formula gives us ((-5+3)/(2),(5+7)/(2))=(-1,6).
 Answer: (-1,6)","Problem: What is the product of the coordinates of the midpoint of a line segment with endpoints at (1,1) and (-7,5)?
 Solution: We see that the midpoint has coordinates ((1 + (-7))/(2), (1+5)/(2)) = (-3, 3). Thus our desired answer is -3· 3 = -9.
@@ -2904,7 +2904,7 @@ Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).S
 Answer: (15,-11)","Problem: What is the sum of the coordinates of the midpoint of a line segment with endpoints at (3,1) and (5,1)?
 Solution: Since the midpoint of a segment has coordinates that are the average of the coordinates of the endpoints, we see that the midpoint has coordinates ((5+3)/(2), (1+1)/(2)) = (4,1). Thus our desired answer is 4 + 1 = 5.
 Answer: 5","Find the midpoint of the line segment between $(-7, 2)$ and $(9, -4)$."
-g047,"Express your answer as an ordered pair, (x,y).",,,"Problem: Find the midpoint of the line segment between (-5,5) and (3,7). Express your answer as an ordered pair, (x,y).
+g047,"Express your answer as an ordered pair, (x,y).",có,,"Problem: Find the midpoint of the line segment between (-5,5) and (3,7). Express your answer as an ordered pair, (x,y).
 Solution: Applying the midpoint formula gives us ((-5+3)/(2),(5+7)/(2))=(-1,6).
 Answer: (-1,6)","Problem: What is the product of the coordinates of the midpoint of a line segment with endpoints at (1,1) and (-7,5)?
 Solution: We see that the midpoint has coordinates ((1 + (-7))/(2), (1+5)/(2)) = (-3, 3). Thus our desired answer is -3· 3 = -9.
@@ -2915,7 +2915,7 @@ Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).S
 Answer: (15,-11)","Problem: What is the sum of the coordinates of the midpoint of a line segment with endpoints at (3,1) and (5,1)?
 Solution: Since the midpoint of a segment has coordinates that are the average of the coordinates of the endpoints, we see that the midpoint has coordinates ((5+3)/(2), (1+1)/(2)) = (4,1). Thus our desired answer is 4 + 1 = 5.
 Answer: 5","Express your answer as an ordered pair, $(x,y)$."
-g048,What is the value of ((3)/(4)-(1)/(6))+((5)/(8)-(2)/(3))?,,,"Problem: What is (1)/(2) + (1)/(3)?
+g048,What is the value of ((3)/(4)-(1)/(6))+((5)/(8)-(2)/(3))?,có,,"Problem: What is (1)/(2) + (1)/(3)?
 Solution: We want to have the least common denominator, 2 · 3 = 6, in the denominator when we add the two fractions. We write one half as (1)/(2) · (3)/(3) = (3)/(6). Also, we write one third as (1)/(3) · (2)/(2) = (2)/(6). Adding these, we obtain (3)/(6) + (2)/(6) = (5)/(6), which is in the most simplified form. So, (1)/(2) + (1)/(3) = (5)/(6).
 Answer: (5)/(6)","[Problem: What is the value of (2-(4)/(3))+((1)/(2)-(3)/(4))? ...]
  =((2)/(3))+((1)/(2)-(3)/(4)).Next we simplify the second part of the expression by using a common denominator of 4: ((2)/(3))+((1)/(2)· (2)/(2)-(3)/(4))=((2)/(3))+((2-3)/(4)) 
@@ -2940,7 +2940,7 @@ Solution: We want to have the least common denominator, 6, in the denominator wh
 
 Adding this to (1)/(6), we obtain (1)/(6) + (2)/(6) = (3)/(6), which can be simplified further since 3 and 6 have a common divisor, 3. Dividing both the numerator and denominator by 3, we find that (3)/(6) = (1)/(2), which is in the most simplified form. So, (1)/(6) + (1)/(3) = (1)/(2).
 Answer: (1)/(2)",What is the value of $\left(\frac{3}{4}-\frac{1}{6}\right)+\left(\frac{5}{8}-\frac{2}{3}\right)$?
-g049,"Express your answer as an ordered pair, (x,y).",,,"Problem: Find the midpoint of the line segment between (-5,5) and (3,7). Express your answer as an ordered pair, (x,y).
+g049,"Express your answer as an ordered pair, (x,y).",có,,"Problem: Find the midpoint of the line segment between (-5,5) and (3,7). Express your answer as an ordered pair, (x,y).
 Solution: Applying the midpoint formula gives us ((-5+3)/(2),(5+7)/(2))=(-1,6).
 Answer: (-1,6)","Problem: Point A is at (-5, -8) and
 point B is at (4, 5) .
@@ -2977,7 +2977,7 @@ y = (1)/(2)(-1)
 y = -0.5
 The midpoint is (0.5, -0.5) .
 Answer: ( 0.5, -0.5 )","Express your answer as an ordered pair, $(x,y)$."
-g050,Write your answer in the form (-b ± √(b^2 - 4ac))/(2a).,,,"Problem: Describe the solutions to the following quadratic equation:
+g050,Write your answer in the form (-b ± √(b^2 - 4ac))/(2a).,có,,"Problem: Describe the solutions to the following quadratic equation:
 3x^2+6x+3 = 0
 One rational solution
 Two rational solutions
@@ -3079,7 +3079,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Write your answer in the form $\dfrac{-b \pm \sqrt{b^2 - 4ac}}{2a}$.
-g051,Point M is the midpoint of point A and point B.,,,"Problem: Point A is at (-7, -6) and
+g051,Point M is the midpoint of point A and point B.,có,,"Problem: Point A is at (-7, -6) and
 point M is at (-5, 0.5) .
 Point M is the midpoint of point A and point B .
 What are the coordinates of point B ?
@@ -3106,7 +3106,7 @@ Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).S
 Answer: (15,-11)","Problem: Given that M( 1, -6) is the midpoint of đoạn AB and A(-2, 1) is one endpoint, what is the sum of the coordinates of point B?
 Solution: Call the coordinates of point B (x,y). The coordinates of a midpoint are the average of the coordinates of the two endpoints, so we know that (-2+x)/(2) = 1 and (1+y)/(2) = -6. Solving for x and y gives x = 4 and y = -13. We take the sum of x and y for an answer of -9.
 Answer: -9",Point $\purple{M}$ is the midpoint of point $\blue{A}$ and point $\green{B}$.
-g052,Write your answer in the form of x = (numerator)/(denominator).,,,"Problem: Describe the solutions to the following quadratic equation:
+g052,Write your answer in the form of x = (numerator)/(denominator).,có,,"Problem: Describe the solutions to the following quadratic equation:
 x^2-4x+4 = 0
 One rational solution
 Two rational solutions
@@ -3228,7 +3228,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Write your answer in the form of $x = \frac{\text{numerator}}{\text{denominator}}$.
-g053,Solve the quadratic equation 2x^2 + 10x - 8 = 0 using the quadratic formula.,,,"Problem: -4x^2-5x+2 = 0
+g053,Solve the quadratic equation 2x^2 + 10x - 8 = 0 using the quadratic formula.,có,,"Problem: -4x^2-5x+2 = 0
 Solve for x .
 x =-(5)/(9),1
 x =5 ± 3√(2)
@@ -3328,7 +3328,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Solve the quadratic equation $2x^2 + 10x - 8 = 0$ using the quadratic formula.
-g054,What is the value of ((3)/(4) - (1)/(6)) + ((2)/(5) - (1)/(3))?,,,"Problem: What is (1)/(2) + (1)/(3)?
+g054,What is the value of ((3)/(4) - (1)/(6)) + ((2)/(5) - (1)/(3))?,có,,"Problem: What is (1)/(2) + (1)/(3)?
 Solution: We want to have the least common denominator, 2 · 3 = 6, in the denominator when we add the two fractions. We write one half as (1)/(2) · (3)/(3) = (3)/(6). Also, we write one third as (1)/(3) · (2)/(2) = (2)/(6). Adding these, we obtain (3)/(6) + (2)/(6) = (5)/(6), which is in the most simplified form. So, (1)/(2) + (1)/(3) = (5)/(6).
 Answer: (5)/(6)","[Problem: What is the value of (2-(4)/(3))+((1)/(2)-(3)/(4))? ...]
  =((2)/(3))+((1)/(2)-(3)/(4)).Next we simplify the second part of the expression by using a common denominator of 4: ((2)/(3))+((1)/(2)· (2)/(2)-(3)/(4))=((2)/(3))+((2-3)/(4)) 
@@ -3353,7 +3353,7 @@ Solution: We want to have the least common denominator, 6, in the denominator wh
 
 Adding this to (1)/(6), we obtain (1)/(6) + (2)/(6) = (3)/(6), which can be simplified further since 3 and 6 have a common divisor, 3. Dividing both the numerator and denominator by 3, we find that (3)/(6) = (1)/(2), which is in the most simplified form. So, (1)/(6) + (1)/(3) = (1)/(2).
 Answer: (1)/(2)",What is the value of $\left(\frac{3}{4} - \frac{1}{6}\right) + \left(\frac{2}{5} - \frac{1}{3}\right)$?
-g055,"What is the midpoint of the line segment connecting points (-10, 2) and (6, -12)?",,,"Problem: Point A is at (-5, -8) and
+g055,"What is the midpoint of the line segment connecting points (-10, 2) and (6, -12)?",có,,"Problem: Point A is at (-5, -8) and
 point B is at (4, 5) .
 What is the midpoint of line segment đoạn AB ?
 ( , )
@@ -3403,7 +3403,7 @@ y = (1)/(2)(-7)
 y = -3.5
 The midpoint is (-7, -3.5) .
 Answer: ( -7, -3.5 )","What is the midpoint of the line segment connecting points $(-10, 2)$ and $(6, -12)$?"
-g056,Convert the decimal 0.925 to a percent.,,,"Problem: Express the decimal as a percent.
+g056,Convert the decimal 0.925 to a percent.,có,,"Problem: Express the decimal as a percent.
 0.778
 Solution: Rewrite the decimal as a fraction with a denominator of 100.
 0.778 = (77.8)/(100)
@@ -3462,7 +3462,7 @@ Solution: Rewrite the decimal as a fraction with a denominator of 100.
 55 per hundred = 55 per cent = 55 percent
 Another way to convert a decimal to a percent is to multiply by 100 (or move the decimal two places to the right) and add a percent sign.
 Answer: 0.55",Convert the decimal $0.925$ to a percent.
-g057,"Find the midpoint of the line segment connecting the points (-7, 2) and (9, -6).",,,"Problem: Find the midpoint of the line segment between (-5,5) and (3,7). Express your answer as an ordered pair, (x,y).
+g057,"Find the midpoint of the line segment connecting the points (-7, 2) and (9, -6).",có,,"Problem: Find the midpoint of the line segment between (-5,5) and (3,7). Express your answer as an ordered pair, (x,y).
 Solution: Applying the midpoint formula gives us ((-5+3)/(2),(5+7)/(2))=(-1,6).
 Answer: (-1,6)","Problem: Point A is at (-5, -8) and
 point B is at (4, 5) .
@@ -3499,7 +3499,7 @@ y = (1)/(2)(-1)
 y = -0.5
 The midpoint is (0.5, -0.5) .
 Answer: ( 0.5, -0.5 )","Find the midpoint of the line segment connecting the points $(-7, 2)$ and $(9, -6)$."
-g058,Solve the quadratic equation 2x^2 + 8x + 6 = 0 using the quadratic formula.,,,"Problem: Describe the solutions to the following quadratic equation:
+g058,Solve the quadratic equation 2x^2 + 8x + 6 = 0 using the quadratic formula.,có,,"Problem: Describe the solutions to the following quadratic equation:
 3x^2+6x+3 = 0
 One rational solution
 Two rational solutions
@@ -3601,7 +3601,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Solve the quadratic equation $2x^2 + 8x + 6 = 0$ using the quadratic formula.
-g059,3(1)/(4) + 2(3)/(8) = ?,,,"Problem: (2)/(3) + (4)/(8) = ?
+g059,3(1)/(4) + 2(3)/(8) = ?,có,,"Problem: (2)/(3) + (4)/(8) = ?
 Solution: (2)/(3) (4)/(8) +
 (2 × 8)/(3 × 8) (4 × 3)/(8 × 3) +
 (16)/(24) (12)/(24) +
@@ -3688,7 +3688,7 @@ Solution: =
 1(23)/(24)
 
 Answer: 1.9583333333333333",$3\dfrac{1}{4} + 2\dfrac{3}{8} = {?}$
-g060,Express the fraction as a decimal.,,,"[Problem: Express the fraction as a decimal. Round to 4 decimal places if necessary. (65)/(9) ...]
+g060,Express the fraction as a decimal.,có,,"[Problem: Express the fraction as a decimal. Round to 4 decimal places if necessary. (65)/(9) ...]
 a remainder of 2 How many times does 9 go into 20? 0 0 2 1 8 - 2 20÷9=2 with a remainder of 2 How many times does 9 go into 20? 0 0 2 1 8 - 2 20÷9=2 with a remainder of 2 How many times does 9 go into 20? 0 0 2 1 8 - 2 20÷9=2 with a remainder of 2 How many times does 9 go into 20? 0 0 2 2 1 8 - 2 2 20÷9=2 with a remainder of 2","Problem: Express the decimal as a percent.
 1.078
 Solution: Rewrite the decimal as a fraction with a denominator of 100.
@@ -3728,7 +3728,7 @@ Now we have:
 -0.1 - 0.8 - 1.375 = -2.275
 
 Answer: -2.275",Express the fraction as a decimal.
-g061,What are the coordinates of point B?,,,"Problem: Point A is at (-7, -6) and
+g061,What are the coordinates of point B?,có,,"Problem: Point A is at (-7, -6) and
 point M is at (-5, 0.5) .
 Point M is the midpoint of point A and point B .
 What are the coordinates of point B ?
@@ -3755,7 +3755,7 @@ Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).S
 Answer: (15,-11)","Problem: Given that M( 1, -6) is the midpoint of đoạn AB and A(-2, 1) is one endpoint, what is the sum of the coordinates of point B?
 Solution: Call the coordinates of point B (x,y). The coordinates of a midpoint are the average of the coordinates of the two endpoints, so we know that (-2+x)/(2) = 1 and (1+y)/(2) = -6. Solving for x and y gives x = 4 and y = -13. We take the sum of x and y for an answer of -9.
 Answer: -9",What are the coordinates of point $B$?
-g062,Solve the quadratic equation 2x^2 + 10x + 8 = 0 using the quadratic formula.,,,"Problem: -x^2-5x-4 = 0
+g062,Solve the quadratic equation 2x^2 + 10x + 8 = 0 using the quadratic formula.,có,,"Problem: -x^2-5x-4 = 0
 Solve for x .
 x =-(7)/(4),1
 x =-4,-1
@@ -3845,7 +3845,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Solve the quadratic equation $2x^2 + 10x + 8 = 0$ using the quadratic formula.
-g063,What are the coordinates of the midpoint of line segment đoạn AB?,,,"Problem: Point A is at (-7, -6) and
+g063,What are the coordinates of the midpoint of line segment đoạn AB?,có,,"Problem: Point A is at (-7, -6) and
 point M is at (-5, 0.5) .
 Point M is the midpoint of point A and point B .
 What are the coordinates of point B ?
@@ -3894,7 +3894,7 @@ Solution: The midpoint of đoạn PQ is ((5+(-3))/(2), (3+6)/(2)) = (1,(9)/(2)).
 Answer: (1,(9)/(2))","Problem: The midpoint of the line segment between (x,y) and (-9,1) is (3,-5). Find (x,y).
 Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).Solving (-9+x)/(2) =3 for x and solving (1+y)/(2)=-5 for y, we find the coordinates (x,y) to be (15,-11).
 Answer: (15,-11)",What are the coordinates of the midpoint of line segment $\overline{AB}$?
-g064,"If point A is at (-4, 2) and point M is at (1, -3), what are the coordinates of point B?",,,"Problem: Point A is at (-7, -6) and
+g064,"If point A is at (-4, 2) and point M is at (1, -3), what are the coordinates of point B?",có,,"Problem: Point A is at (-7, -6) and
 point M is at (-5, 0.5) .
 Point M is the midpoint of point A and point B .
 What are the coordinates of point B ?
@@ -3921,7 +3921,7 @@ Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).S
 Answer: (15,-11)","Problem: Given that M( 1, -6) is the midpoint of đoạn AB and A(-2, 1) is one endpoint, what is the sum of the coordinates of point B?
 Solution: Call the coordinates of point B (x,y). The coordinates of a midpoint are the average of the coordinates of the two endpoints, so we know that (-2+x)/(2) = 1 and (1+y)/(2) = -6. Solving for x and y gives x = 4 and y = -13. We take the sum of x and y for an answer of -9.
 Answer: -9","If point $A$ is at $(-4, 2)$ and point $M$ is at $(1, -3)$, what are the coordinates of point $B$?"
-g065,Write your answer in the form (-b ± √(b^2 - 4ac))/(2a).,,,"Problem: Describe the solutions to the following quadratic equation:
+g065,Write your answer in the form (-b ± √(b^2 - 4ac))/(2a).,có,,"Problem: Describe the solutions to the following quadratic equation:
 3x^2+6x+3 = 0
 One rational solution
 Two rational solutions
@@ -4023,7 +4023,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Write your answer in the form $\dfrac{-b \pm \sqrt{b^2 - 4ac}}{2a}$.
-g066,Convert the decimal 0.625 to a percent.,,,"Problem: Express the decimal as a percent.
+g066,Convert the decimal 0.625 to a percent.,có,,"Problem: Express the decimal as a percent.
 0.55
 Solution: Rewrite the decimal as a fraction with a denominator of 100.
 0.55 = (55)/(100)
@@ -4058,7 +4058,7 @@ Solution: Rewrite the decimal as a fraction with a denominator of 100.
 107.8 per hundred = 107.8 per cent = 107.8 percent
 Another way to convert a decimal to a percent is to multiply by 100 (or move the decimal two places to the right) and add a percent sign.
 Answer: 1.078",Convert the decimal 0.625 to a percent.
-g067,Convert the decimal to a percent.,,,"Problem: Express the decimal as a percent.
+g067,Convert the decimal to a percent.,có,,"Problem: Express the decimal as a percent.
 1.078
 Solution: Rewrite the decimal as a fraction with a denominator of 100.
 1.078 = (107.8)/(100)
@@ -4096,7 +4096,7 @@ Solution: 0.0583 can be represented as follows.
 
 = (583)/(10000)
 Answer: 0.0583",Convert the decimal to a percent.
-g068,Solve the quadratic equation 2x^2 + 8x + 8 = 0 using the quadratic formula.,,,"Problem: Describe the solutions to the following quadratic equation:
+g068,Solve the quadratic equation 2x^2 + 8x + 8 = 0 using the quadratic formula.,có,,"Problem: Describe the solutions to the following quadratic equation:
 3x^2+6x+3 = 0
 One rational solution
 Two rational solutions
@@ -4218,7 +4218,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Solve the quadratic equation $2x^{2} + 8x + 8 = 0$ using the quadratic formula.
-g069,Convert the decimal 0.875 to a percent.,,,"Problem: Express the decimal as a percent.
+g069,Convert the decimal 0.875 to a percent.,có,,"Problem: Express the decimal as a percent.
 0.778
 Solution: Rewrite the decimal as a fraction with a denominator of 100.
 0.778 = (77.8)/(100)
@@ -4277,7 +4277,7 @@ Solution: Rewrite the decimal as a fraction with a denominator of 100.
 55 per hundred = 55 per cent = 55 percent
 Another way to convert a decimal to a percent is to multiply by 100 (or move the decimal two places to the right) and add a percent sign.
 Answer: 0.55",Convert the decimal 0.875 to a percent.
-g070,"Point A is at (-9, -5) and point B is at (-7, -2).",,,"Problem: Point A is at (-7, -6) and
+g070,"Point A is at (-9, -5) and point B is at (-7, -2).",có,,"Problem: Point A is at (-7, -6) and
 point M is at (-5, 0.5) .
 Point M is the midpoint of point A and point B .
 What are the coordinates of point B ?
@@ -4326,7 +4326,7 @@ Solution: The midpoint of đoạn PQ is ((5+(-3))/(2), (3+6)/(2)) = (1,(9)/(2)).
 Answer: (1,(9)/(2))","Problem: The midpoint of the line segment between (x,y) and (-9,1) is (3,-5). Find (x,y).
 Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).Solving (-9+x)/(2) =3 for x and solving (1+y)/(2)=-5 for y, we find the coordinates (x,y) to be (15,-11).
 Answer: (15,-11)","Point $\blue{A}$ is at $\blue{(-9, -5)}$ and point $\green{B}$ is at $\green{(-7, -2)}$."
-g071,"Write your answer in the form (a ± √(b))/(c), where a, b, and c are integers.",,,"Problem: Describe the solutions to the following quadratic equation:
+g071,"Write your answer in the form (a ± √(b))/(c), where a, b, and c are integers.",có,,"Problem: Describe the solutions to the following quadratic equation:
 x^2-4x+4 = 0
 One rational solution
 Two rational solutions
@@ -4448,7 +4448,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution","Write your answer in the form $\frac{a \pm \sqrt{b}}{c}$, where $a$, $b$, and $c$ are integers."
-g072,Point M is the midpoint of segment đoạn AB.,,,"Problem: Point A is at (-7, -6) and
+g072,Point M is the midpoint of segment đoạn AB.,có,,"Problem: Point A is at (-7, -6) and
 point M is at (-5, 0.5) .
 Point M is the midpoint of point A and point B .
 What are the coordinates of point B ?
@@ -4475,7 +4475,7 @@ Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).S
 Answer: (15,-11)","Problem: Given that M( 1, -6) is the midpoint of đoạn AB and A(-2, 1) is one endpoint, what is the sum of the coordinates of point B?
 Solution: Call the coordinates of point B (x,y). The coordinates of a midpoint are the average of the coordinates of the two endpoints, so we know that (-2+x)/(2) = 1 and (1+y)/(2) = -6. Solving for x and y gives x = 4 and y = -13. We take the sum of x and y for an answer of -9.
 Answer: -9",Point $M$ is the midpoint of segment $\overline{AB}$.
-g073,Convert the decimal 0.825 to a percent.,,,"Problem: Express the decimal as a percent.
+g073,Convert the decimal 0.825 to a percent.,có,,"Problem: Express the decimal as a percent.
 0.55
 Solution: Rewrite the decimal as a fraction with a denominator of 100.
 0.55 = (55)/(100)
@@ -4510,7 +4510,7 @@ Solution: 55 percent = 55 per cent = 55 per hundred
  = 0.55
 Another way to convert a percent to a decimal is to divide by 100 (or move the decimal two places to the left) and remove the percent sign.
 Answer: 0.55",Convert the decimal 0.825 to a percent.
-g074,Solve the quadratic equation 2x^2 + 8x + 8 = 0 using the quadratic formula.,,,"Problem: Describe the solutions to the following quadratic equation:
+g074,Solve the quadratic equation 2x^2 + 8x + 8 = 0 using the quadratic formula.,có,,"Problem: Describe the solutions to the following quadratic equation:
 3x^2+6x+3 = 0
 One rational solution
 Two rational solutions
@@ -4632,7 +4632,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Solve the quadratic equation $2x^{2} + 8x + 8 = 0$ using the quadratic formula.
-g075,Provide the exact solutions in simplified form.,,,"Problem: Describe the solutions to the following quadratic equation:
+g075,Provide the exact solutions in simplified form.,có,,"Problem: Describe the solutions to the following quadratic equation:
 x^2-4x+4 = 0
 One rational solution
 Two rational solutions
@@ -4754,7 +4754,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Provide the exact solutions in simplified form.
-g076,"Point M is the midpoint of segment đoạn AB, where point A is at (-4, 2) and point M is at (1, -3).",,,"Problem: Point A is at (-7, -6) and
+g076,"Point M is the midpoint of segment đoạn AB, where point A is at (-4, 2) and point M is at (1, -3).",có,,"Problem: Point A is at (-7, -6) and
 point M is at (-5, 0.5) .
 Point M is the midpoint of point A and point B .
 What are the coordinates of point B ?
@@ -4781,7 +4781,7 @@ Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).S
 Answer: (15,-11)","Problem: Given that M( 1, -6) is the midpoint of đoạn AB and A(-2, 1) is one endpoint, what is the sum of the coordinates of point B?
 Solution: Call the coordinates of point B (x,y). The coordinates of a midpoint are the average of the coordinates of the two endpoints, so we know that (-2+x)/(2) = 1 and (1+y)/(2) = -6. Solving for x and y gives x = 4 and y = -13. We take the sum of x and y for an answer of -9.
 Answer: -9","Point $M$ is the midpoint of segment $\overline{AB}$, where point $A$ is at $(-4, 2)$ and point $M$ is at $(1, -3)$."
-g077,"Point M is the midpoint of segment đoạn AB, where point A is at (-4, 2) and point M is at (1, -3).",,,"Problem: Point A is at (-7, -6) and
+g077,"Point M is the midpoint of segment đoạn AB, where point A is at (-4, 2) and point M is at (1, -3).",có,,"Problem: Point A is at (-7, -6) and
 point M is at (-5, 0.5) .
 Point M is the midpoint of point A and point B .
 What are the coordinates of point B ?
@@ -4808,7 +4808,7 @@ Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).S
 Answer: (15,-11)","Problem: Given that M( 1, -6) is the midpoint of đoạn AB and A(-2, 1) is one endpoint, what is the sum of the coordinates of point B?
 Solution: Call the coordinates of point B (x,y). The coordinates of a midpoint are the average of the coordinates of the two endpoints, so we know that (-2+x)/(2) = 1 and (1+y)/(2) = -6. Solving for x and y gives x = 4 and y = -13. We take the sum of x and y for an answer of -9.
 Answer: -9","Point $M$ is the midpoint of segment $\overline{AB}$, where point $A$ is at $(-4, 2)$ and point $M$ is at $(1, -3)$."
-g078,"If point A is at (-4, 2) and point M is at (1, 5), what are the coordinates of point B?",,,"Problem: Point A is at (-7, -6) and
+g078,"If point A is at (-4, 2) and point M is at (1, 5), what are the coordinates of point B?",có,,"Problem: Point A is at (-7, -6) and
 point M is at (-5, 0.5) .
 Point M is the midpoint of point A and point B .
 What are the coordinates of point B ?
@@ -4835,7 +4835,7 @@ Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).S
 Answer: (15,-11)","Problem: Given that M( 1, -6) is the midpoint of đoạn AB and A(-2, 1) is one endpoint, what is the sum of the coordinates of point B?
 Solution: Call the coordinates of point B (x,y). The coordinates of a midpoint are the average of the coordinates of the two endpoints, so we know that (-2+x)/(2) = 1 and (1+y)/(2) = -6. Solving for x and y gives x = 4 and y = -13. We take the sum of x and y for an answer of -9.
 Answer: -9","If point $A$ is at $(-4, 2)$ and point $M$ is at $(1, 5)$, what are the coordinates of point $B$?"
-g079,Convert the decimal to a percent: 0.925,,,"Problem: Express the decimal as a percent.
+g079,Convert the decimal to a percent: 0.925,có,,"Problem: Express the decimal as a percent.
 0.778
 Solution: Rewrite the decimal as a fraction with a denominator of 100.
 0.778 = (77.8)/(100)
@@ -4894,7 +4894,7 @@ Solution: Rewrite the decimal as a fraction with a denominator of 100.
 55 per hundred = 55 per cent = 55 percent
 Another way to convert a decimal to a percent is to multiply by 100 (or move the decimal two places to the right) and add a percent sign.
 Answer: 0.55",Convert the decimal to a percent: 0.925
-g080,"Point A is at (2, -4) and point M is at (3, 1).",,,"Problem: Point A is at (-7, -6) and
+g080,"Point A is at (2, -4) and point M is at (3, 1).",có,,"Problem: Point A is at (-7, -6) and
 point M is at (-5, 0.5) .
 Point M is the midpoint of point A and point B .
 What are the coordinates of point B ?
@@ -4921,7 +4921,7 @@ Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).S
 Answer: (15,-11)","Problem: Given that M( 1, -6) is the midpoint of đoạn AB and A(-2, 1) is one endpoint, what is the sum of the coordinates of point B?
 Solution: Call the coordinates of point B (x,y). The coordinates of a midpoint are the average of the coordinates of the two endpoints, so we know that (-2+x)/(2) = 1 and (1+y)/(2) = -6. Solving for x and y gives x = 4 and y = -13. We take the sum of x and y for an answer of -9.
 Answer: -9","Point $\blue{A}$ is at $\blue{(2, -4)}$ and point $\purple{M}$ is at $\purple{(3, 1)}$."
-g081,"Express your answer as an ordered pair, (x, y).",,,"Problem: Point A is at (-5, -8) and
+g081,"Express your answer as an ordered pair, (x, y).",có,,"Problem: Point A is at (-5, -8) and
 point B is at (4, 5) .
 What is the midpoint of line segment đoạn AB ?
 ( , )
@@ -4971,7 +4971,7 @@ y = (1)/(2)(-7)
 y = -3.5
 The midpoint is (-7, -3.5) .
 Answer: ( -7, -3.5 )","Express your answer as an ordered pair, $(x, y)$."
-g082,Convert the fraction (17)/(25) to a decimal.,,,"Problem: Express the decimal as a percent.
+g082,Convert the fraction (17)/(25) to a decimal.,có,,"Problem: Express the decimal as a percent.
 1.078
 Solution: Rewrite the decimal as a fraction with a denominator of 100.
 1.078 = (107.8)/(100)
@@ -5003,7 +5003,7 @@ Solution: 4.94 can be represented as follows:
 = 4 + (9)/(10) + (4)/(100)
 = 4(94)/(100)
 Answer: 4.9399999999999995",Convert the fraction $\dfrac{17}{25}$ to a decimal.
-g083,"What is the midpoint of the line segment between (7, -2) and (-1, 8)?",,,"Problem: Find the midpoint of the line segment between (-5,5) and (3,7). Express your answer as an ordered pair, (x,y).
+g083,"What is the midpoint of the line segment between (7, -2) and (-1, 8)?",có,,"Problem: Find the midpoint of the line segment between (-5,5) and (3,7). Express your answer as an ordered pair, (x,y).
 Solution: Applying the midpoint formula gives us ((-5+3)/(2),(5+7)/(2))=(-1,6).
 Answer: (-1,6)","Problem: What is the product of the coordinates of the midpoint of a line segment with endpoints at (1,1) and (-7,5)?
 Solution: We see that the midpoint has coordinates ((1 + (-7))/(2), (1+5)/(2)) = (-3, 3). Thus our desired answer is -3· 3 = -9.
@@ -5014,7 +5014,7 @@ Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).S
 Answer: (15,-11)","Problem: What is the sum of the coordinates of the midpoint of a line segment with endpoints at (3,1) and (5,1)?
 Solution: Since the midpoint of a segment has coordinates that are the average of the coordinates of the endpoints, we see that the midpoint has coordinates ((5+3)/(2), (1+1)/(2)) = (4,1). Thus our desired answer is 4 + 1 = 5.
 Answer: 5","What is the midpoint of the line segment between $(7, -2)$ and $(-1, 8)$?"
-g084,"The midpoint of the line segment between (x, y) and (-10, 5) is (-3, 2).",,,"Problem: Point A is at (-7, -6) and
+g084,"The midpoint of the line segment between (x, y) and (-10, 5) is (-3, 2).",có,,"Problem: Point A is at (-7, -6) and
 point M is at (-5, 0.5) .
 Point M is the midpoint of point A and point B .
 What are the coordinates of point B ?
@@ -5041,7 +5041,7 @@ Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).S
 Answer: (15,-11)","Problem: Given that M( 1, -6) is the midpoint of đoạn AB and A(-2, 1) is one endpoint, what is the sum of the coordinates of point B?
 Solution: Call the coordinates of point B (x,y). The coordinates of a midpoint are the average of the coordinates of the two endpoints, so we know that (-2+x)/(2) = 1 and (1+y)/(2) = -6. Solving for x and y gives x = 4 and y = -13. We take the sum of x and y for an answer of -9.
 Answer: -9","The midpoint of the line segment between $(x, y)$ and $(-10, 5)$ is $(-3, 2)$."
-g085,Solve the quadratic equation 2x^2 + 7x - 4 = 0 using the quadratic formula.,,,"Problem: -4x^2-5x+2 = 0
+g085,Solve the quadratic equation 2x^2 + 7x - 4 = 0 using the quadratic formula.,có,,"Problem: -4x^2-5x+2 = 0
 Solve for x .
 x =-(5)/(9),1
 x =5 ± 3√(2)
@@ -5141,7 +5141,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Solve the quadratic equation $2x^2 + 7x - 4 = 0$ using the quadratic formula.
-g086,"( , )",,,"Problem: Point A is at (-7, -6) and
+g086,"( , )",–,"Chỉ là chỗ trống định dạng, không có nội dung toán để kiểm.","Problem: Point A is at (-7, -6) and
 point M is at (-5, 0.5) .
 Point M is the midpoint of point A and point B .
 What are the coordinates of point B ?
@@ -5190,7 +5190,7 @@ Solution: The midpoint of đoạn PQ is ((5+(-3))/(2), (3+6)/(2)) = (1,(9)/(2)).
 Answer: (1,(9)/(2))","Problem: The midpoint of the line segment between (x,y) and (-9,1) is (3,-5). Find (x,y).
 Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).Solving (-9+x)/(2) =3 for x and solving (1+y)/(2)=-5 for y, we find the coordinates (x,y) to be (15,-11).
 Answer: (15,-11)","$($ , $)$"
-g087,What is the value of ((3)/(4) - (1)/(6)) + ((2)/(3) - (1)/(2))?,,,"Problem: What is (1)/(2) + (1)/(3)?
+g087,What is the value of ((3)/(4) - (1)/(6)) + ((2)/(3) - (1)/(2))?,có,,"Problem: What is (1)/(2) + (1)/(3)?
 Solution: We want to have the least common denominator, 2 · 3 = 6, in the denominator when we add the two fractions. We write one half as (1)/(2) · (3)/(3) = (3)/(6). Also, we write one third as (1)/(3) · (2)/(2) = (2)/(6). Adding these, we obtain (3)/(6) + (2)/(6) = (5)/(6), which is in the most simplified form. So, (1)/(2) + (1)/(3) = (5)/(6).
 Answer: (5)/(6)","[Problem: What is the value of (2-(4)/(3))+((1)/(2)-(3)/(4))? ...]
  =((2)/(3))+((1)/(2)-(3)/(4)).Next we simplify the second part of the expression by using a common denominator of 4: ((2)/(3))+((1)/(2)· (2)/(2)-(3)/(4))=((2)/(3))+((2-3)/(4)) 
@@ -5215,7 +5215,7 @@ Solution: We want to have the least common denominator, 6, in the denominator wh
 
 Adding this to (1)/(6), we obtain (1)/(6) + (2)/(6) = (3)/(6), which can be simplified further since 3 and 6 have a common divisor, 3. Dividing both the numerator and denominator by 3, we find that (3)/(6) = (1)/(2), which is in the most simplified form. So, (1)/(6) + (1)/(3) = (1)/(2).
 Answer: (1)/(2)",What is the value of $\left(\frac{3}{4} - \frac{1}{6}\right) + \left(\frac{2}{3} - \frac{1}{2}\right)$?
-g088,"What is the midpoint of the line segment connecting the points (-10, 2) and (6, -10)?",,,"Problem: Point A is at (-5, -8) and
+g088,"What is the midpoint of the line segment connecting the points (-10, 2) and (6, -10)?",có,,"Problem: Point A is at (-5, -8) and
 point B is at (4, 5) .
 What is the midpoint of line segment đoạn AB ?
 ( , )
@@ -5265,7 +5265,7 @@ y = (1)/(2)(-7)
 y = -3.5
 The midpoint is (-7, -3.5) .
 Answer: ( -7, -3.5 )","What is the midpoint of the line segment connecting the points $(-10, 2)$ and $(6, -10)$?"
-g089,Round to 2 decimal places if necessary.,,,"[Problem: Express the fraction as a decimal. Round to 4 decimal places if necessary. (65)/(9) ...]
+g089,Round to 2 decimal places if necessary.,không,"Tài liệu có hướng dẫn làm tròn 4 chữ số thập phân, không có căn cứ cho yêu cầu 2 chữ số.","[Problem: Express the fraction as a decimal. Round to 4 decimal places if necessary. (65)/(9) ...]
 a remainder of 2 How many times does 9 go into 20? 0 0 2 1 8 - 2 20÷9=2 with a remainder of 2 How many times does 9 go into 20? 0 0 2 1 8 - 2 20÷9=2 with a remainder of 2 How many times does 9 go into 20? 0 0 2 1 8 - 2 20÷9=2 with a remainder of 2 How many times does 9 go into 20? 0 0 2 2 1 8 - 2 2 20÷9=2 with a remainder of 2","Problem: Express the decimal as a percent.
 1.078
 Solution: Rewrite the decimal as a fraction with a denominator of 100.
@@ -5305,7 +5305,7 @@ Now we have:
 -0.1 - 0.8 - 1.375 = -2.275
 
 Answer: -2.275",Round to 2 decimal places if necessary.
-g090,Express the fraction as a decimal.,,,"[Problem: Express the fraction as a decimal. Round to 4 decimal places if necessary. (65)/(9) ...]
+g090,Express the fraction as a decimal.,có,,"[Problem: Express the fraction as a decimal. Round to 4 decimal places if necessary. (65)/(9) ...]
 a remainder of 2 How many times does 9 go into 20? 0 0 2 1 8 - 2 20÷9=2 with a remainder of 2 How many times does 9 go into 20? 0 0 2 1 8 - 2 20÷9=2 with a remainder of 2 How many times does 9 go into 20? 0 0 2 1 8 - 2 20÷9=2 with a remainder of 2 How many times does 9 go into 20? 0 0 2 2 1 8 - 2 2 20÷9=2 with a remainder of 2","Problem: Express the decimal as a percent.
 1.078
 Solution: Rewrite the decimal as a fraction with a denominator of 100.
@@ -5345,7 +5345,7 @@ Now we have:
 -0.1 - 0.8 - 1.375 = -2.275
 
 Answer: -2.275",Express the fraction as a decimal.
-g091,Express the fraction as a decimal.,,,"[Problem: Express the fraction as a decimal. Round to 4 decimal places if necessary. (65)/(9) ...]
+g091,Express the fraction as a decimal.,có,,"[Problem: Express the fraction as a decimal. Round to 4 decimal places if necessary. (65)/(9) ...]
 a remainder of 2 How many times does 9 go into 20? 0 0 2 1 8 - 2 20÷9=2 with a remainder of 2 How many times does 9 go into 20? 0 0 2 1 8 - 2 20÷9=2 with a remainder of 2 How many times does 9 go into 20? 0 0 2 1 8 - 2 20÷9=2 with a remainder of 2 How many times does 9 go into 20? 0 0 2 2 1 8 - 2 2 20÷9=2 with a remainder of 2","Problem: Express the decimal as a percent.
 1.078
 Solution: Rewrite the decimal as a fraction with a denominator of 100.
@@ -5385,7 +5385,7 @@ Now we have:
 -0.1 - 0.8 - 1.375 = -2.275
 
 Answer: -2.275",Express the fraction as a decimal.
-g092,Convert the decimal 0.875 to a percent.,,,"Problem: Express the decimal as a percent.
+g092,Convert the decimal 0.875 to a percent.,có,,"Problem: Express the decimal as a percent.
 0.55
 Solution: Rewrite the decimal as a fraction with a denominator of 100.
 0.55 = (55)/(100)
@@ -5420,7 +5420,7 @@ Solution: Rewrite the decimal as a fraction with a denominator of 100.
 107.8 per hundred = 107.8 per cent = 107.8 percent
 Another way to convert a decimal to a percent is to multiply by 100 (or move the decimal two places to the right) and add a percent sign.
 Answer: 1.078",Convert the decimal 0.875 to a percent.
-g093,Solve the quadratic equation 2x^2 + 10x + 8 = 0 using the quadratic formula.,,,"Problem: -4x^2-5x+2 = 0
+g093,Solve the quadratic equation 2x^2 + 10x + 8 = 0 using the quadratic formula.,có,,"Problem: -4x^2-5x+2 = 0
 Solve for x .
 x =-(5)/(9),1
 x =5 ± 3√(2)
@@ -5520,7 +5520,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Solve the quadratic equation $2x^2 + 10x + 8 = 0$ using the quadratic formula.
-g094,"point B is at (-7, -2) .",,,"Problem: Point A is at (-7, -6) and
+g094,"point B is at (-7, -2) .",có,,"Problem: Point A is at (-7, -6) and
 point M is at (-5, 0.5) .
 Point M is the midpoint of point A and point B .
 What are the coordinates of point B ?
@@ -5569,7 +5569,7 @@ Solution: The midpoint of đoạn PQ is ((5+(-3))/(2), (3+6)/(2)) = (1,(9)/(2)).
 Answer: (1,(9)/(2))","Problem: The midpoint of the line segment between (x,y) and (-9,1) is (3,-5). Find (x,y).
 Solution: Applying the midpoint formula gives us ((-9+x)/(2),(1+y)/(2))=(3,-5).Solving (-9+x)/(2) =3 for x and solving (1+y)/(2)=-5 for y, we find the coordinates (x,y) to be (15,-11).
 Answer: (15,-11)","point $\green{B}$ is at $\green{(-7, -2)}$ ."
-g095,"Express your answer as an ordered pair, (x,y).",,,"Problem: Find the midpoint of the line segment between (-5,5) and (3,7). Express your answer as an ordered pair, (x,y).
+g095,"Express your answer as an ordered pair, (x,y).",có,,"Problem: Find the midpoint of the line segment between (-5,5) and (3,7). Express your answer as an ordered pair, (x,y).
 Solution: Applying the midpoint formula gives us ((-5+3)/(2),(5+7)/(2))=(-1,6).
 Answer: (-1,6)","Problem: Point A is at (-5, -8) and
 point B is at (4, 5) .
@@ -5606,7 +5606,7 @@ y = (1)/(2)(-1)
 y = -0.5
 The midpoint is (0.5, -0.5) .
 Answer: ( 0.5, -0.5 )","Express your answer as an ordered pair, $(x,y)$."
-g096,Write your answer in the form (-b ± √(b^2 - 4ac))/(2a).,,,"Problem: Describe the solutions to the following quadratic equation:
+g096,Write your answer in the form (-b ± √(b^2 - 4ac))/(2a).,có,,"Problem: Describe the solutions to the following quadratic equation:
 3x^2+6x+3 = 0
 One rational solution
 Two rational solutions
@@ -5708,7 +5708,7 @@ quadratic formula reduces to
 (-b)/(2a) , which means there
 is just one rational solution.
 Answer: One rational solution",Write your answer in the form $\dfrac{-b \pm \sqrt{b^2 - 4ac}}{2a}$.
-g097,"What is the midpoint of the line segment connecting points (-10, 6) and (2, -14)?",,,"Problem: Point A is at (-5, -8) and
+g097,"What is the midpoint of the line segment connecting points (-10, 6) and (2, -14)?",có,,"Problem: Point A is at (-5, -8) and
 point B is at (4, 5) .
 What is the midpoint of line segment đoạn AB ?
 ( , )
@@ -5758,7 +5758,7 @@ y = (1)/(2)(-7)
 y = -3.5
 The midpoint is (-7, -3.5) .
 Answer: ( -7, -3.5 )","What is the midpoint of the line segment connecting points $(-10, 6)$ and $(2, -14)$?"
-g098,Express your answer as a mixed number simplified to lowest terms.,,,"Problem: (2)/(3) + (4)/(8) = ?
+g098,Express your answer as a mixed number simplified to lowest terms.,có,,"Problem: (2)/(3) + (4)/(8) = ?
 Solution: (2)/(3) (4)/(8) +
 (2 × 8)/(3 × 8) (4 × 3)/(8 × 3) +
 (16)/(24) (12)/(24) +
@@ -5845,7 +5845,7 @@ Solution: =
 1(23)/(24)
 
 Answer: 1.9583333333333333",Express your answer as a mixed number simplified to lowest terms.
-g099,Convert the decimal 0.625 to a percent.,,,"Problem: Express the decimal as a percent.
+g099,Convert the decimal 0.625 to a percent.,có,,"Problem: Express the decimal as a percent.
 0.55
 Solution: Rewrite the decimal as a fraction with a denominator of 100.
 0.55 = (55)/(100)
@@ -5880,7 +5880,7 @@ Solution: 55 percent = 55 per cent = 55 per hundred
  = 0.55
 Another way to convert a percent to a decimal is to divide by 100 (or move the decimal two places to the left) and remove the percent sign.
 Answer: 0.55",Convert the decimal $0.625$ to a percent.
-g100,Solve the quadratic equation 2x^2 + 8x + 6 = 0 using the quadratic formula.,,,"Problem: Describe the solutions to the following quadratic equation:
+g100,Solve the quadratic equation 2x^2 + 8x + 6 = 0 using the quadratic formula.,có,,"Problem: Describe the solutions to the following quadratic equation:
 3x^2+6x+3 = 0
 One rational solution
 Two rational solutions

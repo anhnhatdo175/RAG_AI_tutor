@@ -1,0 +1,3 @@
+sheet,split,rubric,group,metric,value,lo,hi,n
+grounding,dev,v1,supported,agreement,0.78,0.7,0.86,100
+grounding,dev,v1,supported,kappa,0.1472868217054264,0.0,0.3016759776536314,100
