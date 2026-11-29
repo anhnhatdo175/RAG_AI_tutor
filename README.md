@@ -241,6 +241,17 @@ python -m lmsrag.llm_eval.scoring --split dev                       # eval: ch�
 
 Trên Kaggle T4 x2, notebook mở một server Ollama cho mỗi GPU (`OLLAMA_PER_GPU = True`) và truyền cả hai cho `run.py --ollama http://127.0.0.1:11434,http://127.0.0.1:11435`. Mọi điều kiện × seed dùng chung một hàng chờ, 6 lời gọi song song mỗi server. Mỗi bản ghi tốn khoảng 15,7 giây GPU, nên tập `eval` (4.500 bản ghi) cần khoảng 20 giờ, chia 3 phiên chạy nền: `SEEDS = "0 1"`, `"2 3"`, `"4"`. Nếu một phiên bị dừng, gắn `llm_runs.zip` của phiên đó làm input rồi chạy lại: notebook chép kết quả cũ vào, và mỗi bước chỉ làm phần còn thiếu. Khi chạy thử trên `dev`, dùng phiên tương tác (chế độ chạy nền phải xếp hàng 1–1,5 giờ) và tắt phiên khi xong. Số đo của các lần chạy thử ở `lmsrag/data/cards/llm_eval.md` mục 4.
 
+### Đánh giá của người cho LLM (P3-04)
+
+Người 1 và Người 2 chấm độc lập ba phiếu không cho biết điều kiện; hướng dẫn và rubric ở `lmsrag/data/labels/d_<phiếu>_HUONG_DAN.md`, thiết kế ở `lmsrag/data/cards/human_eval.md`.
+
+```powershell
+python -m lmsrag.llm_eval.human_eval sheets --sheet grounding --split dev     # 100 câu C2/C3, chọn grounding_primary trước eval
+python -m lmsrag.llm_eval.human_eval agree --sheet grounding --split dev      # κ, phiếu phân xử; khi đủ final: so với NLI và LLM-judge
+python -m lmsrag.llm_eval.human_eval sheets --sheet difficulty --split eval   # sau lần chạy eval: 100 bài practice
+python -m lmsrag.llm_eval.human_eval sheets --sheet socratic --split eval     # 60 hội thoại
+```
+
 ## Chạy luồng học terminal Layer 1–6
 
 Build dữ liệu và index một lần (Layer 1–2):
