@@ -4,8 +4,9 @@
     python -m lmsrag.llm_eval.kaggle unpack D:\\llm_runs.zip           # zip written by notebooks/kaggle/llm_eval.ipynb
 
 ``pack`` takes the Python package (no artifacts), ``configs/``, the request set, corpus v2 (``corpus_chunks.jsonl``,
-``exercise_bank_v2.jsonl``), the P2-06 retrieval model and the Junyi interactions its features read, and the
-retrieval runs already made. ``unpack`` only writes files of ``run.runs_dir`` named like the run outputs
+``exercise_bank_v2.jsonl``) and the retrieval runs already made. The P2-06 retrieval model and the Junyi interactions
+its features read (35 MB) are added only when the C3 run ``retrieval_adaptive_ltr.csv`` is missing, since nothing
+else reads them. ``unpack`` only writes files of ``run.runs_dir`` named like the run outputs
 (``C1_seed0.jsonl``, ``C3_seed4.solve.jsonl``, ``retrieval_bge_ce.csv``, ``retrieval_manifest.json``).
 """
 from __future__ import annotations
@@ -31,8 +32,10 @@ def bundle_files(data_config: str = "configs/data.yaml") -> list[Path]:
     files += [REPO / "requirements.txt", run_cfg["requests"]]
     files += [REPO / "lmsrag" / "data" / "mappings" / name for name in ("skill_map_v1.csv",)]
     needed = [out_root / "corpus_chunks.jsonl", out_root / "exercise_bank_v2.jsonl"]
-    optional = [out_root / "models" / "b3_ltr.txt", out_root / "interactions_junyi2015.parquet"]
-    optional += sorted(run_cfg["runs_dir"].glob("retrieval_*"))
+    runs = sorted(run_cfg["runs_dir"].glob("retrieval_*"))
+    optional = list(runs)
+    if not (run_cfg["runs_dir"] / "retrieval_adaptive_ltr.csv").is_file():  # only the C3 retrieval reads these
+        optional += [out_root / "models" / "b3_ltr.txt", out_root / "interactions_junyi2015.parquet"]
     missing = [p for p in needed if not p.is_file()]
     if missing:
         raise SystemExit(f"corpus v2 is missing: {[str(p) for p in missing]} (python -m lmsrag.corpus.build_corpus)")
