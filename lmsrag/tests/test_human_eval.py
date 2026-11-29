@@ -67,7 +67,7 @@ def test_sheets_refuse_to_overwrite_ratings(tmp_path):
     rows, keys = H.sample_grounding(pool(), 10, np.random.default_rng(0), nli_threshold=0.5)
     H.write_sheets("grounding", "dev", rows, keys, 0, out_dir=tmp_path)
     manifest = json.loads((tmp_path / "d_grounding_dev_manifest.json").read_text(encoding="utf-8"))
-    assert manifest["rubric"] == H.RUBRIC_VERSION and manifest["raters"] == ["nguoi1", "nguoi2"]
+    assert manifest["rubric"] == H.RUBRIC_VERSION["grounding"] and manifest["raters"] == ["nguoi1", "nguoi2"]
     fill(H.sheet_path("grounding", "dev", "nguoi1", tmp_path), "supported", ["có"] * 10)
     with pytest.raises(SystemExit, match="already has ratings"):
         H.write_sheets("grounding", "dev", rows, keys, 0, out_dir=tmp_path)
@@ -80,6 +80,9 @@ def test_grounding_agreement_adjudication_and_primary_choice(tmp_path):
     for k in keys:
         k["judge_supported"] = int(k["item"][1:]) % 2 == 0
     H.write_sheets("grounding", "dev", rows, keys, 0, out_dir=tmp_path)
+    manifest_path = tmp_path / "d_grounding_dev_manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest_path.write_text(json.dumps({**manifest, "rubric": "v1"}), encoding="utf-8")  # rated before v1.1
     human = ["có" if int(r["item"][1:]) % 2 == 0 else "không" for r in rows]
     other = list(human)
     other[0], other[1] = ("không" if other[0] == "có" else "có"), "–"
@@ -94,9 +97,12 @@ def test_grounding_agreement_adjudication_and_primary_choice(tmp_path):
     status = H.agree("grounding", "dev", 0, out_dir=tmp_path, tables=tmp_path)
     assert status["open"] == 0 and status["grounding_primary"] == "judge"
     decision = json.loads((tmp_path / "d_grounding_primary.json").read_text(encoding="utf-8"))
+    assert decision["criterion"] == "kappa" and decision["human_unsupported"] == 10  # exactly at the threshold
     assert decision["judge"]["kappa"] == pytest.approx(1.0) and decision["judge"]["kappa"] > decision["nli"]["kappa"]
     table = pd.read_csv(tmp_path / "d_human_grounding_dev.csv")
     assert {"agreement", "kappa", "nli_kappa", "judge_kappa"} <= set(table["metric"])
+    rubric = lambda metric: set(table.loc[table["metric"] == metric, "rubric"])  # noqa: E731
+    assert rubric("kappa") == {"v1"} and rubric("nli_kappa") == {H.RUBRIC_VERSION["grounding"]}
     # the adjudicated finals survive a rerun
     assert list(pd.read_csv(adj_path, encoding="utf-8-sig", dtype=str)["final"]) == [human[0], human[1]]
 
@@ -108,6 +114,24 @@ def test_grounding_tie_keeps_nli():
                         "judge_supported": ["True", "False", "True", "False"]})
     _, decision = H.grounding_rows("dev", final, key)
     assert decision["grounding_primary"] == "nli"
+
+
+def test_grounding_falls_back_to_accuracy_when_humans_rarely_say_no():
+    items = [f"g{i:03d}" for i in range(1, 21)]
+    final = pd.DataFrame({"supported": [1.0] * 19 + [0.0]}, index=items)  # a single "không"
+    # NLI flags 6 supported claims but catches the unsupported one; the judge flags 2 and misses it
+    nli = ["False"] * 6 + ["True"] * 13 + ["False"]
+    judge = ["False"] * 2 + ["True"] * 18
+    key = pd.DataFrame({"item": items, "condition": ["C2", "C3"] * 10, "nli_supported": nli, "judge_supported": judge})
+    rows, decision = H.grounding_rows("dev", final, key)
+    assert decision["criterion"] == "accuracy" and decision["human_unsupported"] == 1
+    assert decision["nli"]["kappa"] > decision["judge"]["kappa"]  # κ alone would have picked NLI on one item
+    assert decision["judge"]["accuracy"] == pytest.approx(17 / 20) and decision["nli"]["accuracy"] == pytest.approx(0.7)
+    assert decision["grounding_primary"] == "judge"
+    assert decision["nli"]["false_alarm"] == pytest.approx(6 / 19) and decision["nli"]["miss"] == 0.0
+    assert decision["judge"]["false_alarm"] == pytest.approx(2 / 19) and decision["judge"]["miss"] == 1.0
+    t = pd.DataFrame(rows).set_index(["group", "metric"])["value"]
+    assert t[("all", "human_unsupported")] == 1 and t[("C2", "human_supported_share")] == 1.0
 
 
 def test_difficulty_metrics_and_checker_accuracy(tmp_path):

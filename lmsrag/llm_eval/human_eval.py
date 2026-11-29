@@ -21,8 +21,11 @@ writes the disagreements to ``d_<sheet>_<split>_adjudication.csv``: the two rate
 disagreement has a ``final``, the sheet-specific metrics are added. For ``grounding`` the choice of the primary
 grounding metric follows a rule fixed before the labels: the automatic label (NLI max entailment >= ``nli_threshold``,
 or the LLM-judge verdict) with the higher Cohen's κ against the final human label wins; within 0.02 the NLI metric is
-kept (deterministic, no LLM call). It is written to ``reports/tables/d_grounding_primary.json``; the
-``grounding_primary`` field of ``configs/llm_eval.yaml`` is then set to it by hand, before the ``eval`` H7 test.
+kept (deterministic, no LLM call). Rubric v1.1 (29/11, after the dev ratings came back almost all "có", before the
+adjudication and before any item-level comparison with the automatic labels) adds a fallback: with fewer than 10
+final "không" labels κ is degenerate, so accuracy is compared instead, with the same tie rule. It is written to
+``reports/tables/d_grounding_primary.json``; the ``grounding_primary`` field of ``configs/llm_eval.yaml`` is then set
+to it by hand, before the ``eval`` H7 test.
 
     python -m lmsrag.llm_eval.human_eval sheets --sheet grounding --split dev
     python -m lmsrag.llm_eval.human_eval agree --sheet grounding --split dev
@@ -48,7 +51,7 @@ from lmsrag.llm_eval.text_metrics import socratic_answer_leakage
 LABELS = REPO / "lmsrag" / "data" / "labels"
 TABLES = REPO / "reports" / "tables"
 RATERS = ("nguoi1", "nguoi2")
-RUBRIC_VERSION = "v1"
+RUBRIC_VERSION = {"grounding": "v1.1", "difficulty": "v1", "socratic": "v1"}  # v1.1: answer-format lines are "–"
 SHEETS = ("grounding", "difficulty", "socratic")
 SIZES = {"grounding": 100, "difficulty": 100, "socratic": 60}
 CONDITIONS = ("C1", "C2", "C3")
@@ -59,6 +62,7 @@ SKIP = {"–", "-"}
 BINARY = {"grounding": ("supported",), "difficulty": ("answer_ok",),
           "socratic": ("no_leak", "math_ok", "step_ok", "helpful")}
 GROUNDING_TIE = 0.02
+GROUNDING_MIN_UNSUPPORTED = 10  # fewer human "không" than this: κ is degenerate, compare by accuracy (rubric v1.1)
 MAX_CHUNKS = 5
 
 
@@ -196,7 +200,7 @@ def write_sheets(sheet: str, split: str, rows: list[dict], keys: list[dict], see
         pd.DataFrame(rows).to_csv(path, index=False, encoding="utf-8-sig")
     key = pd.DataFrame(keys)
     key.to_csv(sheet_path(sheet, split, "key", out_dir), index=False, encoding="utf-8-sig")
-    manifest = {"sheet": sheet, "split": split, "items": len(rows), "rubric": RUBRIC_VERSION, "data_seed": seed,
+    manifest = {"sheet": sheet, "split": split, "items": len(rows), "rubric": RUBRIC_VERSION[sheet], "data_seed": seed,
                 "raters": list(RATERS), "per_condition": key["condition"].value_counts().sort_index().to_dict(),
                 "sources": sources or {}}
     (out_dir / f"d_{sheet}_{split}_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
@@ -244,7 +248,7 @@ def read_ratings(path: Path, sheet: str) -> tuple[pd.DataFrame, list[str]]:
 
 
 def _row(sheet, split, group, metric, value, n, lo=np.nan, hi=np.nan) -> dict[str, Any]:
-    return {"sheet": sheet, "split": split, "rubric": RUBRIC_VERSION, "group": group, "metric": metric,
+    return {"sheet": sheet, "split": split, "rubric": RUBRIC_VERSION[sheet], "group": group, "metric": metric,
             "value": value, "lo": lo, "hi": hi, "n": n}
 
 
@@ -318,36 +322,54 @@ def _flag(value: Any) -> float:
     return 1.0 if str(value).strip() in {"True", "true", "1", "1.0"} else 0.0
 
 
-def _kappa_vs(human: pd.Series, auto: pd.Series) -> tuple[float, float, int]:
+def _vs_human(human: pd.Series, auto: pd.Series) -> dict[str, float]:
+    """κ, accuracy, false alarms (auto "không" where the human says "có") and misses, on the human có/không items."""
     ok = human.isin([0.0, 1.0]) & auto.notna()
     h, m = human[ok].astype(float).to_numpy(), auto[ok].astype(float).to_numpy()
     if not len(h):
-        return np.nan, np.nan, 0
-    return cohen_kappa(h, m, categories=[0.0, 1.0]), agreement_rate(h, m), len(h)
+        return {"kappa": np.nan, "accuracy": np.nan, "n": 0, "false_alarm": np.nan, "miss": np.nan}
+    return {"kappa": cohen_kappa(h, m, categories=[0.0, 1.0]), "accuracy": agreement_rate(h, m), "n": len(h),
+            "false_alarm": float((m[h == 1.0] == 0.0).mean()) if (h == 1.0).any() else np.nan,
+            "miss": float((m[h == 0.0] == 1.0).mean()) if (h == 0.0).any() else np.nan}
+
+
+def choose_primary(scores: dict[str, dict], human_unsupported: int) -> tuple[str, str]:
+    """Pre-registered rule: higher κ wins, within ``GROUNDING_TIE`` keep NLI; with fewer than
+    ``GROUNDING_MIN_UNSUPPORTED`` human "không" labels κ says nothing, so accuracy takes its place (same tie rule)."""
+    criterion = "kappa" if human_unsupported >= GROUNDING_MIN_UNSUPPORTED else "accuracy"
+    nli, judge = scores["nli"][criterion], scores["judge"][criterion]
+    choice = "judge" if (not np.isnan(judge) and (np.isnan(nli) or judge > nli + GROUNDING_TIE)) else "nli"
+    return choice, criterion
 
 
 def grounding_rows(split, final: pd.DataFrame, key: pd.DataFrame) -> tuple[list[dict], dict]:
     rows = []
     k = key.set_index("item").loc[final.index]
     human = final["supported"]
+    rated = human.isin([0.0, 1.0])
+    unsupported = int((human == 0.0).sum())
     rows.append(_row("grounding", split, "all", "skip_share", float((human == -1.0).mean()), len(human)))
+    rows.append(_row("grounding", split, "all", "human_unsupported", unsupported, int(rated.sum())))
     scores = {}
     for metric, col in (("nli", "nli_supported"), ("judge", "judge_supported")):
         auto = k[col].map(_flag)
         for group, mask in (("all", slice(None)), *((c, k["condition"] == c) for c in ("C2", "C3"))):
-            kappa, acc, n = _kappa_vs(human[mask], auto[mask])
-            rows.append(_row("grounding", split, group, f"{metric}_kappa", kappa, n))
-            rows.append(_row("grounding", split, group, f"{metric}_accuracy", acc, n))
+            s = _vs_human(human[mask], auto[mask])
+            for name in ("kappa", "accuracy", "false_alarm", "miss"):
+                rows.append(_row("grounding", split, group, f"{metric}_{name}", s[name], s["n"]))
             if group == "all":
-                scores[metric] = {"kappa": kappa, "accuracy": acc, "n": n}
+                scores[metric] = s
         rows.append(_row("grounding", split, "all", f"{metric}_supported_share",
-                         float(auto[human.isin([0.0, 1.0])].mean()), int(human.isin([0.0, 1.0]).sum())))
-    rows.append(_row("grounding", split, "all", "human_supported_share", float(human[human.isin([0.0, 1.0])].mean()),
-                     int(human.isin([0.0, 1.0]).sum())))
-    nli, judge = scores["nli"]["kappa"], scores["judge"]["kappa"]
-    choice = "judge" if (not np.isnan(judge) and (np.isnan(nli) or judge > nli + GROUNDING_TIE)) else "nli"
-    decision = {"grounding_primary": choice, "rule": f"higher Cohen's kappa against the final human label; within "
-                f"{GROUNDING_TIE} keep nli", "rubric": RUBRIC_VERSION, "split": split, **scores}
+                         float(auto[rated].mean()), int(rated.sum())))
+    for group, mask in (("all", slice(None)), *((c, k["condition"] == c) for c in ("C2", "C3"))):
+        h = human[mask]
+        rows.append(_row("grounding", split, group, "human_supported_share",
+                         float(h[h.isin([0.0, 1.0])].mean()), int(h.isin([0.0, 1.0]).sum())))
+    choice, criterion = choose_primary(scores, unsupported)
+    decision = {"grounding_primary": choice, "criterion": criterion, "human_unsupported": unsupported,
+                "rule": f"higher Cohen's kappa against the final human label, or higher accuracy when fewer than "
+                        f"{GROUNDING_MIN_UNSUPPORTED} human labels are 'không'; within {GROUNDING_TIE} keep nli",
+                "rubric": RUBRIC_VERSION["grounding"], "split": split, **scores}
     return rows, decision
 
 
@@ -405,6 +427,11 @@ def agree(sheet: str, split: str, seed: int, out_dir: Path = LABELS, tables: Pat
     if errors:
         print("\n".join(errors))
     rows = agreement_rows(sheet, split, a, b, seed)
+    manifest = out_dir / f"d_{sheet}_{split}_manifest.json"
+    if manifest.is_file():  # rater agreement is on the labels as rated: the rubric of the sheet, not the current one
+        rated = json.loads(manifest.read_text(encoding="utf-8")).get("rubric")
+        for row in rows:
+            row["rubric"] = rated or row["rubric"]
     adj = adjudication(sheet, split, a, b, out_dir)
     final, open_ = final_labels(sheet, a, b, adj)
     status = {"sheet": sheet, "split": split, "errors": len(errors), "disagreements": len(adj), "open": open_}

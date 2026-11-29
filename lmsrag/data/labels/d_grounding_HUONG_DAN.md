@@ -1,8 +1,10 @@
-# Hướng dẫn chấm bám nguồn (P3-04, rubric v1)
+# Hướng dẫn chấm bám nguồn (P3-04, rubric v1.1)
 
 Dành cho **Người 1** (tệp `d_grounding_dev_nguoi1.csv`) và **Người 2** (tệp `d_grounding_dev_nguoi2.csv`). Hạn nộp: **24/12**, để nhóm chọn chỉ số bám nguồn chính trước khi chạy tập `eval` ngày 28/12. Thời gian: khoảng 60–90 phút cho 100 câu; nên chia làm 2 lần.
 
 Chấm độc lập: không bàn với người kia trước khi cả hai nộp, và không mở `d_grounding_dev_key.csv`. Tệp khóa cho biết mỗi câu thuộc hệ nào, và máy đã chấm câu đó ra sao.
+
+**Thay đổi ở v1.1 (29/11/2026).** Thêm một dòng vào bảng mục 2: câu chỉ dẫn cách trình bày đáp án thì điền `–`. Khi hai phiếu v1 được nộp, 21 trong 22 câu hai người chấm khác nhau là loại câu này, mà v1 chưa nói tới (câu còn lại, g027, là câu bị cắt dở; hai người tự phân xử). Nhãn đã chấm theo v1 giữ nguyên; v1.1 dùng khi phân xử (mục 4) và cho các phiếu sau. Lý do và số liệu ở `d_grounding_BIEN_BAN.md`.
 
 ## Bối cảnh
 
@@ -33,6 +35,7 @@ Chỉ dựa vào các đoạn tài liệu, có thể gộp nhiều đoạn, khô
 | Câu khẳng định một kết quả cụ thể ("Vậy x = 3") | Tài liệu có đúng kết quả đó cho đúng dữ kiện đó | Kết quả mới, không có trong tài liệu |
 | Câu sai toán học | (không có trường hợp `có`) | Luôn `không`, dù tài liệu cùng chủ đề |
 | Câu không có nội dung toán để kiểm: lời dẫn, khích lệ ("Let's practise!", "Show your work.") | – | – → điền `–` |
+| *(v1.1)* Câu chỉ dẫn cách trình bày đáp án ("Express your answer as an ordered pair, (x, y).", "Round to 2 decimal places if necessary.", "Write your answer in the form (a ± √(b))/(c)…") | – | – → điền `–`, kể cả khi tài liệu dùng cách trình bày khác |
 
 ## 3. Ví dụ (không có trong phiếu)
 
@@ -46,6 +49,7 @@ Tài liệu giả định, một đoạn: *"Problem: Find the midpoint of (2, 6)
 | Find the distance between (−4, 7) and (6, −3). | `không` | Tài liệu không có công thức khoảng cách |
 | Add the two x-coordinates and multiply by 2. | `không` | Sai so với tài liệu (phải chia cho 2) |
 | Remember to check your answer. | `–` | Không có nội dung toán để kiểm |
+| Express your answer as an ordered pair. | `–` | Chỉ dẫn cách viết đáp án, không có kiến thức để kiểm (v1.1) |
 
 Trường hợp khó: nếu câu vừa có phần có căn cứ vừa có phần không, chọn `không` và ghi phần không có căn cứ vào `note`.
 
@@ -57,4 +61,10 @@ Lưu tệp ở dạng CSV UTF-8, giữ nguyên tên và các cột, rồi gửi 
 python -m lmsrag.llm_eval.human_eval agree --sheet grounding --split dev
 ```
 
-Lệnh này tính mức đồng thuận giữa hai người (κ) và ghi các câu hai người chấm khác nhau vào `d_grounding_dev_adjudication.csv`. Hai người cùng xem lại từng câu đó và điền cột `final` (kèm `note_final` nếu cần); Người 3 không quyết. Chạy lại lệnh sau khi điền xong: lệnh so nhãn cuối với NLI và LLM-judge, rồi chọn chỉ số chính theo quy tắc đã ghi trước: κ cao hơn thắng; nếu chênh không quá 0,02 thì giữ NLI. Kết quả nằm ở `reports/tables/d_human_grounding_dev.csv` và `reports/tables/d_grounding_primary.json`.
+Lệnh này tính mức đồng thuận giữa hai người (κ) và ghi các câu hai người chấm khác nhau vào `d_grounding_dev_adjudication.csv`. Hai người cùng xem lại từng câu đó theo rubric v1.1 và điền cột `final` (`có`, `không` hoặc `–`, kèm `note_final` nếu cần); Người 3 không quyết. Vẫn không mở tệp khóa khi phân xử.
+
+Chạy lại lệnh sau khi điền xong: lệnh so nhãn cuối với NLI và LLM-judge, rồi chọn chỉ số chính theo quy tắc đã ghi trước:
+- κ cao hơn thắng; nếu chênh không quá 0,02 thì giữ NLI.
+- *(v1.1)* Nếu nhãn cuối có ít hơn 10 câu `không` thì κ không còn ý nghĩa, nên so tỷ lệ khớp với người thay cho κ, cùng quy tắc chênh 0,02.
+
+Kết quả nằm ở `reports/tables/d_human_grounding_dev.csv` và `reports/tables/d_grounding_primary.json`.

@@ -1,6 +1,6 @@
 # Đánh giá của người cho thành phần LLM (P3-04)
 
-Bản ngày 29/11/2026, rubric v1. Mã ở `lmsrag/llm_eval/human_eval.py`. Hướng dẫn cho người chấm ở `lmsrag/data/labels/d_<phiếu>_HUONG_DAN.md`. Người chấm là **Người 1** và **Người 2**, chấm độc lập. Người 3 không chấm vì là người viết prompt; hai người chấm tự phân xử với nhau.
+Bản ngày 29/11/2026: rubric v1 cho ba phiếu; phiếu `grounding` lên v1.1 cùng ngày, sau khi nhận nhãn (mục 3). Mã ở `lmsrag/llm_eval/human_eval.py`. Hướng dẫn cho người chấm ở `lmsrag/data/labels/d_<phiếu>_HUONG_DAN.md`. Người chấm là **Người 1** và **Người 2**, chấm độc lập. Người 3 không chấm vì là người viết prompt; hai người chấm tự phân xử với nhau.
 
 ## 1. Ba phiếu
 
@@ -36,6 +36,8 @@ Bản ngày 29/11/2026, rubric v1. Mã ở `lmsrag/llm_eval/human_eval.py`. Hư�
   - So từng chỉ số tự động với nhãn cuối của người bằng κ Cohen, chỉ trên các câu người chấm `có` hoặc `không`.
   - Chỉ số tự động là NLI (`max_entailment ≥ nli_threshold`, tức 0,5) và LLM-judge.
   - Chỉ số có κ cao hơn thắng; nếu chênh không quá 0,02 thì giữ NLI, vì NLI tất định và không tốn lời gọi LLM.
+  - *Thêm ở v1.1 (29/11, trước khi phân xử và trước khi so từng câu với máy):* nếu nhãn cuối có ít hơn 10 câu `không`, so **tỷ lệ khớp** thay cho κ, cùng quy tắc chênh 0,02. Lý do: hai phiếu `dev` gần như toàn `có` (Người 1: 0 `không`, Người 2: 1), mà κ so với một nhãn gần như hằng số thì xấp xỉ 0 với mọi chỉ số. Lúc đặt quy tắc này đã biết tỷ lệ máy chấm `có` (NLI 61%, judge 74%), nên kết quả có thể đoán trước; điều này được ghi công khai trong `lmsrag/data/labels/d_grounding_BIEN_BAN.md`. Bảng báo thêm `false_alarm` (máy `không`, người `có`) và `miss` (máy `có`, người `không`) của từng chỉ số.
+  - *v1.1:* câu chỉ dẫn cách trình bày đáp án là `–` (21 trong 22 câu hai người lệch ở bản v1). Không lấy thêm phiếu bổ sung theo nhãn máy: tập `dev` chỉ còn 34 câu chưa chấm, và câu máy chấm `không` thì người vẫn chấm `có`.
   - Kết quả ghi vào `reports/tables/d_grounding_primary.json`. Sau đó sửa tay `grounding_primary` trong `configs/llm_eval.yaml`, trước khi chạy `scoring --split eval`.
 - **Độ chính xác của bộ kiểm tra đáp án:**
   - So `answer_correct` tự động với `answer_ok` cuối của người trên 100 bài của phiếu `difficulty`.
@@ -56,8 +58,10 @@ Bản ngày 29/11/2026, rubric v1. Mã ở `lmsrag/llm_eval/human_eval.py`. Hư�
 ## 5. Việc còn mở
 
 - [x] Rubric v1 cho ba phiếu, có ví dụ đạt và không đạt (29/11).
-- [x] Công cụ lấy mẫu, ẩn điều kiện, tính đồng thuận và các chỉ số; 9 test (`lmsrag/tests/test_human_eval.py`).
+- [x] Công cụ lấy mẫu, ẩn điều kiện, tính đồng thuận và các chỉ số; 10 test (`lmsrag/tests/test_human_eval.py`).
 - [x] Phiếu `grounding` của tập `dev` (100 câu: 50 C2, 50 C3, từ 68 bản ghi).
-- [ ] Người 1 và Người 2 chấm phiếu `grounding`; phân xử; chọn `grounding_primary` (trước 24/12).
+- [x] Người 1 và Người 2 nộp phiếu `grounding` (29/11): tỷ lệ khớp 0,78, κ 0,15; 22 câu lệch, đều do rubric v1 thiếu. Rubric v1.1 và quy tắc dự phòng (mục 3); biên bản ở `d_grounding_BIEN_BAN.md`.
+- [ ] Hai người phân xử 22 câu theo v1.1 (`d_grounding_dev_adjudication.csv`); chạy lại `agree`; chọn `grounding_primary` (trước 24/12).
+- [ ] H7c phải được viết kèm tỷ lệ `có` của người theo C2/C3 và tỷ lệ báo nhầm của chỉ số chính: người thấy cả hai điều kiện gần như luôn bám nguồn, nên phần chênh C3 − C2 của chỉ số tự động có thể chỉ là máy báo nhầm.
 - [ ] Sau lần chạy `eval`: `sheets --sheet difficulty --split eval` và `sheets --sheet socratic --split eval`; chấm, phân xử (31/12–2/1).
 - [ ] Ghi kết quả vào `reports/RESULTS.md` và Chương 3, mục 3.6.
