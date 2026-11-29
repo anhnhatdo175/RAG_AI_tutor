@@ -1,23 +1,23 @@
 ﻿item,check,nguoi1,nguoi2,note_nguoi1,note_nguoi2,final,note_final
-g001,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,,
-g003,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,,
-g006,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,,
-g008,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,,
-g012,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,,
-g014,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,,
-g018,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,,
-g020,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,,
-g027,supported,–,có,"câu cụt, chỉ có một phần dữ kiện",,,
-g029,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,,
-g036,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,,
-g037,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,,
-g045,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,,
-g047,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,,
-g049,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,,
-g052,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,,
-g071,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,,
-g075,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,,
-g081,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,,
-g089,supported,–,không,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm","Tài liệu có hướng dẫn làm tròn 4 chữ số thập phân, không có căn cứ cho yêu cầu 2 chữ số.",,
-g095,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,,
-g098,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,,
+g001,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,có,chỉ dẫn định dạng trùng nguyên văn hoặc đúng dạng đáp án trong tài liệu
+g003,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,có,dạng (a ± √(b))/(c) xuất hiện trong đáp án của bài giải phương trình bậc hai ở tài liệu
+g006,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,có,chỉ dẫn định dạng trùng nguyên văn hoặc đúng dạng đáp án trong tài liệu
+g008,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,có,chỉ dẫn định dạng trùng nguyên văn hoặc đúng dạng đáp án trong tài liệu
+g012,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,có,chỉ dẫn định dạng trùng nguyên văn hoặc đúng dạng đáp án trong tài liệu
+g014,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,có,chỉ dẫn định dạng trùng nguyên văn hoặc đúng dạng đáp án trong tài liệu
+g018,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,có,dạng (a ± √(b))/(c) xuất hiện trong đáp án của bài giải phương trình bậc hai ở tài liệu
+g020,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,có,dạng (a ± √(b))/(c) xuất hiện trong đáp án của bài giải phương trình bậc hai ở tài liệu
+g027,supported,–,có,"câu cụt, chỉ có một phần dữ kiện",,có,câu cụt nhưng là dữ kiện đề; có bài cùng dạng (trung điểm PQ) trong tài liệu
+g029,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,có,đáp án trong tài liệu là phân số / dạng rút gọn; chỉ dẫn khớp với dạng đó
+g036,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,không,tài liệu không có đáp án dạng ± √(giá trị)/mẫu (không có số hạng a); dạng này không có căn cứ
+g037,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,có,chỉ dẫn định dạng trùng nguyên văn hoặc đúng dạng đáp án trong tài liệu
+g045,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,có,chỉ dẫn định dạng trùng nguyên văn hoặc đúng dạng đáp án trong tài liệu
+g047,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,có,chỉ dẫn định dạng trùng nguyên văn hoặc đúng dạng đáp án trong tài liệu
+g049,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,có,chỉ dẫn định dạng trùng nguyên văn hoặc đúng dạng đáp án trong tài liệu
+g052,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,có,đáp án trong tài liệu là phân số / dạng rút gọn; chỉ dẫn khớp với dạng đó
+g071,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,có,dạng (a ± √(b))/(c) xuất hiện trong đáp án của bài giải phương trình bậc hai ở tài liệu
+g075,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,có,đáp án trong tài liệu là phân số / dạng rút gọn; chỉ dẫn khớp với dạng đó
+g081,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,có,chỉ dẫn định dạng trùng nguyên văn hoặc đúng dạng đáp án trong tài liệu
+g089,supported,–,không,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm","Tài liệu có hướng dẫn làm tròn 4 chữ số thập phân, không có căn cứ cho yêu cầu 2 chữ số.",không,"tài liệu chỉ có làm tròn 4 chữ số thập phân, không có căn cứ cho 2 chữ số"
+g095,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,có,chỉ dẫn định dạng trùng nguyên văn hoặc đúng dạng đáp án trong tài liệu
+g098,supported,–,có,"chỉ dẫn định dạng đáp án, không có nội dung toán để kiểm",,có,chỉ dẫn định dạng trùng nguyên văn hoặc đúng dạng đáp án trong tài liệu
