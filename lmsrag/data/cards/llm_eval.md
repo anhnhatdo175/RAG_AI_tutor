@@ -72,7 +72,19 @@ Họ LLM gồm đúng ba so sánh trên. Mọi chỉ số khác (JSON hợp lệ
     - Lượt trả lời Socratic còn lộ đáp án ở C1 và C2.
     - 1–2 lần sinh hỏng mỗi điều kiện sau 3 lần thử (`supporting_doc_ids` trỏ sai tài liệu, JSON bị cắt ở 512 token).
     - Hai chỗ sửa prompt sau lần 2 (phân số, một kết quả) chưa chạy lại trên Kaggle.
-- Ngân sách GPU cho `eval`: khoảng 27 giây mỗi bản ghi, nên 4.500 bản ghi (300 × 3 × 5) cần khoảng 34 giờ, nhiều hơn hạn mức 30 giờ/tuần của một tài khoản. Tuần 28–31/12 nằm trong một tuần hạn mức. Có hai hướng: (1) phương án dự phòng đã ghi ở mục 3 (2.100 bản ghi, khoảng 16 giờ); (2) dùng cả hai GPU T4, mỗi GPU một tiến trình Ollama, vì hiện ở bước `generate` chỉ một mô hình chạy. Hướng (2) cần đo lại trên `dev` trước 20/12.
+- Ngân sách GPU cho `eval`: khoảng 27 giây mỗi bản ghi, nên 4.500 bản ghi (300 × 3 × 5) cần khoảng 34 giờ, nhiều hơn hạn mức 30 giờ/tuần của một tài khoản. Tuần 28–31/12 nằm trong một tuần hạn mức. Có hai hướng: (1) phương án dự phòng đã ghi ở mục 3 (2.100 bản ghi, khoảng 16 giờ); (2) dùng cả hai GPU T4, mỗi GPU một tiến trình Ollama.
+- [x] Đo hướng (2) trên `dev` (29/11, lần chạy thử 3, cùng 20 yêu cầu × C1–C3 × seed 0). Notebook đặt `OLLAMA_PER_GPU = True`: mỗi GPU một `ollama serve` (`CUDA_VISIBLE_DEVICES`, cổng 11434 và 11435), 4 lời gọi song song mỗi server. `run.py --ollama` nhận hai URL, và `OllamaPool` gửi mỗi lời gọi tới server đang ít việc nhất. Lời gọi chia khá đều: `generate` 68/74, `solve` 122/148, `judge` 56/65.
+
+    | Bước | Lần 2: 1 server, 4 luồng | Lần 3: 2 server, 8 luồng | Nhanh hơn |
+    | --- | --- | --- | --- |
+    | `generate` | 833 s; 273 token prompt/s, 37,9 token ra/s | 492 s; 409 token prompt/s, 52,8 token ra/s | 1,69× theo thời gian, 1,50× theo token prompt |
+    | `solve` | 663 s; 66,9 token ra/s | 441 s; 99,2 token ra/s | 1,50× theo thời gian, 1,48× theo token |
+    | `judge` | 78 s | 47 s | 1,66× |
+    | `models` (torch) | 70 s | 61 s | – |
+
+    Số lời gọi của hai lần khác nhau (`generate` 164 và 142), vì lần 3 có thêm hai chỗ sửa prompt làm giảm số lần thử lại, nên so theo token công bằng hơn so theo giây. `gpu_util.csv` (lấy mẫu 15 giây) cho thấy cả hai GPU đều chạy. Ở `solve` mỗi GPU bận trung bình 82–91%, nhưng ở `generate` chỉ khoảng 57% và mỗi GPU dùng 7,3 GB trên 15 GB. Vậy vẫn còn chỗ: tăng `WORKERS` của mỗi server lên 6–8, và cho cả ba điều kiện vào chung một hàng chờ, vì hiện mỗi điều kiện chạy lô 20 yêu cầu riêng nên cuối mỗi lô có luồng ngồi không. Tính theo lần 3, mỗi bản ghi cần khoảng 17 giây GPU, nên 4.500 bản ghi của `eval` cần khoảng 22 giờ, vừa hạn mức 30 giờ/tuần. Phiên Kaggle dài tối đa 12 giờ, nên phải chạy ít nhất hai phiên; `run.py` bỏ qua yêu cầu đã có kết quả nên phiên sau chạy tiếp được.
+- Hàng đợi GPU: chế độ chạy nền (Save & Run All) phải chờ 1–1,5 giờ mỗi lần. Phiên tương tác (Draft session trong editor) được cấp GPU sau khoảng 1 phút, nhưng phải để tab mở suốt lúc chạy và tắt phiên khi xong. Chạy thử trên `dev` thì dùng phiên tương tác; lần chạy dài cho `eval` thì dùng chạy nền, vì thời gian chờ chỉ là phần nhỏ so với 10 giờ chạy.
+- Chất lượng ở lần 3 (vẫn 20 yêu cầu × 1 seed, chưa phải số liệu): `retry_count` của C1 giảm từ 0,70 xuống 0,10 sau chỗ sửa khóa phân số. `task_correct` C1/C2/C3 = 0,70/0,55/0,50, `no_majority` 0/0/0,05. C2 trả `insufficient_context` 3/20 lần (ở lần 2 là 0), cần xem có phải do câu "chỉ hỏi một kết quả" không.
 - [ ] Chỉnh prompt chỉ trên tập `dev`; commit rồi gắn tag `prompt-v1` ngày 20/12.
 - [ ] Đo độ chính xác của bộ kiểm tra đáp án và chọn `grounding_primary` bằng nhãn của P3-04.
 - [ ] Sau Mốc B: chạy tập `eval` một lần với `final-config`.
