@@ -30,6 +30,7 @@ kept (deterministic, no LLM call). It is written to ``reports/tables/d_grounding
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -169,7 +170,7 @@ def sample_socratic(records, n: int, rng: np.random.Generator):
 
 
 def write_sheets(sheet: str, split: str, rows: list[dict], keys: list[dict], seed: int, out_dir: Path = LABELS,
-                 force: bool = False) -> list[Path]:
+                 force: bool = False, sources: dict[str, str] | None = None) -> list[Path]:
     """One sheet per rater (same rows) plus the key and a manifest; filled sheets are not overwritten."""
     if not rows:
         raise SystemExit(f"no {sheet} items in the {split} runs")
@@ -185,7 +186,8 @@ def write_sheets(sheet: str, split: str, rows: list[dict], keys: list[dict], see
     key = pd.DataFrame(keys)
     key.to_csv(sheet_path(sheet, split, "key", out_dir), index=False, encoding="utf-8-sig")
     manifest = {"sheet": sheet, "split": split, "items": len(rows), "rubric": RUBRIC_VERSION, "data_seed": seed,
-                "raters": list(RATERS), "per_condition": key["condition"].value_counts().sort_index().to_dict()}
+                "raters": list(RATERS), "per_condition": key["condition"].value_counts().sort_index().to_dict(),
+                "sources": sources or {}}
     (out_dir / f"d_{sheet}_{split}_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return [*paths, sheet_path(sheet, split, "key", out_dir)]
 
@@ -434,7 +436,10 @@ def main(argv: list[str] | None = None) -> int:
         rows, keys = sample_difficulty(records, n, rng)
     else:
         rows, keys = sample_socratic(records, n, rng)
-    for path in write_sheets(args.sheet, args.split, rows, keys, seed, force=args.force):
+    seeds = list(cfg["seeds"]) if args.seeds is None else args.seeds
+    files = [output_path(cfg["runs_dir"], c, s, "generate") for c in CONDITIONS for s in seeds]
+    sources = {f.name: hashlib.sha256(f.read_bytes()).hexdigest()[:16] for f in files if f.is_file()}
+    for path in write_sheets(args.sheet, args.split, rows, keys, seed, force=args.force, sources=sources):
         print(path.relative_to(REPO))
     print(f"{len(rows)} items")
     return 0
