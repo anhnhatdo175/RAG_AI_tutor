@@ -19,6 +19,9 @@ def _normalize_expression(value: str) -> str:
     expression = re.sub(r"\\(?:left|right)\b", "", expression)
     expression = expression.replace(r"\cdot", "*").replace(r"\times", "*").replace(r"\div", "/")
     expression = expression.replace(r"\pi", "pi").replace("π", "pi")
+    # mixed numbers: "6\dfrac{1}{4}" and "6 1/4" are 6 + 1/4, not 6 * 1/4
+    expression = re.sub(r"(?<![\d.}])(\d+)\s*\\[dt]?frac\{(\d+)\}\{(\d+)\}", r"(\1+\2/\3)", expression)
+    expression = re.sub(r"(?<![\d./])(\d+)\s+(\d+)/(\d+)(?![\d./])", r"(\1+\2/\3)", expression)
     previous = None
     while previous != expression:  # innermost first, so \frac{-8 + \sqrt{16}}{4} works
         previous = expression

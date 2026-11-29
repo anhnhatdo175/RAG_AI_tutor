@@ -51,7 +51,28 @@ Họ LLM gồm đúng ba so sánh trên. Mọi chỉ số khác (JSON hợp lệ
     - Generator: C1 trả `insufficient_context` ở 6/20 yêu cầu vì schema vẫn cho phép. `answer_key` có lúc chứa cả lời giải, công thức chưa rút gọn hoặc chữ ("One rational solution"), và `qwen3:8b` vẫn sai khóa, ví dụ (−8 ± √32)/4 cho 2x² + 8x + 6 = 0. Đã sửa: khi `reference_material: none`, chỉ cho `status: ok`; prompt yêu cầu tự giải và thế lại để kiểm tra, `answer_key` chỉ chứa kết quả rút gọn, và bài phải hỏi một giá trị chấm tự động được.
 
     Chấm lại dữ liệu lần 1 bằng bộ so sánh mới (đầu ra bộ giải vẫn hỏng): `task_correct` C1 0,05, C2 0,30, C3 0,35. Đây chưa phải số liệu.
-- [ ] Lần chạy thử 2 trên Kaggle với các chỗ sửa trên, cùng 20 yêu cầu: xem lại `no_majority`, thời gian của bộ giải viết tự do, và quyết định 5 seed hay phương án dự phòng cho `eval`.
+- [x] Lần chạy thử 2 trên Kaggle (29/11), cùng 20 yêu cầu và các chỗ sửa trên. Notebook chạy hết 1.811 giây: `generate` 833 giây, `solve` 663 giây (bộ giải viết tự do nhanh hơn JSON), `judge` 78 giây, `models` 70 giây. Trung bình vẫn khoảng 27 giây GPU mỗi bản ghi. Hàng đợi GPU mất khoảng 1,5 giờ. Kết quả trên `dev` (chưa phải số liệu, 20 yêu cầu × 1 seed):
+
+    | Chỉ số | C1 | C2 | C3 |
+    | --- | --- | --- | --- |
+    | `task_correct` | 0,55 | 0,70 | 0,60 |
+    | `answer_correct` (trên bài đã sinh) | 0,58 | 0,78 | 0,63 |
+    | `no_majority` | 0,11 | 0,00 | 0,05 |
+    | `has_task` | 0,95 | 0,90 | 0,95 |
+    | `insufficient_context` | 0,00 | 0,00 | 0,00 |
+    | `copied` | – | 0,33 | 0,63 |
+    | `leaked` (Socratic) | 0,11 | 0,13 | 0,00 |
+    | `truncated` | 0,00 | 0,00 | 0,05 |
+
+    `no_majority` giảm từ 0,55–0,64 xuống 0–0,11, nên giờ `task_correct` đo được. Đọc từng bài sai: phần lớn là khóa sai thật của `qwen3:8b` trong khi cả 5 lần giải đều thống nhất. Ví dụ: trung điểm của (2, 5) và (8, −3) có khóa (5, 4), đúng là (5, 1); 3/4 − 1/6 + 1/2 có khóa 1,333, đúng là 13/12. Sau lần 2 đã sửa thêm hai chỗ:
+    - Bộ so sánh đọc hỗn số (`6\dfrac{1}{4}` và `6 1/4` bằng 25/4; trước đây `6\dfrac{1}{4}` bị đọc thành 6 × 1/4).
+    - C1 phải thử lại nhiều (`retry_count` 0,70), phần lớn do "numeric task answer_key must be numeric": khóa phân số như `7/12` bị loại vì bộ chấm `numeric` của dịch vụ dùng `float()`, và khi sửa thì mô hình đổi sang số thập phân làm tròn rồi tính sai. Prompt giờ dặn dùng `numeric` chỉ cho số nguyên hoặc số thập phân hữu hạn, dùng `exact` với `a/b` tối giản cho phân số, và chỉ hỏi một kết quả (bài "đổi 3/8 ra số thập phân rồi ra phần trăm" có hai đáp án).
+- Còn mở, chỉnh trên `dev` trước `prompt-v1`:
+    - C3 sao chép nhiều (`copied` 0,63, C2 0,33). Cần xem đoạn trùng đến từ chunk truy xuất hay từ bài tham chiếu ZPD trong `candidate_tasks`.
+    - Lượt trả lời Socratic còn lộ đáp án ở C1 và C2.
+    - 1–2 lần sinh hỏng mỗi điều kiện sau 3 lần thử (`supporting_doc_ids` trỏ sai tài liệu, JSON bị cắt ở 512 token).
+    - Hai chỗ sửa prompt sau lần 2 (phân số, một kết quả) chưa chạy lại trên Kaggle.
+- Ngân sách GPU cho `eval`: khoảng 27 giây mỗi bản ghi, nên 4.500 bản ghi (300 × 3 × 5) cần khoảng 34 giờ, nhiều hơn hạn mức 30 giờ/tuần của một tài khoản. Tuần 28–31/12 nằm trong một tuần hạn mức. Có hai hướng: (1) phương án dự phòng đã ghi ở mục 3 (2.100 bản ghi, khoảng 16 giờ); (2) dùng cả hai GPU T4, mỗi GPU một tiến trình Ollama, vì hiện ở bước `generate` chỉ một mô hình chạy. Hướng (2) cần đo lại trên `dev` trước 20/12.
 - [ ] Chỉnh prompt chỉ trên tập `dev`; commit rồi gắn tag `prompt-v1` ngày 20/12.
 - [ ] Đo độ chính xác của bộ kiểm tra đáp án và chọn `grounding_primary` bằng nhãn của P3-04.
 - [ ] Sau Mốc B: chạy tập `eval` một lần với `final-config`.

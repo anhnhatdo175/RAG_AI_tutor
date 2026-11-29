@@ -295,6 +295,11 @@ def test_config_has_the_fixed_generation_settings():
     ("{2, 1/2}", "1/2, 2", True),
     ("x = (-8 + 4)/4 = -1", "-1", True),
     ("x <= 3", "x <= 3", True),
+    (r"6\dfrac{1}{4}", "6 1/4", True),  # mixed numbers are 6 + 1/4, not 6 * 1/4
+    ("6 1/4", "25/4", True),
+    (r"-6\frac{1}{4}", "-6.25", True),
+    (r"6\dfrac{1}{4}", "1.5", False),
+    (r"3\cdot\frac{1}{2}", "3/2", True),
 ])
 def test_multi_value_answers_compare_as_sets(left, right, same):
     from lmsrag.llm_eval.answer_check import answers_equivalent

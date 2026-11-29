@@ -175,8 +175,9 @@ class LLMGenerator:
                 )
                 if "numeric task answer_key must be numeric" in str(exc):
                     numeric_repair += (
-                        "A numeric answer_key must be one number. If the exercise has several answers, set "
-                        "response_type to exact and list every value separated by commas.\n"
+                        "A numeric answer_key must be one number. If the answer is a fraction, set response_type "
+                        "to exact and write it in lowest terms as a/b; do not round it. If the exercise has "
+                        "several answers, set response_type to exact and list every value separated by commas.\n"
                     )
                 repair_prompt = (
                     f"{prompt}\n\n"
@@ -462,10 +463,13 @@ class LLMGenerator:
                 "must ask for a value that can be checked automatically, not for a description or an "
                 "explanation. Solve the problem step by step before writing answer_key, and check the result "
                 "by substituting it back. answer_key holds only the final simplified result: no working, no "
-                "unevaluated formula, no words (\"-1, -3\", not \"x = (-8 ± √16)/4\"). Use numeric for a single "
-                "numerical answer; if the exercise has several answers (for example two roots), use exact and "
-                "list every value in answer_key separated by commas, such as \"1, 3/2\". Write a point as "
-                "\"(2, -1)\" and a percent with a percent sign, such as \"37.5%\". "
+                "unevaluated formula, no words (\"-1, -3\", not \"x = (-8 ± √16)/4\"). Ask for one result, "
+                "or for all solutions of one equation, not for several separate quantities. Use numeric only "
+                "when the result is an integer or a terminating decimal; for a fraction use exact and write it "
+                "in lowest terms, such as \"7/12\", never as a rounded decimal. If the exercise has several "
+                "answers (for example two roots), use exact and list every value in answer_key separated by "
+                "commas, such as \"1, 3/2\". Write a point as \"(2, -1)\" and a percent with a percent sign, "
+                "such as \"37.5%\". "
                 "For counts of people or objects, choose values so the final count is a non-negative integer. "
                 "Keep the answer out of the prompt, "
                 "hints, and personalization_reason. Write learner-facing text in constraints.language.\n"
