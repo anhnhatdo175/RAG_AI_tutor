@@ -355,6 +355,38 @@ def test_leak_of_several_roots_needs_every_root():
     assert socratic_answer_leakage(both, "1, 3/2")["leaked"] is True
 
 
+def test_ollama_pool_spreads_calls_over_servers(monkeypatch):
+    """One Ollama server per GPU: calls go to the least busy server, also when they run at the same time."""
+    import threading
+    import time as _time
+
+    from lmsrag import llm_client
+
+    seen, lock = [], threading.Lock()
+
+    def fake_ollama_chat(prompt, *, model, options, json_schema=None, think=False, base_url=None, timeout=600.0):
+        with lock:
+            seen.append(base_url)
+        _time.sleep(0.01)
+        if prompt == "fail":
+            raise RuntimeError("server down")
+        return {"message": {"content": "FINAL ANSWER: 1"}}
+
+    monkeypatch.setattr(llm_client, "ollama_chat", fake_ollama_chat)
+    chat = R.make_chat({"model": "m", "options": {}}, "http://a:11434, http://b:11435")
+    assert chat.pool.urls == ["http://a:11434", "http://b:11435"]
+    for k in range(4):
+        chat("p", None, k)
+    assert seen == ["http://a:11434", "http://b:11435"] * 2
+    list(R.run_parallel(lambda k: chat("p", None, k), list(range(8)), workers=4))
+    assert chat.pool.calls == {"http://a:11434": 6, "http://b:11435": 6}
+    with pytest.raises(RuntimeError):
+        chat("fail", None, 0)
+    assert set(chat.pool.busy.values()) == {0}  # released after an error too
+    single = R.make_chat({"model": "m", "options": {}}, "http://only:11434")
+    assert single.pool.urls == ["http://only:11434"]
+
+
 def test_parallel_workers_write_each_request_once(tmp_path):
     cfg = {**CFG, "runs_dir": tmp_path}
     reqs = [request(), request("socratic"), request(mastery=0.3)]

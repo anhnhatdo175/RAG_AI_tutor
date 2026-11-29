@@ -30,6 +30,7 @@ import argparse
 import json
 import os
 import re
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -72,13 +73,56 @@ def load_run_config(name: str = "llm_eval") -> dict[str, Any]:
     return cfg
 
 
+class OllamaPool:
+    """Several Ollama servers (one per GPU on Kaggle T4 x2): each call goes to the least busy one.
+
+    One server on two GPUs keeps a model on one GPU, so during ``generate`` (only the generator model) the other
+    GPU stays idle; one server per GPU uses both. ``calls`` counts the calls each server received.
+    """
+
+    def __init__(self, urls: list[str]):
+        if not urls:
+            raise ValueError("at least one Ollama URL is needed")
+        self.urls = list(urls)
+        self.busy = {url: 0 for url in self.urls}
+        self.calls = {url: 0 for url in self.urls}
+        self._lock = threading.Lock()
+
+    @classmethod
+    def parse(cls, base_url: str | None) -> "OllamaPool":
+        """``"http://a:11434,http://b:11435"`` -> pool of two; None -> ``OLLAMA_BASE_URL``."""
+        from lmsrag import config
+
+        text = base_url or config.OLLAMA_BASE_URL
+        return cls([url.strip() for url in text.split(",") if url.strip()])
+
+    def acquire(self) -> str:
+        with self._lock:
+            url = min(self.urls, key=lambda u: (self.busy[u], self.calls[u]))
+            self.busy[url] += 1
+            self.calls[url] += 1
+            return url
+
+    def release(self, url: str) -> None:
+        with self._lock:
+            self.busy[url] -= 1
+
+
 def make_chat(model_cfg: dict[str, Any], base_url: str | None = None) -> ChatFn:
+    """``base_url`` may list several servers separated by commas (see ``OllamaPool``)."""
     from lmsrag.llm_client import ollama_chat
+
+    pool = OllamaPool.parse(base_url)
 
     def chat(prompt: str, schema: Any, seed: int) -> dict[str, Any]:
         options = {**model_cfg.get("options", {}), "seed": int(seed)}
-        return ollama_chat(prompt, model=model_cfg["model"], options=options, json_schema=schema,
-                           think=model_cfg.get("think"), base_url=base_url)
+        url = pool.acquire()
+        try:
+            return ollama_chat(prompt, model=model_cfg["model"], options=options, json_schema=schema,
+                               think=model_cfg.get("think"), base_url=url)
+        finally:
+            pool.release(url)
+    chat.pool = pool  # type: ignore[attr-defined]
     return chat
 
 
@@ -390,7 +434,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--seeds", nargs="+", type=int, default=None)
     ap.add_argument("--limit", type=int, default=None, help="first N requests of the split (pilot)")
     ap.add_argument("--ids", nargs="+", default=None, help="only these request ids")
-    ap.add_argument("--ollama", default=None, help="Ollama base URL (default: OLLAMA_BASE_URL)")
+    ap.add_argument("--ollama", default=None,
+                    help="Ollama base URL, or several separated by commas (one per GPU); default OLLAMA_BASE_URL")
     ap.add_argument("--workers", type=int, default=1, help="parallel Ollama calls (not for models)")
     args = ap.parse_args(argv)
     cfg = load_run_config(args.config)
@@ -398,6 +443,7 @@ def main(argv: list[str] | None = None) -> int:
     seeds = args.seeds if args.seeds is not None else list(cfg["seeds"])
     requests = select_requests(read_requests(cfg["requests"]), args.split, args.limit, args.ids)
     print(f"{args.stage}: {len(requests)} requests x {conditions} x seeds {seeds}")
+    started, chat = time.perf_counter(), None
     if args.stage == "generate":
         out_root = REPO / load_config(REPO / args.data_config)["output_dir"]
         corpus = Corpus.load(out_root / "corpus_chunks.jsonl", out_root / "exercise_bank_v2.jsonl")
@@ -405,8 +451,8 @@ def main(argv: list[str] | None = None) -> int:
         missing = [c for c in conditions if c != "C1" and c not in runs]
         if missing:
             raise SystemExit(f"no retrieval run for {missing}: python -m lmsrag.llm_eval.retrieval_runs")
-        stage_generate(cfg, requests, conditions, seeds, corpus, runs, make_chat(cfg["generator"], args.ollama),
-                       workers=args.workers)
+        chat = make_chat(cfg["generator"], args.ollama)
+        stage_generate(cfg, requests, conditions, seeds, corpus, runs, chat, workers=args.workers)
     elif args.stage == "solve":
         chat = make_chat(cfg["solver"], args.ollama)
         stage_per_record(cfg, "solve", requests, conditions, seeds, lambda r: solve_record(r, cfg, chat),
@@ -418,6 +464,9 @@ def main(argv: list[str] | None = None) -> int:
     else:
         models = TorchModels(cfg["nli_model"], cfg["embedder"])
         stage_per_record(cfg, "models", requests, conditions, seeds, lambda r: models_record(r, models))
+    pool = getattr(chat, "pool", None)
+    calls = f", calls per Ollama server {list(pool.calls.values())}" if pool and len(pool.urls) > 1 else ""
+    print(f"{args.stage}: {time.perf_counter() - started:.0f} s, workers {args.workers}{calls}")
     return 0
 
 
