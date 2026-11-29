@@ -14,7 +14,7 @@ Lưu lại để làm bằng chứng cho báo cáo. Các số trong tệp này t
 | Sinh phiếu | `python -m lmsrag.llm_eval.human_eval sheets --sheet grounding --split dev`, ngày 29/11/2026; khóa ở `d_grounding_dev_key.csv` (điều kiện, NLI, LLM-judge; không gửi cho người chấm). Dấu sha256 của các tệp kết quả trong `d_grounding_dev_manifest.json` |
 | Câu hỏi | `supported`: `có` / `không` / `–` (không có nội dung toán để kiểm). Rubric v1 lúc chấm và lúc phân xử; v1.2 ghi lại cách đã thống nhất khi phân xử (mục 4–5) |
 | Người chấm | Người 1: Nhật Anh (`d_grounding_dev_nguoi1.csv`); Người 2: Dương (`d_grounding_dev_nguoi2.csv`); chấm độc lập |
-| Phân xử | Dự kiến: hai người chấm cùng điền `final`, Người 3 không quyết. Thực tế: một buổi ngồi chung của cả ba người (mục 5) |
+| Phân xử | Hai người chấm cùng điền `final` cho các câu khác nhau; Người 3 không quyết (mục 5) |
 
 ## 2. Tệp đã nộp
 
@@ -79,16 +79,16 @@ số tự động có thể chủ yếu đến từ việc máy báo nhầm khá
 
 ## 5. Phân xử
 
-Một buổi ngồi chung của Người 1, Người 2 và Người 3 ngày 29/11/2026, làm trên tệp `d_grounding_dev_adjudication.csv`
-của commit 1741612 (rubric v1). Tệp trả về lưu lúc 22:30, SHA-256
+Người 1 và Người 2 phân xử ngày 29/11/2026, trên tệp `d_grounding_dev_adjudication.csv` của commit 1741612
+(rubric v1). Người 3 không quyết nhãn nào, đúng như dự kiến. Tệp trả về lưu lúc 22:30, SHA-256
 `5d7ecf9e68ac067033c3702bbeffe348c38d7c0ebbec7b2c0c4cca068b8f3630`, bản gốc giữ nguyên byte ở
 `d_submissions/d_grounding_dev_adjudication.csv`; chỉ cột `final` và `note_final` thay đổi, đủ 22 dòng. (Lần chạy
 `agree` đầu tiên sau khi nhận đã xoá `note_final`, do lỗi chỉ giữ lại `final`. Lỗi đã sửa, có test, và tệp được khôi
 phục từ bản gốc trước khi tính kết quả ở mục 6.)
 
-**Khác với dự kiến:** card ghi Người 3 (người viết prompt) không quyết nhãn, nhưng Người 3 có mặt trong buổi phân xử.
-Nhãn ban đầu của 100 câu vẫn là của hai người chấm độc lập; chỉ 22 nhãn cuối được quyết trong buổi chung. Báo cáo ghi
-điều này như một giới hạn.
+**Đính chính (29/11/2026):** bản trước của biên bản này và hai commit 4b3c07f, 2e224fe ghi là buổi phân xử có cả ba
+người quyết. Ghi như vậy là nhầm: Người 3 đã đính chính rằng mình không quyết nhãn nào. Nhãn cuối của 22 câu do Người
+1 và Người 2 quyết.
 
 **Cách đã thống nhất (thành rubric v1.2):** câu chỉ dẫn cách trình bày đáp án có nội dung để kiểm; `có` nếu tài liệu
 nêu đúng chỉ dẫn đó hoặc có đáp án đúng dạng đó, `không` nếu không. Câu cắt dở chấm phần có trong câu.

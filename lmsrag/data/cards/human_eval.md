@@ -61,7 +61,7 @@ Bản ngày 29/11/2026: rubric v1 cho ba phiếu; phiếu `grounding` lên v1.1 
 - [x] Công cụ lấy mẫu, ẩn điều kiện, tính đồng thuận và các chỉ số; 10 test (`lmsrag/tests/test_human_eval.py`).
 - [x] Phiếu `grounding` của tập `dev` (100 câu: 50 C2, 50 C3, từ 68 bản ghi).
 - [x] Người 1 và Người 2 nộp phiếu `grounding` (29/11): tỷ lệ khớp 0,78, κ 0,15; 22 câu lệch, đều do rubric v1 thiếu. Quy tắc dự phòng (v1.1) và cách chấm câu chỉ dẫn (v1.2) ở mục 3; biên bản ở `d_grounding_BIEN_BAN.md`.
-- [x] Phân xử 22 câu (29/11, buổi ngồi chung của cả ba người, khác với dự kiến "Người 3 không quyết"; xem biên bản mục 5): 20 `có`, 2 `không`.
+- [x] Người 1 và Người 2 phân xử 22 câu (29/11; Người 3 không quyết): 20 `có`, 2 `không`. Biên bản mục 5.
 - [x] Chạy lại `agree` (29/11): 2 câu `không` nên so tỷ lệ khớp; judge 0,71, NLI 0,60, vậy `grounding_primary` = **judge**, đã sửa `configs/llm_eval.yaml`. κ của cả hai xấp xỉ 0; báo nhầm NLI 0,40, judge 0,27. Chi tiết ở biên bản mục 6.
 - [ ] **Chốt cách xử lý H7c trước 28/12.** Người thấy C2 và C3 bám nguồn như nhau (0,98 và 0,98), nhưng tỷ lệ báo nhầm của máy phụ thuộc điều kiện: judge làm C3 − C2 thấp đi khoảng 0,13 [−0,30; +0,04], NLI làm cao lên 0,33 [+0,15; +0,50]. Dù chọn cách nào, H7c phải viết kèm tỷ lệ `có` của người theo điều kiện và sai lệch này.
 - [ ] Sau lần chạy `eval`: `sheets --sheet difficulty --split eval` và `sheets --sheet socratic --split eval`; chấm, phân xử (31/12–2/1).
