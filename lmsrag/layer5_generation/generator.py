@@ -371,10 +371,11 @@ class LLMGenerator:
                 "schema_version": {"type": "string", "enum": ["1.0"]},
                 "status": {
                     "type": "string",
-                    "enum": ["ok", "insufficient_context"],
+                    # without reference material there is no context to find insufficient (condition C1)
+                    "enum": ["ok"] if reference_free else ["ok", "insufficient_context"],
                 },
                 "mode": {"type": "string", "enum": [mode]},
-                "task": {"anyOf": [task_schema, {"type": "null"}]},
+                "task": task_schema if reference_free else {"anyOf": [task_schema, {"type": "null"}]},
                 "tutor_turn": {
                     "anyOf": [tutor_turn_schema, {"type": "null"}]
                 },
@@ -424,7 +425,8 @@ class LLMGenerator:
             if reference_free:
                 grounding = (
                     "No reference material: retrieved_docs is empty. Write the exercise from your own "
-                    "knowledge of the skill, set supporting_doc_ids to [] and safety.grounded to false.\n"
+                    "knowledge of the skill, set supporting_doc_ids to [] and safety.grounded to false. "
+                    "status must be ok.\n"
                 )
             else:
                 grounding = (
@@ -456,18 +458,23 @@ class LLMGenerator:
                 "Create one NEW, automatically gradable exercise.\n"
                 + grounding
                 + "Set task.skill_tag exactly to constraints.target_skill. Set difficulty within 0.10 "
-                "of constraints.target_difficulty. Use only response_type exact or numeric, solve the "
-                "problem, and put the correct result in answer_key. Use numeric for a single numerical answer; "
-                "if the exercise has several answers (for example two roots), use exact and list every value "
-                "in answer_key separated by commas, such as \"1, 3/2\". "
+                "of constraints.target_difficulty. Use only response_type exact or numeric. The exercise "
+                "must ask for a value that can be checked automatically, not for a description or an "
+                "explanation. Solve the problem step by step before writing answer_key, and check the result "
+                "by substituting it back. answer_key holds only the final simplified result: no working, no "
+                "unevaluated formula, no words (\"-1, -3\", not \"x = (-8 ± √16)/4\"). Use numeric for a single "
+                "numerical answer; if the exercise has several answers (for example two roots), use exact and "
+                "list every value in answer_key separated by commas, such as \"1, 3/2\". Write a point as "
+                "\"(2, -1)\" and a percent with a percent sign, such as \"37.5%\". "
                 "For counts of people or objects, choose values so the final count is a non-negative integer. "
                 "Keep the answer out of the prompt, "
                 "hints, and personalization_reason. Write learner-facing text in constraints.language.\n"
                 + personalization
                 + socratic
-                + "Return JSON matching the supplied schema. For insufficient_context, set task and "
-                "tutor_turn to null and both safety flags to false.\n"
-                f"CONTEXT_JSON:\n{payload}"
+                + "Return JSON matching the supplied schema."
+                + ("\n" if reference_free else " For insufficient_context, set task and tutor_turn to null "
+                   "and both safety flags to false.\n")
+                + f"CONTEXT_JSON:\n{payload}"
             )
         task_instruction = (
             "Chọn candidate_task đầu tiên và giữ nguyên item_id, skill_tag, difficulty, prompt "
@@ -547,6 +554,8 @@ class LLMGenerator:
         status = result.get("status")
         if status not in {"ok", "insufficient_context"}:
             raise ValueError("status must be ok or insufficient_context")
+        if status != "ok" and LLMGenerator._reference_free(context):
+            raise ValueError("status must be ok without reference material")
         if not isinstance(result.get("safety"), dict):
             raise ValueError("safety must be an object")
         if set(result["safety"]) != {"contains_final_answer", "grounded"}:

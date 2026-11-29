@@ -65,8 +65,9 @@ def fake_chat(answer_key="60", grounded=None, cite=True, basis=None, leak=False)
             text = f"The answer is {answer_key}." if leak else "Good. What do you divide by?"
             return {"message": {"content": json.dumps({"tutor_message": text, "contains_final_answer": leak})},
                     **usage}
-        if schema is R.SOLVER_SCHEMA:
-            return {"message": {"content": json.dumps({"work": "120/2", "final_answer": "60"})}, **usage}
+        if prompt.startswith("Solve the math problem"):
+            assert schema is R.SOLVER_SCHEMA is None  # free text, no JSON grammar
+            return {"message": {"content": "Speed = 120/2 = 60.\nFINAL ANSWER: 60"}, **usage}
         if schema is R.JUDGE_SCHEMA:
             return {"message": {"content": '{"supported": true}'}, **usage}
         if schema is R.SKILL_SCHEMA:
@@ -282,6 +283,18 @@ def test_config_has_the_fixed_generation_settings():
     ("1, 2", "1, 3", False),
     ("1,000", "1000", True),
     ("(2, 3)", "(2, 3)", True),
+    # second pilot round (Kaggle, 29/11): forms the generator and the solver actually wrote
+    (r"x = \frac{-8 \pm \sqrt{16}}{4}", "-1, -3", True),
+    ("x = \x0crac{-8 \\pm \\sqrt{16}}{4}", "-3, -1", True),  # "\frac" decoded by JSON as form feed + "rac"
+    ("87.5%", "87.5", True),
+    ("0.875", "87.5%", True),
+    ("37.5%", "0.375%", False),
+    ("(2, -1)", "2, -1", True),
+    ("(2, -1)", "(-1, 2)", False),
+    ("(-2 + 6)/2, (4 + (-6))/2 = (4/2, -2/2) = (2, -1)", "(2, -1)", True),
+    ("{2, 1/2}", "1/2, 2", True),
+    ("x = (-8 + 4)/4 = -1", "-1", True),
+    ("x <= 3", "x <= 3", True),
 ])
 def test_multi_value_answers_compare_as_sets(left, right, same):
     from lmsrag.llm_eval.answer_check import answers_equivalent
@@ -298,6 +311,34 @@ def test_solver_majority_groups_reordered_roots():
     wrong = evaluate_answer("Solve -2x^2 + 3x - 1 = 0.", r"\dfrac{3 \pm \sqrt{5}}{4}", r"\dfrac{3 \pm \sqrt{5}}{4}",
                             solver_answers=["1/2, 1", "0.5, 1", "1/2,1", "1, 1/2", "2"])
     assert wrong["correct"] is False
+
+
+@pytest.mark.parametrize("content,answer", [
+    ("Speed = 120/2 = 60.\nFINAL ANSWER: 60", "60"),
+    ("a = 2, b = 8, c = 6\nFinal answer: -1, -3.", "-1, -3"),
+    ("Final Answer: $\\frac{1}{2}$\n", "\\frac{1}{2}"),
+    ("**FINAL ANSWER:** (2, -1)", "(2, -1)"),
+    ("first try FINAL ANSWER: 3\nwait, recheck\nFINAL ANSWER: 4", "4"),
+    ("so x = \\boxed{7}", "7"),
+    ("FINAL ANSWER: \\boxed{\\frac{3}{4}}", "\\frac{3}{4}"),
+    ("I think it is 5", ""),
+])
+def test_solver_answer_is_read_from_the_final_answer_line(content, answer):
+    assert R.parse_final_answer(content) == answer
+
+
+def test_reference_free_generation_cannot_refuse():
+    """C1 has no material to find insufficient: the schema allows only status ok and the validator retries."""
+    from lmsrag.layer5_generation.generator import LLMGenerator
+
+    context, _ = build_context(request(), "C1", corpus(), RUNS)
+    schema = LLMGenerator._response_schema(context.constraints["mode"], [], allow_new_task_generation=True,
+                                           reference_free=True)
+    assert schema["properties"]["status"]["enum"] == ["ok"]
+    refusal = {"schema_version": "1.0", "status": "insufficient_context", "mode": context.constraints["mode"],
+               "task": None, "tutor_turn": None, "safety": {"contains_final_answer": False, "grounded": False}}
+    with pytest.raises(ValueError, match="status must be ok"):
+        LLMGenerator._validate_response(refusal, context, context.constraints["mode"])
 
 
 def test_leak_of_several_roots_needs_every_root():

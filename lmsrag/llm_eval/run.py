@@ -7,8 +7,9 @@ already written, so a Kaggle session that dies can simply be started again):
               validated result (answer key included, these files are private), Ollama durations and token counts,
               and for Socratic requests the dialogue with the three scripted learner turns.
               -> ``<runs_dir>/<condition>_seed<k>.jsonl``
-``solve``     independent solver model, ``solver.runs`` answers per generated task (skipped when SymPy can
-              evaluate the prompt). -> ``<condition>_seed<k>.solver.jsonl``
+``solve``     independent solver model, ``solver.runs`` free-text solutions per generated task, each answer read
+              from its ``FINAL ANSWER:`` line (skipped when SymPy can evaluate the prompt).
+              -> ``<condition>_seed<k>.solve.jsonl``
 ``judge``     LLM-judge: support of every claim by the retrieved chunks (C2, C3) and skill coverage (all).
               -> ``<condition>_seed<k>.judge.jsonl``
 ``models``    needs torch (Kaggle): NLI entailment of every claim by every chunk, maximum per claim, and the BGE
@@ -28,6 +29,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -45,10 +47,12 @@ STAGES = ("generate", "solve", "judge", "models")
 ChatFn = Callable[[str, Any, int], dict[str, Any]]  # (prompt, json schema, seed) -> Ollama response
 REPLY_ATTEMPTS = 3
 
-SOLVER_SCHEMA = {
-    "type": "object", "additionalProperties": False, "required": ["work", "final_answer"],
-    "properties": {"work": {"type": "string"}, "final_answer": {"type": "string"}},
-}
+# The solver answers in free text ending with "FINAL ANSWER: ...". In the pilot of 29/11 the JSON-constrained
+# output of llama3.1:8b lost the first characters of final_answer ("/2" for 1/2) and LaTeX in JSON ("\frac") came
+# back as control characters, so no answer had a majority.
+SOLVER_SCHEMA = None
+_FINAL_ANSWER = re.compile(r"final\s+answer\s*(?:is)?\s*[:：]?\s*(.+)", re.IGNORECASE)
+_BOXED = re.compile(r"\\boxed\{((?:[^{}]|\{[^{}]*\})*)\}")
 JUDGE_SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["supported"],
     "properties": {"supported": {"type": "boolean"}},
@@ -244,9 +248,28 @@ def stage_generate(cfg, requests, conditions, seeds, corpus, runs, chat: ChatFn,
 # ---------------------------------------------------------------- stage 2: independent solver
 
 def solver_prompt(problem: str) -> str:
-    return ("Solve the math problem. Write your short working in \"work\", then put only the final result "
-            "(a number or expression, no units or words) in \"final_answer\".\n"
+    return ("Solve the math problem below. Work it out step by step, briefly. End with one line of the form\n"
+            "FINAL ANSWER: <answer>\n"
+            "where <answer> is only the final simplified result: a number or expression, no words and no units. "
+            "Use a percent sign if the problem asks for a percent. If the problem has several answers (for "
+            "example two roots), list every value separated by commas. Write a point as (x, y).\n"
             f"Problem:\n{problem}")
+
+
+def parse_final_answer(content: str) -> str:
+    """The answer on the last ``FINAL ANSWER:`` line (else the last ``\\boxed{}``); ``""`` when there is none."""
+    matches = [m.group(1) for line in content.splitlines() if (m := _FINAL_ANSWER.search(line))]
+    if matches:
+        answer = matches[-1]
+    else:
+        boxed = _BOXED.findall(content)
+        if not boxed:
+            return ""
+        answer = boxed[-1]
+    boxed = _BOXED.search(answer)
+    if boxed:
+        answer = boxed.group(1)
+    return answer.strip().strip("*").strip().strip("$").strip().rstrip(".").strip()
 
 
 def solve_record(record: dict[str, Any], cfg: dict[str, Any], chat: ChatFn) -> dict[str, Any]:
@@ -261,10 +284,7 @@ def solve_record(record: dict[str, Any], cfg: dict[str, Any], chat: ChatFn) -> d
         response = chat(solver_prompt(str(task["prompt"])), SOLVER_SCHEMA, run)
         content = str(response.get("message", {}).get("content", ""))
         calls.append(usage_of(response))
-        try:
-            answers.append(str(json.loads(content)["final_answer"]).strip())
-        except (ValueError, KeyError, TypeError):
-            answers.append("")
+        answers.append(parse_final_answer(content))
     return {**row, "skipped": None, "answers": answers, "calls": calls}
 
 
