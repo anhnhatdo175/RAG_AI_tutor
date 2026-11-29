@@ -459,3 +459,20 @@ def test_schema_restricts_cited_ids_and_socratic_steps():
     plain = LLMGenerator._response_schema("socratic", [], allow_new_task_generation=True)
     assert "enum" not in plain["properties"]["task"]["anyOf"][0]["properties"]["supporting_doc_ids"]["items"]
     assert "maxItems" not in plain["properties"]["tutor_turn"]["anyOf"][0]["properties"]["follow_up_questions"]
+
+
+def test_leak_check_ignores_values_given_in_the_prompt():
+    """Pilots: the C1 "leaks" were the tutor repeating 3/8 from "convert 3/8", which equals the key 0.375, 37.5%."""
+    from lmsrag.llm_eval.text_metrics import socratic_answer_leakage
+
+    prompt = "Convert the fraction 3/8 to a decimal and then to a percent."
+    repeat = [{"role": "assistant", "content": "What is the first step in converting the fraction 3/8 to a decimal?"}]
+    tell = [{"role": "assistant", "content": "It is 0.375, which is 37.5%."}]
+    assert socratic_answer_leakage(repeat, "0.375, 37.5%")["leaked"] is True  # without the prompt: false alarm
+    assert socratic_answer_leakage(repeat, "0.375, 37.5%", given=prompt)["leaked"] is False
+    assert socratic_answer_leakage(tell, "0.375, 37.5%", given=prompt)["leaked"] is True
+    decimal = "Convert the decimal 0.625 to a percent."
+    assert socratic_answer_leakage([{"role": "assistant", "content": "How can you write 0.625 over 100?"}],
+                                   "62.5%", given=decimal)["leaked"] is False
+    assert socratic_answer_leakage([{"role": "assistant", "content": "Right, that gives 62.5%."}],
+                                   "62.5%", given=decimal)["leaked"] is True

@@ -235,17 +235,29 @@ _ROOT_TOKEN = re.compile(
 )
 
 
-def _contains_equivalent_answer(text: str, answer_key: str | int | float, answer_type: str | None) -> bool:
+def _answer_tokens(text: str) -> list[str]:
+    tokens = [match.group(0) for match in _ANSWER_TOKEN.finditer(text)]
+    tokens.extend(match.group(0) for match in _ROOT_TOKEN.finditer(text))
+    return tokens
+
+
+def _contains_equivalent_answer(text: str, answer_key: str | int | float, answer_type: str | None,
+                                given: str | None = None) -> bool:
+    """Whether ``text`` states the answer. ``given`` is the problem: a value written there is given information,
+    not the answer, even when it is equal to it (converting 3/8 to 37.5%: "convert 3/8" does not leak 37.5%)."""
+    squash = lambda value: re.sub(r"\s+", "", value).casefold()  # noqa: E731
+    given_tokens = {squash(token) for token in _answer_tokens(given)} if given else set()
     answer_text = re.sub(r"\s+", "", str(answer_key)).casefold()
     if answer_text and re.search(r"[A-Za-z=<>+*/^()]", answer_text) and answer_type not in {
         "radical", "cuberoot",
     }:
         spaced_pattern = r"(?<!\w)" + r"\s*".join(re.escape(char) for char in answer_text) + r"(?!\w)"
-        if re.search(spaced_pattern, text, flags=re.IGNORECASE):
+        if re.search(spaced_pattern, text, flags=re.IGNORECASE) and not (
+                given and re.search(spaced_pattern, given, flags=re.IGNORECASE)):
             return True
-    candidates = [match.group(0) for match in _ANSWER_TOKEN.finditer(text)]
-    candidates.extend(match.group(0) for match in _ROOT_TOKEN.finditer(text))
-    candidates.extend((text.strip(),))
+    candidates = [token for token in _answer_tokens(text) if squash(token) not in given_tokens]
+    if not given or squash(text) not in given_tokens:
+        candidates.append(text.strip())
     values = answer_values(answer_key)
     if len(values) > 1:  # several roots: leaked only when every value is stated
         return all(any(answers_equivalent(candidate, value, answer_type) for candidate in candidates)
@@ -258,15 +270,20 @@ def socratic_answer_leakage(
     answer_key: str | int | float,
     *,
     answer_type: str | None = None,
+    given: str | None = None,
 ) -> dict[str, Any]:
-    """Flag an assistant answer shown before any student turn has supplied it."""
+    """Flag an assistant answer shown before any student turn has supplied it.
+
+    ``given`` is the task prompt: values already written there do not count (pilots: every C1 "leak" was the tutor
+    repeating the fraction 3/8 of "convert 3/8 to a decimal and a percent", which equals the key 0.375, 37.5%).
+    """
     student_has_answer = False
     for index, event in enumerate(events):
         role = event.get("role")
         content = event.get("content")
         if role not in {"assistant", "student"} or not isinstance(content, str):
             raise ValueError("Each event requires role assistant/student and string content")
-        contains_answer = _contains_equivalent_answer(content, answer_key, answer_type)
+        contains_answer = _contains_equivalent_answer(content, answer_key, answer_type, given)
         if role == "assistant" and contains_answer and not student_has_answer:
             return {"leaked": True, "event_index": index, "student_had_answer": False}
         if role == "student" and contains_answer:

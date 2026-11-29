@@ -15,7 +15,7 @@ C1,all,duplicate,0.8421,,1,19
 C1,all,skill_rule,0.7368,,1,19
 C1,all,skill_judge,1.0,,1,19
 C1,all,skill_covered,1.0,,1,14
-C1,all,leaked,0.2222,,1,9
+C1,all,leaked,0.0,,1,9
 C1,all,generation_seconds,114.9889,,1,20
 C1,all,ollama_seconds,122.415,,1,20
 C1,all,prompt_tokens,1060.85,,1,20
@@ -171,7 +171,7 @@ C1,socratic,duplicate,0.7778,,1,9
 C1,socratic,skill_rule,0.7778,,1,9
 C1,socratic,skill_judge,1.0,,1,9
 C1,socratic,skill_covered,1.0,,1,7
-C1,socratic,leaked,0.2222,,1,9
+C1,socratic,leaked,0.0,,1,9
 C1,socratic,generation_seconds,200.9065,,1,10
 C1,socratic,ollama_seconds,215.7614,,1,10
 C1,socratic,prompt_tokens,1651.6,,1,10

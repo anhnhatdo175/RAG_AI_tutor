@@ -14,7 +14,7 @@ record, the metrics of P3-02 with the checkers of ``lmsrag.llm_eval``:
   but the shared run must also carry 2 numbers: the operands, not only template wording), ``duplicate`` (another task of the
   same skill, condition and seed with BGE cosine > 0.9), ``skill_covered`` (rule and judge agree it is the target
   skill; ``None`` when they disagree), ``leaked`` (Socratic: the answer appears in a tutor turn before the learner
-  said it), Ollama seconds and tokens, ``truncated`` (a call stopped at ``num_predict``), retrieval seconds per query.
+  said it; values already written in the task prompt do not count), Ollama seconds and tokens, ``truncated`` (a call stopped at ``num_predict``), retrieval seconds per query.
 
 Outputs: ``<tables_dir>/d_llm_auto.csv`` (condition x mode x metric: mean of the per-seed means, sd over seeds, n) and,
 for the ``eval`` split, ``<tables_dir>/d_llm_h7.csv``: paired bootstrap over requests (value of a request = mean over
@@ -115,7 +115,8 @@ def record_metrics(gen: dict[str, Any], solver: dict | None, judge: dict | None,
         row["skill_covered"] = row["skill_rule"] if row["skill_rule"] == row["skill_judge"] else None
     if gen["mode"] == "socratic" and gen.get("dialogue"):
         events = [{"role": e["role"], "content": e["content"]} for e in gen["dialogue"]]
-        row["leaked"] = socratic_answer_leakage(events, task.get("answer_key"))["leaked"]
+        row["leaked"] = socratic_answer_leakage(events, task.get("answer_key"),
+                                                given=str(task.get("prompt", "")))["leaked"]
     return row
 
 
