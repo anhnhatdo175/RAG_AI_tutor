@@ -56,7 +56,7 @@ Bản ngày 29/11/2026, rubric v1. Mã ở `lmsrag/llm_eval/human_eval.py`. Hư�
 ## 5. Việc còn mở
 
 - [x] Rubric v1 cho ba phiếu, có ví dụ đạt và không đạt (29/11).
-- [x] Công cụ lấy mẫu, ẩn điều kiện, tính đồng thuận và các chỉ số; 8 test (`lmsrag/tests/test_human_eval.py`).
+- [x] Công cụ lấy mẫu, ẩn điều kiện, tính đồng thuận và các chỉ số; 9 test (`lmsrag/tests/test_human_eval.py`).
 - [x] Phiếu `grounding` của tập `dev` (100 câu: 50 C2, 50 C3, từ 68 bản ghi).
 - [ ] Người 1 và Người 2 chấm phiếu `grounding`; phân xử; chọn `grounding_primary` (trước 24/12).
 - [ ] Sau lần chạy `eval`: `sheets --sheet difficulty --split eval` và `sheets --sheet socratic --split eval`; chấm, phân xử (31/12–2/1).
