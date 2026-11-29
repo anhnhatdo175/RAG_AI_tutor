@@ -223,6 +223,21 @@ ollama serve
 
 Lệnh này gọi model local thật, kiểm tra schema qua Layer 5 và lưu model, endpoint, thời gian chạy cùng kết quả vào JSON.
 
+### Ba điều kiện LLM (P3-03)
+
+C1 là LLM thuần (không tài liệu, không hồ sơ). C2 dùng top-5 của `bge_ce` (RAG truyền thống, không hồ sơ, không ZPD). C3 là hệ đề xuất: truy xuất thích ứng P2-06, hồ sơ người học, chọn bài gốc theo ZPD. Cả ba dùng chung khung prompt của `LLMGenerator` và chung tham số `run.generator` trong `configs/llm_eval.yaml` (`qwen3:8b`, `think: false`, temperature 0,7, top_p 0,9, ngữ cảnh 4.096, tối đa 512 token, seed 0–4). Chi tiết cách dựng ngữ cảnh ở docstring của `lmsrag/llm_eval/contexts.py`.
+
+Phần cần GPU chạy trên Kaggle bằng `notebooks/kaggle/llm_eval.ipynb`. Phần tính chỉ số chạy trên máy:
+
+```powershell
+python -m lmsrag.llm_eval.kaggle pack D:\llm_eval_bundle.zip       # cần corpus v2 trong lmsrag/artifacts/v2
+# Kaggle: lmsrag.llm_eval.retrieval_runs, rồi lmsrag.llm_eval.run generate | solve | judge | models
+python -m lmsrag.llm_eval.kaggle unpack D:\llm_runs.zip
+python -m lmsrag.llm_eval.scoring --split dev                       # eval: chỉ sau Mốc B, với tag final-config
+```
+
+`scoring` ghi `reports/tables/d_llm_auto.csv` (mỗi điều kiện × chế độ × chỉ số: trung bình các seed, độ lệch chuẩn giữa seed) và, với `--split eval`, ghi thêm `reports/tables/d_llm_h7.csv` (bootstrap ghép cặp theo yêu cầu, hiệu chỉnh Holm). Các tệp `lmsrag/artifacts/v2/llm_runs/*.jsonl` chứa `answer_key`, nên giữ riêng tư.
+
 ## Chạy luồng học terminal Layer 1–6
 
 Build dữ liệu và index một lần (Layer 1–2):

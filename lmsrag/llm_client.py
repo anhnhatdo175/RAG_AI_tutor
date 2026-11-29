@@ -101,6 +101,38 @@ def _generate_ollama(prompt: str, model_name: str, json_mode: bool,
     return answer.strip()
 
 
+def ollama_chat(prompt: str, *, model: str, options: dict[str, Any],
+                json_schema: dict[str, Any] | str | None = None, think: bool | None = False,
+                base_url: str | None = None, timeout: float = 600.0) -> dict[str, Any]:
+    """One non-streaming ``/api/chat`` call; returns Ollama's whole response (content, durations, token counts).
+
+    ``options`` goes to Ollama unchanged (``temperature``, ``top_p``, ``num_ctx``, ``num_predict``, ``seed``).
+    ``think=False`` turns off the thinking mode of Qwen3 through the API field; ``None`` leaves the field out for
+    models without a thinking mode.
+    """
+    payload: dict[str, Any] = {
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "stream": False,
+        "options": dict(options),
+    }
+    if json_schema is not None:
+        payload["format"] = json_schema
+    if think is not None:
+        payload["think"] = bool(think)
+    url = f"{(base_url or config.OLLAMA_BASE_URL).rstrip('/')}/api/chat"
+    req = request.Request(url, data=json.dumps(payload).encode("utf-8"),
+                          headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with request.urlopen(req, timeout=timeout) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except Exception as exc:
+        raise RuntimeError(f"Could not call Ollama at {url}: {exc}") from exc
+    if not isinstance(result, dict) or not isinstance(result.get("message"), dict):
+        raise ValueError("Ollama returned no message")
+    return result
+
+
 def _generate_groq(prompt: str, model_name: str) -> str:
     global _groq_client, _last_groq_request
     if not config.GROQ_API_KEY:

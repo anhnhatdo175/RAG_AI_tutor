@@ -108,6 +108,7 @@ class LLMGenerator:
                         allow_new_task_generation=bool(
                             context.constraints.get("allow_new_task_generation", False)
                         ),
+                        reference_free=self._reference_free(context),
                     ),
                 )
             return self.generate_fn(value, json_mode=True)
@@ -186,6 +187,15 @@ class LLMGenerator:
                 generated = generate_response(repair_prompt)
                 raw = generated[0] if isinstance(generated, tuple) else generated
         raise RuntimeError("Unreachable generation retry state")
+
+    @staticmethod
+    def _reference_free(context: GenerationContext) -> bool:
+        """True for the LLM-only evaluation condition: no documents, nothing to cite, never grounded."""
+        if context.constraints.get("reference_material") != "none":
+            return False
+        if context.retrieved_docs:
+            raise ValueError("reference_material=none must not supply retrieved documents")
+        return True
 
     @staticmethod
     def _bind_initial_turn(result: dict[str, Any], mode: str) -> None:
@@ -280,7 +290,8 @@ class LLMGenerator:
 
     @staticmethod
     def _response_schema(
-        mode: str, profile_paths: list[str], *, allow_new_task_generation: bool = False
+        mode: str, profile_paths: list[str], *, allow_new_task_generation: bool = False,
+        reference_free: bool = False,
     ) -> dict[str, Any]:
         task_required = [
             "item_id", "skill_tag", "difficulty", "prompt", "response_type",
@@ -296,13 +307,14 @@ class LLMGenerator:
             "response_type": {"type": "string", "enum": response_types},
             "hints": {"type": "array", "items": {"type": "string"}},
             "personalization_reason": {"type": "string"},
-            "personalization_basis": {
-                "type": "array", "minItems": 1,
-                "items": {"type": "string", "enum": profile_paths or [""]},
-            },
-            "supporting_doc_ids": {
-                "type": "array", "minItems": 1, "items": {"type": "string"},
-            },
+            "personalization_basis": (
+                {"type": "array", "minItems": 1, "items": {"type": "string", "enum": profile_paths}}
+                if profile_paths else {"type": "array", "maxItems": 0}
+            ),
+            "supporting_doc_ids": (
+                {"type": "array", "maxItems": 0} if reference_free
+                else {"type": "array", "minItems": 1, "items": {"type": "string"}}
+            ),
         }
         if allow_new_task_generation:
             task_required.append("answer_key")
@@ -367,7 +379,10 @@ class LLMGenerator:
                     "required": ["contains_final_answer", "grounded"],
                     "properties": {
                         "contains_final_answer": {"type": "boolean"},
-                        "grounded": {"type": "boolean"},
+                        "grounded": (
+                            {"type": "boolean", "enum": [False]} if reference_free
+                            else {"type": "boolean"}
+                        ),
                     },
                 },
             },
@@ -400,21 +415,50 @@ class LLMGenerator:
         payload = json.dumps(payload_data, ensure_ascii=False, allow_nan=False)
         allow_new = bool(context.constraints.get("allow_new_task_generation", False))
         if allow_new:
+            reference_free = context.constraints.get("reference_material") == "none"
+            if reference_free:
+                grounding = (
+                    "No reference material: retrieved_docs is empty. Write the exercise from your own "
+                    "knowledge of the skill, set supporting_doc_ids to [] and safety.grounded to false.\n"
+                )
+            else:
+                grounding = (
+                    "The retrieved documents contain worked examples and solutions; use them to ground "
+                    "the method. Do not copy any source problem; change the operands and write a distinct "
+                    "question. Cite only retrieved document IDs in supporting_doc_ids. If a worked example "
+                    "supports the skill, generate the exercise; return insufficient_context only if no "
+                    "relevant support exists.\n"
+                )
+            if context.candidate_tasks:
+                grounding += (
+                    "Use the candidate only as a skill and difficulty reference; do not repeat its wording.\n"
+                )
+            personalization = (
+                "Use a real JSON path from learner_profile in personalization_basis and explain the choice "
+                "from those values in personalization_reason.\n"
+                if LLMGenerator._profile_paths(context.learner_profile)
+                else "learner_profile is empty: set personalization_basis to [] and use "
+                "personalization_reason to say how the exercise fits the target skill and difficulty.\n"
+            )
+            socratic = (
+                "mode=socratic: also return tutor_turn with one question about the first step only, "
+                "follow_up_questions for the next steps (at most constraints.max_steps questions in all), "
+                "and wait_for_learner=true. No tutor text may state or reveal answer_key.\n"
+                if context.constraints.get("mode") == "socratic"
+                else "tutor_turn must be null.\n"
+            )
             return (
-                "Create one NEW, automatically gradable exercise. The retrieved documents contain "
-                "worked examples and solutions; use them to ground the method. Use the candidate only "
-                "as a skill and difficulty reference. Do not repeat its wording or copy any source "
-                "problem; change the operands and write a distinct question.\n"
-                "Set task.skill_tag exactly to constraints.target_skill. Set difficulty within 0.10 "
+                "Create one NEW, automatically gradable exercise.\n"
+                + grounding
+                + "Set task.skill_tag exactly to constraints.target_skill. Set difficulty within 0.10 "
                 "of constraints.target_difficulty. Use only response_type exact or numeric, solve the "
                 "problem, and put the correct result in answer_key. Use numeric for numerical answers; "
                 "for counts of people or objects, choose values so the final count is a non-negative integer. "
                 "Keep the answer out of the prompt, "
-                "hints, and personalization_reason. Write learner-facing text in constraints.language. "
-                "Use a real JSON path from learner_profile in personalization_basis, and cite only "
-                "retrieved document IDs in supporting_doc_ids. If a worked example supports the skill, "
-                "generate the exercise; return insufficient_context only if no relevant support exists.\n"
-                "Return JSON matching the supplied schema. For insufficient_context, set task and "
+                "hints, and personalization_reason. Write learner-facing text in constraints.language.\n"
+                + personalization
+                + socratic
+                + "Return JSON matching the supplied schema. For insufficient_context, set task and "
                 "tutor_turn to null and both safety flags to false.\n"
                 f"CONTEXT_JSON:\n{payload}"
             )
@@ -546,9 +590,12 @@ class LLMGenerator:
         if len(task["personalization_reason"]) > 500:
             raise ValueError("task.personalization_reason must not exceed 500 characters")
         basis = task["personalization_basis"]
-        if not isinstance(basis, list) or not basis or any(
+        has_profile = bool(LLMGenerator._profile_paths(context.learner_profile))
+        if not has_profile and basis != []:
+            raise ValueError("personalization_basis must be empty when learner_profile is empty")
+        if has_profile and (not isinstance(basis, list) or not basis or any(
             not isinstance(path, str) or not path.strip() for path in basis
-        ):
+        )):
             raise ValueError("task.personalization_basis must be a non-empty list of profile paths")
         for path in basis:
             value: Any = context.learner_profile
@@ -657,8 +704,15 @@ class LLMGenerator:
             ):
                 raise ValueError("task difficulty does not match the selected candidate")
 
-        doc_ids = {str(doc.get("doc_id")) for doc in context.retrieved_docs}
         supporting_ids = task["supporting_doc_ids"]
+        if LLMGenerator._reference_free(context):
+            if supporting_ids != []:
+                raise ValueError("supporting_doc_ids must be empty without reference material")
+            if result["safety"]["grounded"] is not False:
+                raise ValueError("a response without reference material must declare grounded=false")
+            LLMGenerator._validate_socratic_turn(result, context, expected_mode)
+            return
+        doc_ids = {str(doc.get("doc_id")) for doc in context.retrieved_docs}
         if not isinstance(supporting_ids, list) or not supporting_ids:
             raise ValueError("supporting_doc_ids must include at least one retrieved document")
         if any(str(doc_id) not in doc_ids for doc_id in supporting_ids):
@@ -670,6 +724,12 @@ class LLMGenerator:
                 raise ValueError("supporting document skill does not match task skill")
         if result["safety"]["grounded"] is not True:
             raise ValueError("LLM response must declare grounded=true")
+        LLMGenerator._validate_socratic_turn(result, context, expected_mode)
+
+    @staticmethod
+    def _validate_socratic_turn(
+        result: dict[str, Any], context: GenerationContext, expected_mode: str
+    ) -> None:
         if expected_mode == "socratic":
             tutor_turn = result.get("tutor_turn")
             if not isinstance(tutor_turn, dict) or not isinstance(tutor_turn.get("question"), str) or not tutor_turn["question"].strip():

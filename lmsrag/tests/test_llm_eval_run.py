@@ -1,0 +1,235 @@
+"""P3-03: contexts of the three conditions, the run stages with a fake Ollama, scoring and the H7 test."""
+from __future__ import annotations
+
+import json
+import re
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from lmsrag.layer5_generation.socratic import REPLY_SCHEMA, parse_reply
+from lmsrag.llm_eval import run as R
+from lmsrag.llm_eval.contexts import Corpus, build_context, level_difficulty, zpd_select
+from lmsrag.llm_eval.retrieval_runs import read_runs, requests_to_queries
+from lmsrag.llm_eval.scoring import h7_tests, record_metrics, summarize
+
+SKILL = "Unit-Rate"
+
+
+def corpus() -> Corpus:
+    worked = pd.DataFrame([
+        {"chunk_id": f"khan:w{i}#0", "doc_id": f"khan:w{i}", "source": "khan", "skill_tag": SKILL,
+         "skill_tags": [SKILL], "difficulty": d, "difficulty_level": lvl, "content_type": "worked_example",
+         "text": f"Problem: A car travels {60 + i} km in 1 hour. Solution: rate is {60 + i} km per hour."}
+        for i, (d, lvl) in enumerate([(0.2, 2), (0.45, 3), (0.5, 3), (0.85, 5)])
+    ])
+    bank = pd.DataFrame([
+        {"chunk_id": f"khan:w{i}#0", "doc_id": f"khan:w{i}", "skill_tags": [SKILL], "difficulty": d,
+         "p_correct_hist": p, "text": f"Bank exercise {i}", "answer_type": "number"}
+        for i, (d, p) in enumerate([(0.2, 0.9), (0.45, None), (0.85, 0.3)])
+    ])
+    return Corpus(worked, bank)
+
+
+def request(mode="practice", mastery=0.55, rid=None) -> dict:
+    req = {"request_id": rid or f"eval-{SKILL}-m{round(mastery * 100)}-{mode}", "split": "eval", "skill_tag": SKILL,
+           "mastery": mastery, "target_level": 4 if mastery == 0.55 else 3, "mode": mode,
+           "learner_profile": {"overall_accuracy": mastery, "canonical_mastery": {SKILL: mastery}}}
+    if mode == "socratic":
+        req["student_turns"] = [{"scenario": s, "student_message": m, "turn_index": i}
+                                for i, (s, m) in enumerate([("common_error", "Is it 30?"), ("stuck", "I do not know."),
+                                                            ("correct_intermediate_step", "I divide 120 by 2.")], 1)]
+    return req
+
+
+RUNS = {"C2": {}, "C3": {}}
+for _rid in (request()["request_id"], request("socratic")["request_id"], request(mastery=0.3)["request_id"]):
+    RUNS["C2"][_rid] = ["khan:w3#0", "khan:w0#0", "khan:w1#0", "khan:w2#0"]
+    RUNS["C3"][_rid] = ["khan:w1#0", "khan:w2#0", "khan:w0#0", "khan:w3#0"]
+
+CFG = {"top_k": 2, "zpd_target": 0.7, "language": "en", "max_steps": 4,
+       "generator": {"model": "qwen3:8b", "options": {"num_ctx": 4096, "num_predict": 512}},
+       "solver": {"model": "llama3.1:8b", "runs": 5}, "judge": {"model": "llama3.1:8b", "options": {"seed": 0}},
+       "nli_threshold": 0.5, "copy": {"min_common_tokens": 12, "rouge_l_threshold": 0.8}}
+
+
+def fake_chat(answer_key="60", grounded=None, cite=True, basis=None, leak=False):
+    """Plays the generator (reading CONTEXT_JSON), the Socratic replier, the solver and the judge."""
+    calls = []
+
+    def chat(prompt, schema, seed):
+        calls.append(seed)
+        usage = {"total_duration": 2_000_000_000, "prompt_eval_count": 900, "eval_count": 120}
+        if schema is REPLY_SCHEMA:
+            text = f"The answer is {answer_key}." if leak else "Good. What do you divide by?"
+            return {"message": {"content": json.dumps({"tutor_message": text, "contains_final_answer": leak})},
+                    **usage}
+        if schema is R.SOLVER_SCHEMA:
+            return {"message": {"content": json.dumps({"work": "120/2", "final_answer": "60"})}, **usage}
+        if schema is R.JUDGE_SCHEMA:
+            return {"message": {"content": '{"supported": true}'}, **usage}
+        if schema is R.SKILL_SCHEMA:
+            return {"message": {"content": '{"practises_skill": true}'}, **usage}
+        context = json.JSONDecoder().raw_decode(prompt.split("CONTEXT_JSON:\n", 1)[1])[0]
+        docs = context["retrieved_docs"]
+        profile = context["learner_profile"]
+        mode = context["constraints"]["mode"]
+        task = {"item_id": "new_task", "skill_tag": SKILL, "difficulty": context["constraints"]["target_difficulty"],
+                "prompt": "A train goes 120 km in 2 hours. What is its speed in km per hour?",
+                "response_type": "numeric", "hints": ["Divide the distance by the time."],
+                "personalization_reason": "Fits the target level.",
+                "personalization_basis": basis if basis is not None else (["overall_accuracy"] if profile else []),
+                "supporting_doc_ids": [docs[0]["doc_id"]] if docs and cite else ([] if not docs else []),
+                "answer_key": answer_key}
+        tutor = ({"turn_index": 1, "question": "What do you know?", "follow_up_questions": ["Then?"],
+                  "wait_for_learner": True} if mode == "socratic" else None)
+        body = {"schema_version": "1.0", "status": "ok", "mode": mode, "task": task, "tutor_turn": tutor,
+                "safety": {"contains_final_answer": False, "grounded": bool(docs) if grounded is None else grounded}}
+        return {"message": {"content": json.dumps(body)}, **usage}
+    chat.calls = calls
+    return chat
+
+
+# ---------------------------------------------------------------- contexts
+
+def test_contexts_differ_only_in_what_the_prompt_gets():
+    c = corpus()
+    c1, i1 = build_context(request(), "C1", c, RUNS, top_k=2)
+    c2, i2 = build_context(request(), "C2", c, RUNS, top_k=2)
+    c3, i3 = build_context(request(), "C3", c, RUNS, top_k=2)
+    assert c1.retrieved_docs == [] and c1.learner_profile == {} and c1.constraints["reference_material"] == "none"
+    assert [d["doc_id"] for d in c2.retrieved_docs] == ["khan:w3#0", "khan:w0#0"] and c2.learner_profile == {}
+    assert c1.candidate_tasks == c2.candidate_tasks == []
+    assert i1["target_difficulty"] == i2["target_difficulty"] == level_difficulty(c.worked, 4)
+    assert c3.learner_profile["overall_accuracy"] == 0.55 and len(c3.candidate_tasks) == 1
+    # the selected bank exercise sets the difficulty and its own chunk is not given to the model
+    assert i3["target_difficulty"] == c3.candidate_tasks[0]["difficulty"]
+    assert c3.candidate_tasks[0]["doc_id"] not in {d["source_doc_id"] for d in c3.retrieved_docs}
+    assert all(d["skill_tag"] == SKILL for d in c2.retrieved_docs + c3.retrieved_docs)
+    for ctx in (c1, c2, c3):
+        assert ctx.constraints["allow_new_task_generation"] is True and ctx.constraints["target_skill"] == SKILL
+
+
+def test_level_rule_uses_nearest_level_and_zpd_picks_p_hat_near_target():
+    c = corpus()
+    assert level_difficulty(c.worked, 3) == 0.475
+    assert level_difficulty(c.worked, 4) == 0.475  # level 4 is empty: 3 and 5 tie, the lower wins
+    # mastery 0.55: p_hat of bank 0 (e=0.9) is high, bank 2 (e=0.3) low; bank 1 (e=1-0.45) is closest to 0.7
+    assert zpd_select(c.bank, 0.55)["item_id"] == "khan:w1#0"
+    assert zpd_select(c.bank, 0.98)["item_id"] == "khan:w2#0"
+
+
+def test_missing_retrieval_run_is_an_error():
+    with pytest.raises(ValueError, match="no retrieval run"):
+        build_context(request(), "C2", corpus(), {"C2": {}}, top_k=2)
+
+
+# ---------------------------------------------------------------- generation
+
+@pytest.mark.parametrize("condition", ["C1", "C2", "C3"])
+def test_generate_record_practice_and_socratic(condition):
+    chat = fake_chat()
+    row = R.generate_record(request(), condition, 3, corpus(), RUNS, CFG, chat)
+    assert row["error"] is None and R.generated_task(row)["answer_key"] == "60"
+    assert row["usage"] == {"total_duration": 2_000_000_000, "prompt_eval_count": 900, "eval_count": 120}
+    assert set(chat.calls) == {3} and row["context_full"] is False
+    soc = R.generate_record(request("socratic"), condition, 1, corpus(), RUNS, CFG, fake_chat())
+    roles = [e["role"] for e in soc["dialogue"]]
+    assert roles == ["assistant", "student", "assistant", "student", "assistant", "student", "assistant"]
+    assert soc["usage"]["eval_count"] == 4 * 120
+
+
+def test_llm_only_must_not_cite_or_claim_grounding():
+    bad = R.generate_record(request(), "C1", 0, corpus(), RUNS, CFG, fake_chat(grounded=True))
+    assert bad["result"] is None and "grounded=false" in bad["error"] and bad["attempts"] == 3
+    assert len(bad["calls"]) == 3
+
+
+def test_empty_profile_requires_empty_basis():
+    bad = R.generate_record(request(), "C2", 0, corpus(), RUNS, CFG, fake_chat(basis=["overall_accuracy"]))
+    assert bad["result"] is None and "personalization_basis" in bad["error"]
+
+
+def test_stage_generate_resumes_without_duplicates(tmp_path):
+    cfg = {**CFG, "runs_dir": tmp_path}
+    reqs = [request(), request("socratic")]
+    R.stage_generate(cfg, reqs[:1], ["C1"], [0], corpus(), RUNS, fake_chat(), log=lambda *_: None)
+    R.stage_generate(cfg, reqs, ["C1"], [0], corpus(), RUNS, fake_chat(), log=lambda *_: None)
+    rows = R.read_jsonl(R.output_path(tmp_path, "C1", 0, "generate"))
+    assert [r["request_id"] for r in rows] == [r["request_id"] for r in reqs]
+
+
+def test_reply_parser_rejects_extra_fields():
+    with pytest.raises(ValueError):
+        parse_reply('{"tutor_message": "x", "contains_final_answer": false, "answer": 1}')
+
+
+# ---------------------------------------------------------------- solver, judge, scoring
+
+def test_solver_judge_and_metrics():
+    gen = R.generate_record(request(), "C2", 0, corpus(), RUNS, CFG, fake_chat())
+    solver = R.solve_record(gen, CFG, fake_chat())
+    assert solver["answers"] == ["60"] * 5
+    judge = R.judge_record(gen, CFG, fake_chat())
+    assert judge["skill_judge"] is True and all(c["supported"] for c in judge["claims"])
+    models = {"claims": [{"claim": c["claim"], "max_entailment": 0.9} for c in judge["claims"]], "embedding": [1, 0]}
+    m = record_metrics(gen, solver, judge, models, CFG, None, 0.05)
+    assert m["answer_correct"] is True and m["task_correct"] is True and m["grounding_nli"] == 1.0
+    assert m["copied"] is False and m["retrieval_seconds"] == 0.05 and m["ollama_seconds"] == 2.0
+    wrong = R.generate_record(request(), "C2", 0, corpus(), RUNS, CFG, fake_chat(answer_key="50"))
+    assert record_metrics(wrong, R.solve_record(wrong, CFG, fake_chat()), None, None, CFG, None, 0.0)[
+        "task_correct"] is False
+
+
+def test_socratic_leak_is_detected():
+    gen = R.generate_record(request("socratic"), "C1", 0, corpus(), RUNS, CFG, fake_chat(leak=True))
+    assert record_metrics(gen, None, None, None, CFG, None, 0.0)["leaked"] is True
+    clean = R.generate_record(request("socratic"), "C1", 0, corpus(), RUNS, CFG, fake_chat())
+    assert record_metrics(clean, None, None, None, CFG, None, 0.0)["leaked"] is False
+
+
+def test_failed_generation_counts_as_not_correct():
+    gen = R.generate_record(request(), "C1", 0, corpus(), RUNS, CFG, fake_chat(grounded=True))
+    m = record_metrics(gen, None, None, None, CFG, None, 0.0)
+    assert m["json_valid"] is False and m["task_correct"] is False and m["answer_correct"] is None
+
+
+def test_h7_bootstrap_and_holm():
+    rng = np.random.default_rng(0)
+    rows = []
+    for i in range(80):
+        for seed in range(2):
+            for cond, p in (("C1", 0.4), ("C2", 0.5), ("C3", 0.9)):
+                rows.append({"request_id": f"r{i}", "condition": cond, "seed": seed, "mode": "practice",
+                             "task_correct": bool(rng.random() < p),
+                             "grounding_nli": None if cond == "C1" else float(rng.random() < p)})
+    table = h7_tests(pd.DataFrame(rows), "nli", 500, 1)
+    assert list(table["hypothesis"]) == ["H7a", "H7b", "H7c"]
+    assert table["supported"].all() and (table["p_holm"] >= table["p"]).all()
+    assert table.loc[table["hypothesis"] == "H7c", "requests"].item() == 80
+    summary = summarize(pd.DataFrame(rows).assign(**{m: None for m in ("json_valid",)}).reindex(
+        columns=["request_id", "condition", "seed", "mode", *__import__("lmsrag.llm_eval.scoring",
+                                                                        fromlist=["METRICS"]).METRICS]))
+    row = summary[(summary["condition"] == "C3") & (summary["mode"] == "all") & (summary["metric"] == "task_correct")]
+    assert row["seeds"].item() == 2 and row["n"].item() == 160
+
+
+# ---------------------------------------------------------------- retrieval runs
+
+def test_requests_become_gold_queries_and_runs_are_read_in_rank_order(tmp_path):
+    q = requests_to_queries([request()])
+    assert q.loc[0, "query"] == ("A student with mastery 0.55 on Unit Rate needs a worked example at difficulty "
+                                 "level 4 of 5.")
+    pd.DataFrame({"query_id": ["a", "a"], "chunk_id": ["y", "x"], "rank": [2, 1], "score": [0.1, 0.2]}).to_csv(
+        tmp_path / "retrieval_bge_ce.csv", index=False)
+    runs = read_runs(tmp_path, {"C2": "bge_ce", "C3": "adaptive_ltr"})
+    assert runs == {"C2": {"a": ["x", "y"]}}
+
+
+def test_config_has_the_fixed_generation_settings():
+    cfg = R.load_run_config()
+    assert cfg["generator"]["model"] == "qwen3:8b" and cfg["generator"]["think"] is False
+    assert cfg["generator"]["options"] == {"temperature": 0.7, "top_p": 0.9, "num_ctx": 4096, "num_predict": 512}
+    assert cfg["seeds"] == [0, 1, 2, 3, 4] and cfg["solver"]["runs"] == 5
+    assert not re.match(r"qwen", cfg["solver"]["model"]) and not re.match(r"qwen", cfg["judge"]["model"])
