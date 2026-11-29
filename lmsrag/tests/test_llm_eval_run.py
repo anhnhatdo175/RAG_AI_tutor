@@ -394,3 +394,35 @@ def test_parallel_workers_write_each_request_once(tmp_path):
     rows = R.read_jsonl(R.output_path(tmp_path, "C2", 1, "generate"))
     assert sorted(r["request_id"] for r in rows) == sorted(r["request_id"] for r in reqs)
     assert all(r["error"] is None for r in rows)
+
+
+def test_one_queue_for_all_conditions_and_seeds(tmp_path):
+    """All condition x seed jobs share one queue; each row lands in its own file; Socratic jobs start first."""
+    cfg = {**CFG, "runs_dir": tmp_path}
+    reqs = [request(), request("socratic"), request(mastery=0.3)]
+    started = []
+    chat = fake_chat()
+
+    def recording_chat(prompt, schema, seed):
+        if "CONTEXT_JSON" in prompt and '"mode": "socratic"' in prompt and not started:
+            started.append("socratic")
+        elif "CONTEXT_JSON" in prompt and not started:
+            started.append("practice")
+        return chat(prompt, schema, seed)
+
+    logs = []
+    R.stage_generate(cfg, reqs, ["C1", "C2", "C3"], [0, 1], corpus(), RUNS, recording_chat, log=logs.append,
+                     workers=1)
+    assert started == ["socratic"]
+    for condition in ("C1", "C2", "C3"):
+        for seed in (0, 1):
+            rows = R.read_jsonl(R.output_path(tmp_path, condition, seed, "generate"))
+            assert sorted(r["request_id"] for r in rows) == sorted(r["request_id"] for r in reqs)
+            assert {(r["condition"], r["seed"]) for r in rows} == {(condition, seed)}
+    assert any(line.startswith("C3 seed 1: 3/3") for line in logs)
+    R.stage_per_record(cfg, "solve", reqs, ["C1", "C3"], [1], lambda r: R.solve_record(r, cfg, chat),
+                       log=lambda *_: None, workers=4)
+    for condition in ("C1", "C3"):
+        solved = R.read_jsonl(R.output_path(tmp_path, condition, 1, "solve"))
+        assert sorted(r["request_id"] for r in solved) == sorted(r["request_id"] for r in reqs)
+    assert not R.output_path(tmp_path, "C2", 1, "solve").exists()

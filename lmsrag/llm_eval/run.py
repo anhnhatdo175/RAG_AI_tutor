@@ -275,18 +275,42 @@ def run_parallel(fn: Callable[[Any], dict[str, Any]], items: list[Any], workers:
             yield future.result()
 
 
+def run_jobs(jobs: list[tuple[Path, str, Any]], fn: Callable[[Any], dict[str, Any]], workers: int, log=print,
+             every: int = 10) -> None:
+    """Run ``fn(item)`` for every ``(path, label, item)`` in one shared queue and append each result to its path.
+
+    All conditions and seeds share the queue, so the workers do not idle at the end of each condition's batch
+    (pilot 3: about 6.7 of 8 calls busy). Only this thread writes files; progress is logged per label.
+    """
+    totals: dict[str, int] = {}
+    for _, label, _ in jobs:
+        totals[label] = totals.get(label, 0) + 1
+    counts = {label: 0 for label in totals}
+    started = time.perf_counter()
+
+    def call(job):
+        path, label, item = job
+        return path, label, fn(item)
+
+    for n, (path, label, row) in enumerate(run_parallel(call, jobs, workers), 1):
+        append(path, row)
+        counts[label] += 1
+        if counts[label] % every == 0 or counts[label] == totals[label]:
+            log(f"{label}: {counts[label]}/{totals[label]} (all: {n}/{len(jobs)}, "
+                f"{(time.perf_counter() - started) / n:.1f} s each)")
+
+
 def stage_generate(cfg, requests, conditions, seeds, corpus, runs, chat: ChatFn, log=print, workers: int = 1) -> None:
+    jobs = []
     for condition in conditions:
         for seed in seeds:
             path = output_path(cfg["runs_dir"], condition, seed, "generate")
             done = done_ids(path)
-            todo = [r for r in requests if r["request_id"] not in done]
-            started = time.perf_counter()
-            make = lambda request, c=condition, k=seed: generate_record(request, c, k, corpus, runs, cfg, chat)  # noqa: E731
-            for n, row in enumerate(run_parallel(make, todo, workers), 1):
-                append(path, row)
-                if n % 10 == 0 or n == len(todo):
-                    log(f"{condition} seed {seed}: {n}/{len(todo)} ({(time.perf_counter() - started) / n:.1f} s each)")
+            jobs += [(path, f"{condition} seed {seed}", (r, condition, seed))
+                     for r in requests if r["request_id"] not in done]
+    # Socratic records make three more calls (the dialogue): start them first so no long record runs alone at the end
+    jobs.sort(key=lambda job: job[2][0].get("mode") != "socratic")
+    run_jobs(jobs, lambda item: generate_record(item[0], item[1], item[2], corpus, runs, cfg, chat), workers, log)
 
 
 # ---------------------------------------------------------------- stage 2: independent solver
@@ -411,17 +435,15 @@ def models_record(record: dict[str, Any], models: TorchModels) -> dict[str, Any]
 
 def stage_per_record(cfg, stage: str, requests, conditions, seeds, fn, log=print, workers: int = 1) -> None:
     wanted = {r["request_id"] for r in requests}
+    jobs = []
     for condition in conditions:
         for seed in seeds:
             source = [r for r in read_jsonl(output_path(cfg["runs_dir"], condition, seed, "generate"))
                       if r["request_id"] in wanted]
             path = output_path(cfg["runs_dir"], condition, seed, stage)
             done = done_ids(path)
-            todo = [r for r in source if r["request_id"] not in done]
-            for n, row in enumerate(run_parallel(fn, todo, workers), 1):
-                append(path, row)
-                if n % 20 == 0 or n == len(todo):
-                    log(f"{stage} {condition} seed {seed}: {n}/{len(todo)}")
+            jobs += [(path, f"{stage} {condition} seed {seed}", r) for r in source if r["request_id"] not in done]
+    run_jobs(jobs, fn, workers, log, every=20)
 
 
 def main(argv: list[str] | None = None) -> int:
