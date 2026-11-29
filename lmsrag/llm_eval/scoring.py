@@ -176,23 +176,22 @@ def summarize(records: pd.DataFrame) -> pd.DataFrame:
 
 def h7_tests(records: pd.DataFrame, primary: str, n: int, seed: int) -> pd.DataFrame:
     """Paired bootstrap over requests of the three H7 comparisons, Holm-adjusted as one family."""
-    frame = records.copy()
-    frame["grounding"] = frame[f"grounding_{primary}"]
     rows = []
     rng = np.random.default_rng(seed)
     for code, metric, left, right in H7_PAIRS:
-        values = pd.to_numeric(frame[metric].map(lambda v: np.nan if v is None else float(v)), errors="coerce")
-        per_request = values.groupby([frame["condition"], frame["request_id"]]).mean()
+        metric = f"grounding_{primary}" if metric == "grounding" else metric
+        row = {"hypothesis": code, "metric": metric, "left": left, "right": right}
+        values = pd.to_numeric(records[metric].map(lambda v: np.nan if v is None else float(v)), errors="coerce")
+        per_request = values.groupby([records["condition"], records["request_id"]]).mean()
         a = per_request.get(left, pd.Series(dtype=float)).dropna()
         b = per_request.get(right, pd.Series(dtype=float)).dropna()
         common = a.index.intersection(b.index)
         if not len(common):
-            rows.append({"hypothesis": code, "metric": metric, "left": left, "right": right, "requests": 0})
+            rows.append({**row, "requests": 0})
             continue
         d = (a.loc[common] - b.loc[common]).to_numpy()
         boot = d[rng.integers(0, len(d), size=(n, len(d)))].mean(axis=1)
-        rows.append({"hypothesis": code, "metric": metric if metric != "grounding" else f"grounding_{primary}",
-                     "left": left, "right": right, "requests": int(len(common)),
+        rows.append({**row, "requests": int(len(common)),
                      "left_mean": round(float(a.loc[common].mean()), 4), "right_mean": round(float(b.loc[common].mean()), 4),
                      "diff": round(float(d.mean()), 4), "ci_low": round(float(np.quantile(boot, 0.025)), 4),
                      "ci_high": round(float(np.quantile(boot, 0.975)), 4), "p": p_two_sided(boot)})

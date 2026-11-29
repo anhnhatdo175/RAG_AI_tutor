@@ -204,11 +204,12 @@ def test_h7_bootstrap_and_holm():
             for cond, p in (("C1", 0.4), ("C2", 0.5), ("C3", 0.9)):
                 rows.append({"request_id": f"r{i}", "condition": cond, "seed": seed, "mode": "practice",
                              "task_correct": bool(rng.random() < p),
-                             "grounding_nli": None if cond == "C1" else float(rng.random() < p)})
-    table = h7_tests(pd.DataFrame(rows), "nli", 500, 1)
+                             "grounding_judge": None if cond == "C1" else float(rng.random() < p)})
+    table = h7_tests(pd.DataFrame(rows), "judge", 500, 1)
     assert list(table["hypothesis"]) == ["H7a", "H7b", "H7c"]
     assert table["supported"].all() and (table["p_holm"] >= table["p"]).all()
-    assert table.loc[table["hypothesis"] == "H7c", "requests"].item() == 80
+    grounding = table.iloc[2]
+    assert grounding["requests"] == 80 and grounding["metric"] == "grounding_judge"
     summary = summarize(pd.DataFrame(rows).assign(**{m: None for m in ("json_valid",)}).reindex(
         columns=["request_id", "condition", "seed", "mode", *__import__("lmsrag.llm_eval.scoring",
                                                                         fromlist=["METRICS"]).METRICS]))
