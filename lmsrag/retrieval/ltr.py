@@ -28,6 +28,10 @@ time and single-signal rankers are reported on the same held-out learners. Outpu
 ``<output_dir>/models/b3_ltr.txt`` and, for the gold queries, the run ``<output_dir>/pool_runs/adaptive_ltr.csv``
 (top 10, same format as P2-02) to be scored once after the ``gold-v1`` tag.
 
+Ranking rule (``template_order``, chosen on validation by ``ltr_ties.py``): chunks of one Khan template share their
+features except BM25/LSA and so tie; a list shows one chunk per template (the best-scored, ties by chunk_id) before
+any second chunk of a template.
+
     python -m lmsrag.retrieval.ltr --config configs/data.yaml
 """
 from __future__ import annotations
@@ -116,6 +120,31 @@ def training_queries(junyi: pd.DataFrame, worked: pd.DataFrame, alpha: float, ma
     return out
 
 
+def template_order(scores: np.ndarray, chunk_ids: np.ndarray, templates: np.ndarray) -> np.ndarray:
+    """Tie-break rule of the retriever (``b3_ltr_ties_choice.json``, chosen on validation only): one chunk per template
+    first. Positions ordered by (occurrence of the chunk inside its template, score descending, chunk_id), where the
+    occurrence counts the template's chunks in (score descending, chunk_id) order: the k best templates fill a top k,
+    each with its best chunk; second chunks come after every template has had one. Chunks without a template are
+    their own template."""
+    scores = np.asarray(scores, dtype="float64")
+    cid = np.asarray(chunk_ids).astype(str)
+    tpl = np.array([t if isinstance(t, str) and t else c for t, c in zip(templates, cid)], dtype=object)
+    base = sorted(range(len(cid)), key=lambda j: (-scores[j], cid[j]))
+    occ, seen = np.zeros(len(cid), dtype=int), {}
+    for j in base:
+        occ[j] = seen.get(tpl[j], 0)
+        seen[tpl[j]] = occ[j] + 1
+    return np.array(sorted(range(len(cid)), key=lambda j: (occ[j], -scores[j], cid[j])), dtype=int)
+
+
+def top_run(query_id: str, worked: pd.DataFrame, idx: np.ndarray, scores: np.ndarray, depth: int) -> pd.DataFrame:
+    """Run rows (``query_id, chunk_id, rank, score``, the P2-02 format) of one query under ``template_order``."""
+    ids = worked["chunk_id"].to_numpy()[idx]
+    order = template_order(scores, ids, worked["khan_slug"].to_numpy()[idx])[:depth]
+    return pd.DataFrame({"query_id": query_id, "chunk_id": ids[order], "rank": np.arange(1, len(order) + 1),
+                         "score": np.round(np.asarray(scores, dtype="float64")[order], 6)})
+
+
 def ndcg_at(scores, labels, k=5):
     o = np.lexsort((np.arange(len(scores)), -scores))[:k]
     g = (2.0 ** labels[o] - 1) / np.log2(np.arange(2, len(o) + 2))
@@ -202,7 +231,7 @@ def main(argv: list[str] | None = None) -> int:
     for q in queries.itertuples():
         idx = cand[q.query_id]
         s = model.predict(fz(q.query, float(q.mastery), int(q.target_level), idx))
-        runs.append(P.top(q.query_id, worked["chunk_id"].to_numpy()[idx], s, int(cfg["gold"]["fill_depth"])))
+        runs.append(top_run(q.query_id, worked, idx, s, int(cfg["gold"]["fill_depth"])))
     run = pd.concat(runs, ignore_index=True)
     P.check_run(run, queries, worked, cand, int(cfg["gold"]["fill_depth"]))
     run.to_csv(out_root / "pool_runs" / "adaptive_ltr.csv", index=False)
