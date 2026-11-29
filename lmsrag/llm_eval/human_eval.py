@@ -9,11 +9,11 @@ manifest and to every result table.
                 ``grounding_judge``) from C2 and C3, 50 each, at most two per record, with the record's retrieved
                 chunks. ``supported``: có / không / – (no checkable content). Made from the ``dev`` runs, so that
                 ``grounding_primary`` can be chosen before the ``eval`` run (rule below).
-``difficulty``  100 practice tasks, a third per condition: ``rating`` 1-5 (same anchors as P1-06) and ``answer_ok``
+``difficulty``  100 practice tasks, a third per condition, one seed per request: ``rating`` 1-5 (same anchors as P1-06) and ``answer_ok``
                 (the stored key is right). Compared with ``target_level`` (Spearman, MAE, share within one level) and
                 with the automatic ``answer_correct`` (accuracy of the answer checker).
 ``socratic``    60 dialogues (first tutor question + three scripted learner turns with the tutor replies), 20 per
-                condition: ``no_leak``, ``math_ok``, ``step_ok``, ``helpful`` (có / không). Pass rate per criterion and
+                condition, one seed per request: ``no_leak``, ``math_ok``, ``step_ok``, ``helpful`` (có / không). Pass rate per criterion and
                 condition; ``no_leak`` against the automatic ``leaked``.
 
 ``agree`` reports raw agreement, Cohen's κ (quadratic weights for ``rating``) and PABAK with bootstrap intervals, and
@@ -130,6 +130,17 @@ def sample_grounding(records, n: int, rng: np.random.Generator, nli_threshold: f
     return rows, keys
 
 
+def _one_per_request(pool: dict[str, list], rng: np.random.Generator) -> dict[str, list]:
+    """One record per (condition, request): with five seeds the same request would otherwise fill the sample."""
+    out = {}
+    for cond, recs in pool.items():
+        by_request: dict[str, list] = {}
+        for rec in recs:
+            by_request.setdefault(rec["gen"]["request_id"], []).append(rec)
+        out[cond] = [group[int(rng.integers(len(group)))] for _, group in sorted(by_request.items())]
+    return out
+
+
 def sample_difficulty(records, n: int, rng: np.random.Generator):
     pool: dict[str, list] = {c: [] for c in CONDITIONS}
     for rec in records:
@@ -137,7 +148,7 @@ def sample_difficulty(records, n: int, rng: np.random.Generator):
         if gen["mode"] == "practice" and task is not None and gen["condition"] in pool:
             pool[gen["condition"]].append(rec)
     rows, keys = [], []
-    for k, rec in enumerate(_balanced(pool, n, rng), 1):
+    for k, rec in enumerate(_balanced(_one_per_request(pool, rng), n, rng), 1):
         item, task = f"d{k:03d}", generated_task(rec["gen"])
         correct, no_majority = _answer(task, rec.get("solve"))
         rows.append({"item": item, "problem": plain_math(task["prompt"]), "answer": plain_math(str(task["answer_key"])),
@@ -156,7 +167,7 @@ def sample_socratic(records, n: int, rng: np.random.Generator):
         if gen["mode"] == "socratic" and task is not None and gen["condition"] in pool and len(dialogue) >= 7:
             pool[gen["condition"]].append(rec)
     rows, keys = [], []
-    for k, rec in enumerate(_balanced(pool, n, rng), 1):
+    for k, rec in enumerate(_balanced(_one_per_request(pool, rng), n, rng), 1):
         item, task, gen = f"s{k:03d}", generated_task(rec["gen"]), rec["gen"]
         events = [{"role": e["role"], "content": e["content"]} for e in gen["dialogue"]][:7]
         turns = {}

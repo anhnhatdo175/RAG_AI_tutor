@@ -145,3 +145,11 @@ def test_invalid_values_are_reported_and_dash_is_only_for_grounding(tmp_path):
     fill(path, "no_leak", ["có", "–", "maybe"])
     _, errors = H.read_ratings(path, "socratic")
     assert len(errors) == 2 and all("no_leak" in e for e in errors)
+
+
+def test_eval_samples_take_one_seed_per_request():
+    recs = [record(c, seed, f"{c}-r{i}", "practice") for c in ("C1", "C2", "C3") for i in range(10) for seed in range(5)]
+    _, keys = H.sample_difficulty(recs, 30, np.random.default_rng(5))
+    key = pd.DataFrame(keys)
+    assert len(key) == 30 and key.groupby(["condition", "request_id"]).size().max() == 1
+    assert key["seed"].nunique() > 1  # the seed is drawn, not always the first
