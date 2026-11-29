@@ -476,3 +476,15 @@ def test_leak_check_ignores_values_given_in_the_prompt():
                                    "62.5%", given=decimal)["leaked"] is False
     assert socratic_answer_leakage([{"role": "assistant", "content": "Right, that gives 62.5%."}],
                                    "62.5%", given=decimal)["leaked"] is True
+
+
+def test_c2_prompt_says_other_formats_and_no_candidate_are_enough_support():
+    """Pilots 3-4: C2 refused 3/20 Socratic requests although its chunks were worked examples of the skill."""
+    from lmsrag.layer5_generation.generator import LLMGenerator
+
+    context, _ = build_context(request("socratic"), "C2", corpus(), RUNS, top_k=2)
+    prompt = LLMGenerator._build_prompt(context)
+    assert "empty candidate_tasks list is not a reason for insufficient_context" in prompt
+    assert "another format (multiple choice" in prompt
+    c1, _ = build_context(request("socratic"), "C1", corpus(), RUNS)
+    assert "insufficient_context" not in LLMGenerator._build_prompt(c1).split("CONTEXT_JSON")[0]

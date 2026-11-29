@@ -445,7 +445,9 @@ class LLMGenerator:
                     "the method. Do not copy any source problem; change the operands and write a distinct "
                     "question. Cite only retrieved document IDs in supporting_doc_ids. If a worked example "
                     "supports the skill, generate the exercise; return insufficient_context only if no "
-                    "relevant support exists.\n"
+                    "relevant support exists. A worked example of the target skill in another format (multiple "
+                    "choice, a description, other numbers) is enough support, and an empty candidate_tasks list "
+                    "is not a reason for insufficient_context.\n"
                 )
             if context.candidate_tasks:
                 grounding += (
