@@ -1,0 +1,23 @@
+{
+  "sheet": "grounding",
+  "split": "dev",
+  "items": 100,
+  "rubric": "v1",
+  "data_seed": 2026,
+  "raters": [
+    "nguoi1",
+    "nguoi2"
+  ],
+  "per_condition": {
+    "C2": 50,
+    "C3": 50
+  },
+  "sources": {
+    "C1_seed0.jsonl": "b7af13d3aca510d9",
+    "C1_seed1.jsonl": "f2fa70760e15f93a",
+    "C2_seed0.jsonl": "cb7a556a29710094",
+    "C2_seed1.jsonl": "e36d42e257f7cdf4",
+    "C3_seed0.jsonl": "b801355ba6a3c9a1",
+    "C3_seed1.jsonl": "e73f1511eacd1290"
+  }
+}

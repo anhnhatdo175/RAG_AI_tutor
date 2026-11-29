@@ -1,0 +1,11 @@
+{
+  "rule": "cap1",
+  "selection": "max mean novel_ndcg@5 on held-out validation learners, simplest within 0.005",
+  "n_queries": 676,
+  "model": "models/b3_ltr.txt",
+  "ties_current_model": {
+    "distinct_scores_top5": 3.081360946745562,
+    "distinct_templates_top5": 1.7366863905325445,
+    "tie_at_cut": 0.5088757396449705
+  }
+}

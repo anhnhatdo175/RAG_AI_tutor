@@ -101,6 +101,7 @@ python -m lmsrag.sim.run --config configs/sim.yaml --world tune                #
 python -m lmsrag.stats.bootstrap --dataset assist2009                          # P2-10: bootstrap ghép cặp theo người học, Holm (kèm DKT/SAKT nếu có)
 python -m lmsrag.retrieval.ltr --config configs/data.yaml                       # P2-05: LTR học trên log Junyi (validation), run cho truy vấn gold
 python -m lmsrag.retrieval.gold_eval                                            # P2-05: chấm cuối trên gold-v1 (một lần)
+python -m lmsrag.retrieval.ltr_ties                                             # P2-06: hòa điểm của LTR truy xuất và quy tắc phá hòa (chỉ validation)
 python -m lmsrag.ranking.tasks --dataset assist2009 --cold                      # P2-06: xếp hạng bài tập (junyi2015/assist2012: --sample-users 4000)
 python -m lmsrag.ranking.ablation --dataset assist2009                          # P2-07: ablation bộ xếp hạng bài tập
 python -m lmsrag.retrieval.gold_ablation --encoder lexical                      # P2-07: ablation điểm truy xuất trên gold (--encoder bge cần HuggingFace)
@@ -222,6 +223,34 @@ ollama serve
 ```
 
 Lệnh này gọi model local thật, kiểm tra schema qua Layer 5 và lưu model, endpoint, thời gian chạy cùng kết quả vào JSON.
+
+### Ba điều kiện LLM (P3-03)
+
+C1 là LLM thuần (không tài liệu, không hồ sơ). C2 dùng top-5 của `bge_ce` (RAG truyền thống, không hồ sơ, không ZPD). C3 là hệ đề xuất: truy xuất thích ứng P2-06, hồ sơ người học, chọn bài gốc theo ZPD. Cả ba dùng chung khung prompt của `LLMGenerator` và chung tham số `run.generator` trong `configs/llm_eval.yaml` (`qwen3:8b`, `think: false`, temperature 0,7, top_p 0,9, ngữ cảnh 4.096, tối đa 768 token, seed 0–4). Chi tiết cách dựng ngữ cảnh ở docstring của `lmsrag/llm_eval/contexts.py`.
+
+Phần cần GPU chạy trên Kaggle bằng `notebooks/kaggle/llm_eval.ipynb`. Phần tính chỉ số chạy trên máy:
+
+```powershell
+python -m lmsrag.llm_eval.kaggle pack D:\llm_eval_bundle.zip       # cần corpus v2 trong lmsrag/artifacts/v2
+# Kaggle: lmsrag.llm_eval.retrieval_runs, rồi lmsrag.llm_eval.run generate | solve | judge | models
+python -m lmsrag.llm_eval.kaggle unpack D:\llm_runs.zip
+python -m lmsrag.llm_eval.scoring --split dev                       # eval: chỉ sau Mốc B, với tag final-config
+```
+
+`scoring` ghi `reports/tables/d_llm_auto.csv` (mỗi điều kiện × chế độ × chỉ số: trung bình các seed, độ lệch chuẩn giữa seed) và, với `--split eval`, ghi thêm `reports/tables/d_llm_h7.csv` (bootstrap ghép cặp theo yêu cầu, hiệu chỉnh Holm). H7c kiểm định C3 − C2 bằng LLM-judge cùng nhóm hiệu chỉnh với H7a và H7b. Các tệp `lmsrag/artifacts/v2/llm_runs/*.jsonl` chứa `answer_key`, nên giữ riêng tư. [Phương án H7](prereg/hypotheses.md)
+
+Trên Kaggle T4 x2, notebook mở một server Ollama cho mỗi GPU (`OLLAMA_PER_GPU = True`) và truyền cả hai cho `run.py --ollama http://127.0.0.1:11434,http://127.0.0.1:11435`. Mọi điều kiện × seed dùng chung một hàng chờ, 6 lời gọi song song mỗi server. Mỗi bản ghi tốn khoảng 15,7 giây GPU, nên tập `eval` (4.500 bản ghi) cần khoảng 20 giờ, chia 3 phiên chạy nền: `SEEDS = "0 1"`, `"2 3"`, `"4"`. Nếu một phiên bị dừng, gắn `llm_runs.zip` của phiên đó làm input rồi chạy lại: notebook chép kết quả cũ vào, và mỗi bước chỉ làm phần còn thiếu. Khi chạy thử trên `dev`, dùng phiên tương tác (chế độ chạy nền phải xếp hàng 1–1,5 giờ) và tắt phiên khi xong. Số đo của các lần chạy thử ở `lmsrag/data/cards/llm_eval.md` mục 4.
+
+### Đánh giá của người cho LLM (P3-04)
+
+Người 1 và Người 2 chấm độc lập ba phiếu không cho biết điều kiện; hướng dẫn và rubric ở `lmsrag/data/labels/d_<phiếu>_HUONG_DAN.md`, thiết kế ở `lmsrag/data/cards/human_eval.md`.
+
+```powershell
+python -m lmsrag.llm_eval.human_eval sheets --sheet grounding --split dev     # 100 câu C2/C3, chọn grounding_primary trước eval
+python -m lmsrag.llm_eval.human_eval agree --sheet grounding --split dev      # κ, phiếu phân xử; khi đủ final: so với NLI và LLM-judge
+python -m lmsrag.llm_eval.human_eval sheets --sheet difficulty --split eval   # sau lần chạy eval: 100 bài practice
+python -m lmsrag.llm_eval.human_eval sheets --sheet socratic --split eval     # 60 hội thoại
+```
 
 ## Chạy luồng học terminal Layer 1–6
 

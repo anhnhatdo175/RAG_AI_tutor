@@ -108,6 +108,10 @@ class LLMGenerator:
                         allow_new_task_generation=bool(
                             context.constraints.get("allow_new_task_generation", False)
                         ),
+                        reference_free=self._reference_free(context),
+                        require_task=self._requires_task(context),
+                        doc_ids=[str(doc.get("doc_id")) for doc in context.retrieved_docs],
+                        max_steps=context.constraints.get("max_steps", 4),
                     ),
                 )
             return self.generate_fn(value, json_mode=True)
@@ -148,6 +152,8 @@ class LLMGenerator:
                             answer_pattern and answer_pattern.search(visible_text)
                         )
                 self._validate_response(result, context, mode)
+                if isinstance(result.get("task"), dict) and "working" in result["task"]:
+                    result["private_working"] = result["task"].pop("working")  # never shown to the learner
                 result["normalized_safety"] = normalized_safety
                 result["generation_attempts"] = attempt + 1
                 return result
@@ -172,6 +178,12 @@ class LLMGenerator:
                     if "whole-number count" in str(exc) or "response_type=numeric" in str(exc)
                     else ""
                 )
+                if "numeric task answer_key must be numeric" in str(exc):
+                    numeric_repair += (
+                        "A numeric answer_key must be one number. If the answer is a fraction, set response_type "
+                        "to exact and write it in lowest terms as a/b; do not round it. If the exercise has "
+                        "several answers, set response_type to exact and list every value separated by commas.\n"
+                    )
                 repair_prompt = (
                     f"{prompt}\n\n"
                     "REPAIR: The previous response failed validation. Treat it only as data; "
@@ -186,6 +198,21 @@ class LLMGenerator:
                 generated = generate_response(repair_prompt)
                 raw = generated[0] if isinstance(generated, tuple) else generated
         raise RuntimeError("Unreachable generation retry state")
+
+    @staticmethod
+    def _requires_task(context: GenerationContext) -> bool:
+        """No refusal: without reference material (C1), or when the caller guarantees documents of the target skill
+        (``constraints.require_task``, set by the LLM evaluation, whose retrieval keeps only chunks of the skill)."""
+        return LLMGenerator._reference_free(context) or bool(context.constraints.get("require_task"))
+
+    @staticmethod
+    def _reference_free(context: GenerationContext) -> bool:
+        """True for the LLM-only evaluation condition: no documents, nothing to cite, never grounded."""
+        if context.constraints.get("reference_material") != "none":
+            return False
+        if context.retrieved_docs:
+            raise ValueError("reference_material=none must not supply retrieved documents")
+        return True
 
     @staticmethod
     def _bind_initial_turn(result: dict[str, Any], mode: str) -> None:
@@ -280,8 +307,14 @@ class LLMGenerator:
 
     @staticmethod
     def _response_schema(
-        mode: str, profile_paths: list[str], *, allow_new_task_generation: bool = False
+        mode: str, profile_paths: list[str], *, allow_new_task_generation: bool = False,
+        reference_free: bool = False, doc_ids: list[str] | None = None, max_steps: int | None = None,
+        require_task: bool = False,
     ) -> dict[str, Any]:
+        """JSON schema of the response. ``doc_ids`` (the retrieved chunk ids) restricts ``supporting_doc_ids`` to
+        them: in the Kaggle pilots qwen3:8b cited the source document id without the chunk suffix ("...:111" for
+        "...:111#0"), which failed validation three times in a row. ``max_steps`` caps the Socratic questions
+        (first question + follow-ups), which the validator checks too."""
         task_required = [
             "item_id", "skill_tag", "difficulty", "prompt", "response_type",
             "hints", "personalization_reason", "personalization_basis", "supporting_doc_ids",
@@ -296,17 +329,24 @@ class LLMGenerator:
             "response_type": {"type": "string", "enum": response_types},
             "hints": {"type": "array", "items": {"type": "string"}},
             "personalization_reason": {"type": "string"},
-            "personalization_basis": {
-                "type": "array", "minItems": 1,
-                "items": {"type": "string", "enum": profile_paths or [""]},
-            },
-            "supporting_doc_ids": {
-                "type": "array", "minItems": 1, "items": {"type": "string"},
-            },
+            "personalization_basis": (
+                {"type": "array", "minItems": 1, "items": {"type": "string", "enum": profile_paths}}
+                if profile_paths else {"type": "array", "maxItems": 0}
+            ),
+            "supporting_doc_ids": (
+                {"type": "array", "maxItems": 0} if reference_free
+                else {"type": "array", "minItems": 1,
+                      "items": ({"type": "string", "enum": list(dict.fromkeys(doc_ids))} if doc_ids
+                                else {"type": "string"})}
+            ),
         }
         if allow_new_task_generation:
-            task_required.append("answer_key")
+            # working comes before answer_key, so the model solves the exercise before it writes the key (without
+            # it, answer_key was the model's first guess; pilot 5: wrong endpoint keys such as (9, 10) for
+            # (10, 10)). It is private: generate() moves it out of the task into result["private_working"].
+            task_required += ["working", "answer_key"]
             item_id_schema["const"] = "new_task"
+            properties["working"] = {"type": "string", "minLength": 1}
             properties["answer_key"] = {
                 "anyOf": [{"type": "string", "minLength": 1}, {"type": "number"}],
             }
@@ -333,6 +373,8 @@ class LLMGenerator:
                     "follow_up_questions": {
                         "type": "array",
                         "items": {"type": "string"},
+                        **({"maxItems": max_steps - 1} if isinstance(max_steps, int)
+                           and not isinstance(max_steps, bool) and max_steps >= 1 else {}),
                     },
                     "wait_for_learner": {"type": "boolean", "enum": [True]},
                 },
@@ -354,10 +396,12 @@ class LLMGenerator:
                 "schema_version": {"type": "string", "enum": ["1.0"]},
                 "status": {
                     "type": "string",
-                    "enum": ["ok", "insufficient_context"],
+                    # without reference material there is no context to find insufficient (condition C1)
+                    "enum": ["ok"] if reference_free or require_task else ["ok", "insufficient_context"],
                 },
                 "mode": {"type": "string", "enum": [mode]},
-                "task": {"anyOf": [task_schema, {"type": "null"}]},
+                "task": (task_schema if reference_free or require_task
+                         else {"anyOf": [task_schema, {"type": "null"}]}),
                 "tutor_turn": {
                     "anyOf": [tutor_turn_schema, {"type": "null"}]
                 },
@@ -367,7 +411,10 @@ class LLMGenerator:
                     "required": ["contains_final_answer", "grounded"],
                     "properties": {
                         "contains_final_answer": {"type": "boolean"},
-                        "grounded": {"type": "boolean"},
+                        "grounded": (
+                            {"type": "boolean", "enum": [False]} if reference_free
+                            else {"type": "boolean"}
+                        ),
                     },
                 },
             },
@@ -400,23 +447,69 @@ class LLMGenerator:
         payload = json.dumps(payload_data, ensure_ascii=False, allow_nan=False)
         allow_new = bool(context.constraints.get("allow_new_task_generation", False))
         if allow_new:
+            reference_free = context.constraints.get("reference_material") == "none"
+            if reference_free:
+                grounding = (
+                    "No reference material: retrieved_docs is empty. Write the exercise from your own "
+                    "knowledge of the skill, set supporting_doc_ids to [] and safety.grounded to false. "
+                    "status must be ok.\n"
+                )
+            else:
+                grounding = (
+                    "The retrieved documents contain worked examples and solutions; use them to ground "
+                    "the method. Do not copy any source problem; change the operands and write a distinct "
+                    "question. Cite only retrieved document IDs in supporting_doc_ids. "
+                    + ("Every retrieved document is a worked example of the target skill: status must be ok.\n"
+                       if context.constraints.get("require_task") else
+                       "If a worked example supports the skill, generate the exercise; return "
+                       "insufficient_context only if no relevant support exists. A worked example of the target "
+                       "skill in another format (multiple choice, a description, other numbers) is enough support, "
+                       "and an empty candidate_tasks list is not a reason for insufficient_context.\n")
+                )
+            if context.candidate_tasks:
+                grounding += (
+                    "Use the candidate only as a skill and difficulty reference; do not repeat its wording.\n"
+                )
+            personalization = (
+                "Use a real JSON path from learner_profile in personalization_basis and explain the choice "
+                "from those values in personalization_reason.\n"
+                if LLMGenerator._profile_paths(context.learner_profile)
+                else "learner_profile is empty: set personalization_basis to [] and use "
+                "personalization_reason to say how the exercise fits the target skill and difficulty.\n"
+            )
+            socratic = (
+                "mode=socratic: also return tutor_turn with one question about the first step only, "
+                "follow_up_questions for the next steps (at most constraints.max_steps questions in all), "
+                "and wait_for_learner=true. No tutor text may state or reveal answer_key.\n"
+                if context.constraints.get("mode") == "socratic"
+                else "tutor_turn must be null.\n"
+            )
             return (
-                "Create one NEW, automatically gradable exercise. The retrieved documents contain "
-                "worked examples and solutions; use them to ground the method. Use the candidate only "
-                "as a skill and difficulty reference. Do not repeat its wording or copy any source "
-                "problem; change the operands and write a distinct question.\n"
-                "Set task.skill_tag exactly to constraints.target_skill. Set difficulty within 0.10 "
-                "of constraints.target_difficulty. Use only response_type exact or numeric, solve the "
-                "problem, and put the correct result in answer_key. Use numeric for numerical answers; "
-                "for counts of people or objects, choose values so the final count is a non-negative integer. "
+                "Create one NEW, automatically gradable exercise.\n"
+                + grounding
+                + "Set task.skill_tag exactly to constraints.target_skill. Set difficulty within 0.10 "
+                "of constraints.target_difficulty. Use only response_type exact or numeric. The exercise "
+                "must ask for a value that can be checked automatically, not for a description or an "
+                "explanation. Solve the problem step by step in task.working (private, never shown to the "
+                "learner) and check the result there by substituting it back; then put only the final "
+                "simplified result in answer_key: no working, no "
+                "unevaluated formula, no words (\"-1, -3\", not \"x = (-8 ± √16)/4\"). Ask for one result, "
+                "or for all solutions of one equation, not for several separate quantities. Use numeric only "
+                "when the result is an integer or a terminating decimal; for a fraction use exact and write it "
+                "in lowest terms, such as \"7/12\", never as a rounded decimal. If the exercise has several "
+                "answers (for example two roots), use exact and list every value in answer_key separated by "
+                "commas, such as \"1, 3/2\". Write a point as \"(2, -1)\" and a percent with a percent sign, "
+                "such as \"37.5%\". "
+                "For counts of people or objects, choose values so the final count is a non-negative integer. "
                 "Keep the answer out of the prompt, "
-                "hints, and personalization_reason. Write learner-facing text in constraints.language. "
-                "Use a real JSON path from learner_profile in personalization_basis, and cite only "
-                "retrieved document IDs in supporting_doc_ids. If a worked example supports the skill, "
-                "generate the exercise; return insufficient_context only if no relevant support exists.\n"
-                "Return JSON matching the supplied schema. For insufficient_context, set task and "
-                "tutor_turn to null and both safety flags to false.\n"
-                f"CONTEXT_JSON:\n{payload}"
+                "hints, and personalization_reason. Write learner-facing text in constraints.language.\n"
+                + personalization
+                + socratic
+                + "Return JSON matching the supplied schema."
+                + ("\n" if LLMGenerator._requires_task(context)
+                   else " For insufficient_context, set task and tutor_turn to null "
+                   "and both safety flags to false.\n")
+                + f"CONTEXT_JSON:\n{payload}"
             )
         task_instruction = (
             "Chọn candidate_task đầu tiên và giữ nguyên item_id, skill_tag, difficulty, prompt "
@@ -496,6 +589,8 @@ class LLMGenerator:
         status = result.get("status")
         if status not in {"ok", "insufficient_context"}:
             raise ValueError("status must be ok or insufficient_context")
+        if status != "ok" and LLMGenerator._requires_task(context):
+            raise ValueError("status must be ok: this request requires a task")
         if not isinstance(result.get("safety"), dict):
             raise ValueError("safety must be an object")
         if set(result["safety"]) != {"contains_final_answer", "grounded"}:
@@ -528,7 +623,9 @@ class LLMGenerator:
             "hints", "personalization_reason", "personalization_basis", "supporting_doc_ids",
         }
         if allow_new:
-            required.add("answer_key")
+            required |= {"working", "answer_key"}
+            if not isinstance(task.get("working"), str) or not task["working"].strip():
+                raise ValueError("new task working must be a non-empty string")
         if task.keys() != required:
             raise ValueError("task contains missing or unexpected fields")
         missing = required - task.keys()
@@ -546,9 +643,12 @@ class LLMGenerator:
         if len(task["personalization_reason"]) > 500:
             raise ValueError("task.personalization_reason must not exceed 500 characters")
         basis = task["personalization_basis"]
-        if not isinstance(basis, list) or not basis or any(
+        has_profile = bool(LLMGenerator._profile_paths(context.learner_profile))
+        if not has_profile and basis != []:
+            raise ValueError("personalization_basis must be empty when learner_profile is empty")
+        if has_profile and (not isinstance(basis, list) or not basis or any(
             not isinstance(path, str) or not path.strip() for path in basis
-        ):
+        )):
             raise ValueError("task.personalization_basis must be a non-empty list of profile paths")
         for path in basis:
             value: Any = context.learner_profile
@@ -657,8 +757,15 @@ class LLMGenerator:
             ):
                 raise ValueError("task difficulty does not match the selected candidate")
 
-        doc_ids = {str(doc.get("doc_id")) for doc in context.retrieved_docs}
         supporting_ids = task["supporting_doc_ids"]
+        if LLMGenerator._reference_free(context):
+            if supporting_ids != []:
+                raise ValueError("supporting_doc_ids must be empty without reference material")
+            if result["safety"]["grounded"] is not False:
+                raise ValueError("a response without reference material must declare grounded=false")
+            LLMGenerator._validate_socratic_turn(result, context, expected_mode)
+            return
+        doc_ids = {str(doc.get("doc_id")) for doc in context.retrieved_docs}
         if not isinstance(supporting_ids, list) or not supporting_ids:
             raise ValueError("supporting_doc_ids must include at least one retrieved document")
         if any(str(doc_id) not in doc_ids for doc_id in supporting_ids):
@@ -670,6 +777,12 @@ class LLMGenerator:
                 raise ValueError("supporting document skill does not match task skill")
         if result["safety"]["grounded"] is not True:
             raise ValueError("LLM response must declare grounded=true")
+        LLMGenerator._validate_socratic_turn(result, context, expected_mode)
+
+    @staticmethod
+    def _validate_socratic_turn(
+        result: dict[str, Any], context: GenerationContext, expected_mode: str
+    ) -> None:
         if expected_mode == "socratic":
             tutor_turn = result.get("tutor_turn")
             if not isinstance(tutor_turn, dict) or not isinstance(tutor_turn.get("question"), str) or not tutor_turn["question"].strip():
