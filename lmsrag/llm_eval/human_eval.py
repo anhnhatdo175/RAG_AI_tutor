@@ -185,6 +185,17 @@ def sample_socratic(records, n: int, rng: np.random.Generator):
     return rows, keys
 
 
+def check_sample(sheet: str, split: str, n: int, rows: list[dict], keys: list[dict]) -> None:
+    """Refuse a sheet that is short of ``n`` items, unbalanced across conditions (more than one apart), or, for
+    ``difficulty``, holds tasks the solver has not checked yet (the checker accuracy would miss them)."""
+    conditions = ("C2", "C3") if sheet == "grounding" else CONDITIONS
+    counts = {c: sum(key["condition"] == c for key in keys) for c in conditions}
+    if len(rows) != n or max(counts.values()) - min(counts.values()) > 1:
+        raise SystemExit(f"cannot make a balanced {sheet} sheet of {n} items from {split}: {counts}")
+    if sheet == "difficulty" and any(key["auto_answer_correct"] is None for key in keys):
+        raise SystemExit("missing automatic answer checks for sampled tasks; finish the solve stage before making sheets")
+
+
 def write_sheets(sheet: str, split: str, rows: list[dict], keys: list[dict], seed: int, out_dir: Path = LABELS,
                  force: bool = False, sources: dict[str, str] | None = None) -> list[Path]:
     """One sheet per rater (same rows) plus the key and a manifest; filled sheets are not overwritten."""
@@ -428,6 +439,12 @@ def agree(sheet: str, split: str, seed: int, out_dir: Path = LABELS, tables: Pat
     errors = ea + eb
     if errors:
         print("\n".join(errors))
+    key = pd.read_csv(sheet_path(sheet, split, "key", out_dir), encoding="utf-8-sig", keep_default_na=False)
+    expected_items = pd.Index(key["item"])
+    for path, ratings in zip(paths, (a, b)):
+        if not ratings.index.is_unique or set(ratings.index) != set(expected_items):
+            raise SystemExit(f"{path.name}: item IDs must match the original sheet")
+    a, b = a.reindex(expected_items), b.reindex(expected_items)
     rows = agreement_rows(sheet, split, a, b, seed)
     manifest = out_dir / f"d_{sheet}_{split}_manifest.json"
     if manifest.is_file():  # rater agreement is on the labels as rated: the rubric of the sheet, not the current one
@@ -436,9 +453,11 @@ def agree(sheet: str, split: str, seed: int, out_dir: Path = LABELS, tables: Pat
             row["rubric"] = rated or row["rubric"]
     adj = adjudication(sheet, split, a, b, out_dir)
     final, open_ = final_labels(sheet, a, b, adj)
-    status = {"sheet": sheet, "split": split, "errors": len(errors), "disagreements": len(adj), "open": open_}
-    if open_ == 0 and not errors:
-        key = pd.read_csv(sheet_path(sheet, split, "key", out_dir), encoding="utf-8-sig", keep_default_na=False)
+    missing_ratings = int(a.drop(columns="note").isna().sum().sum() + b.drop(columns="note").isna().sum().sum())
+    status = {"sheet": sheet, "split": split, "errors": len(errors), "disagreements": len(adj), "open": open_,
+              "missing_ratings": missing_ratings}
+    tables.mkdir(parents=True, exist_ok=True)
+    if open_ == 0 and not errors and not missing_ratings:
         if sheet == "grounding":
             more, decision = grounding_rows(split, final, key)
             (tables / "d_grounding_primary.json").write_text(json.dumps(decision, indent=2), encoding="utf-8")
@@ -448,7 +467,6 @@ def agree(sheet: str, split: str, seed: int, out_dir: Path = LABELS, tables: Pat
         else:
             more = socratic_rows(split, final, key)
         rows += more
-    tables.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(rows).to_csv(tables / f"d_human_{sheet}_{split}.csv", index=False)
     return status
 
@@ -466,17 +484,20 @@ def main(argv: list[str] | None = None) -> int:
     if args.action == "agree":
         print(json.dumps(agree(args.sheet, args.split, seed), ensure_ascii=False))
         return 0
+    n = SIZES[args.sheet] if args.n is None else args.n
+    if n < 1:
+        ap.error("--n must be positive")
     cfg = load_run_config()
     records = load_records(cfg, args.split, seeds=args.seeds)
     rng = np.random.default_rng(seed)
-    n = args.n or SIZES[args.sheet]
     if args.sheet == "grounding":
         rows, keys = sample_grounding(records, n, rng, float(cfg["nli_threshold"]))
     elif args.sheet == "difficulty":
         rows, keys = sample_difficulty(records, n, rng)
     else:
         rows, keys = sample_socratic(records, n, rng)
-    seeds = list(cfg["seeds"]) if args.seeds is None else args.seeds
+    check_sample(args.sheet, args.split, n, rows, keys)
+    seeds =list(cfg["seeds"]) if args.seeds is None else args.seeds
     files = [output_path(cfg["runs_dir"], c, s, "generate") for c in CONDITIONS for s in seeds]
     sources = {f.name: hashlib.sha256(f.read_bytes()).hexdigest()[:16] for f in files if f.is_file()}
     for path in write_sheets(args.sheet, args.split, rows, keys, seed, force=args.force, sources=sources):

@@ -27,7 +27,7 @@ Bản ngày 29/11/2026: rubric v1 cho ba phiếu; phiếu `grounding` lên v1.1 
    - tính mức đồng thuận, κ Cohen (κ trọng số bậc hai cho `rating`) và PABAK, kèm khoảng bootstrap 95% (`data_seed`);
    - ghi các ô hai người khác nhau vào `d_<phiếu>_<tập>_adjudication.csv`.
 4. Hai người cùng điền `final` cho các ô đó, rồi chạy lại `agree`.
-   - Khi không còn ô nào thiếu `final`, lệnh tính các chỉ số so với máy và ghi `reports/tables/d_human_<phiếu>_<tập>.csv`.
+   - Đọc `missing_ratings` để biết số ô hai người còn bỏ trống. Khi `missing_ratings`, `open` và `errors` đều bằng 0, lệnh thêm các chỉ số so với máy vào `reports/tables/d_human_<phiếu>_<tập>.csv`.
    - Với `rating` thì không cần phân xử: nhãn cuối là trung bình hai người.
 
 ## 3. Quy tắc ghi trước
@@ -58,11 +58,21 @@ Bản ngày 29/11/2026: rubric v1 cho ba phiếu; phiếu `grounding` lên v1.1 
 ## 5. Việc còn mở
 
 - [x] Rubric v1 cho ba phiếu, có ví dụ đạt và không đạt (29/11).
-- [x] Công cụ lấy mẫu, ẩn điều kiện, tính đồng thuận và các chỉ số; 10 test (`lmsrag/tests/test_human_eval.py`).
+- [x] Công cụ lấy mẫu, ẩn điều kiện, tính đồng thuận và các chỉ số; 12 test (`lmsrag/tests/test_human_eval.py`), gồm các chốt chặn: phiếu thiếu câu hoặc lệch điều kiện, phiếu `difficulty` khi chưa chạy `solve`, phiếu đã điền mà mã câu không khớp khóa.
 - [x] Phiếu `grounding` của tập `dev` (100 câu: 50 C2, 50 C3, từ 68 bản ghi).
 - [x] Người 1 và Người 2 nộp phiếu `grounding` (29/11): tỷ lệ khớp 0,78, κ 0,15; 22 câu lệch, đều do rubric v1 thiếu. Quy tắc dự phòng (v1.1) và cách chấm câu chỉ dẫn (v1.2) ở mục 3; biên bản ở `d_grounding_BIEN_BAN.md`.
 - [x] Người 1 và Người 2 phân xử 22 câu (29/11; Người 3 không quyết): 20 `có`, 2 `không`. Biên bản mục 5.
 - [x] Chạy lại `agree` (29/11): 2 câu `không` nên so tỷ lệ khớp; judge 0,71, NLI 0,60, vậy `grounding_primary` = **judge**, đã sửa `configs/llm_eval.yaml`. κ của cả hai xấp xỉ 0; báo nhầm NLI 0,40, judge 0,27. Chi tiết ở biên bản mục 6.
-- [ ] **Chốt cách xử lý H7c trước 28/12.** Người thấy C2 và C3 bám nguồn như nhau (0,98 và 0,98), nhưng tỷ lệ báo nhầm của máy phụ thuộc điều kiện: judge làm C3 − C2 thấp đi khoảng 0,13 [−0,30; +0,04], NLI làm cao lên 0,33 [+0,15; +0,50]. Dù chọn cách nào, H7c phải viết kèm tỷ lệ `có` của người theo điều kiện và sai lệch này.
+- [x] **Chọn phương án H7c trước lần chạy eval.** Người 3 chọn kiểm định C3 − C2 bằng LLM-judge và hiệu chỉnh Holm cùng H7a, H7b. Báo kèm nhãn người và tỷ lệ judge báo nhầm của từng điều kiện trên `dev`. [Phương án H7 trước lần chạy eval](../../../prereg/hypotheses.md#h7--đánh-giá-thành-phần-llm)
 - [ ] Sau lần chạy `eval`: `sheets --sheet difficulty --split eval` và `sheets --sheet socratic --split eval`; chấm, phân xử (31/12–2/1).
 - [ ] Ghi kết quả vào `reports/RESULTS.md` và Chương 3, mục 3.6.
+
+Sau khi nhập kết quả `eval` của cả ba điều kiện, kiểm tra đã chạy xong bước `solve` rồi tạo phiếu. Lệnh kiểm tra đủ 100 bài practice (34/33/33) và 60 hội thoại đủ lượt (20/20/20). Gửi mỗi người hai tệp CSV mang tên người đó. Giữ riêng các tệp `_key.csv`.
+
+```powershell
+python -m lmsrag.llm_eval.human_eval sheets --sheet difficulty --split eval
+python -m lmsrag.llm_eval.human_eval sheets --sheet socratic --split eval
+# Sau khi nhận phiếu đã điền, chạy lại các lệnh agree sau khi hai người xử lý bất đồng.
+python -m lmsrag.llm_eval.human_eval agree --sheet difficulty --split eval
+python -m lmsrag.llm_eval.human_eval agree --sheet socratic --split eval
+```

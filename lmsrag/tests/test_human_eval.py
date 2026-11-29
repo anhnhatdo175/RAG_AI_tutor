@@ -74,6 +74,44 @@ def test_sheets_refuse_to_overwrite_ratings(tmp_path):
     H.write_sheets("grounding", "dev", rows, keys, 0, out_dir=tmp_path, force=True)
 
 
+def test_sheets_refuse_short_unbalanced_or_unsolved_samples():
+    rows, keys = H.sample_difficulty(pool(), 30, np.random.default_rng(1))
+    H.check_sample("difficulty", "dev", 30, rows, keys)  # 10/10/10 passes
+    keep = {f"C1-p{i}" for i in range(5)}
+    short_c1 = [r for r in pool() if r["gen"]["condition"] != "C1" or r["gen"]["request_id"] in keep]
+    rows, keys = H.sample_difficulty(short_c1, 30, np.random.default_rng(1))  # C1 has 5 practice tasks: 5/13/12
+    with pytest.raises(SystemExit, match="cannot make a balanced difficulty sheet"):
+        H.check_sample("difficulty", "dev", 30, rows, keys)
+    rows, keys = H.sample_socratic(pool(), 100, np.random.default_rng(1))  # only 90 dialogues exist
+    with pytest.raises(SystemExit, match="cannot make a balanced socratic sheet of 100"):
+        H.check_sample("socratic", "dev", 100, rows, keys)
+    unsolved = pool()
+    for rec in unsolved:
+        rec["solve"] = None
+    rows, keys = H.sample_difficulty(unsolved, 30, np.random.default_rng(1))
+    with pytest.raises(SystemExit, match="finish the solve stage"):
+        H.check_sample("difficulty", "dev", 30, rows, keys)
+    with pytest.raises(SystemExit) as exc:  # rejected before any run file is read
+        H.main(["sheets", "--sheet", "grounding", "--split", "dev", "--n", "0"])
+    assert exc.value.code == 2
+
+
+def test_agree_requires_the_item_ids_of_the_key(tmp_path):
+    rows, keys = H.sample_grounding(pool(), 10, np.random.default_rng(0), nli_threshold=0.5)
+    H.write_sheets("grounding", "dev", rows, keys, 0, out_dir=tmp_path)
+    for rater in H.RATERS:
+        fill(H.sheet_path("grounding", "dev", rater, tmp_path), "supported", ["có"] * 10)
+    path = H.sheet_path("grounding", "dev", H.RATERS[1], tmp_path)
+    rated = pd.read_csv(path, encoding="utf-8-sig", dtype=str, keep_default_na=False)
+    rated.iloc[::-1].to_csv(path, index=False, encoding="utf-8-sig")  # a rater sorted the sheet: still fine
+    status = H.agree("grounding", "dev", 0, out_dir=tmp_path, tables=tmp_path)
+    assert status["disagreements"] == status["missing_ratings"] == 0
+    for broken in (rated.iloc[1:], pd.concat([rated, rated.iloc[[0]]])):  # a dropped row, a duplicated row
+        broken.to_csv(path, index=False, encoding="utf-8-sig")
+        with pytest.raises(SystemExit, match="item IDs must match"):
+            H.agree("grounding", "dev", 0, out_dir=tmp_path, tables=tmp_path)
+
+
 def test_grounding_agreement_adjudication_and_primary_choice(tmp_path):
     rows, keys = H.sample_grounding(pool(), 20, np.random.default_rng(0), nli_threshold=0.5)
     # NLI says supported everywhere, the judge only on even items; humans agree with the judge
@@ -146,9 +184,16 @@ def test_difficulty_metrics_and_checker_accuracy(tmp_path):
     ok = ["không"] + ["có"] * 11
     for rater in H.RATERS:
         fill(H.sheet_path("difficulty", "dev", rater, tmp_path), "rating", levels, {"answer_ok": ok})
+    sheet = H.sheet_path("difficulty", "dev", H.RATERS[1], tmp_path)
+    fill(sheet, "answer_ok", ["", *ok[1:]])
     status = H.agree("difficulty", "dev", 0, out_dir=tmp_path, tables=tmp_path)
-    assert status["open"] == 0
-    t = pd.read_csv(tmp_path / "d_human_difficulty_dev.csv").set_index(["group", "metric"])["value"]
+    assert status["missing_ratings"] == 1
+    report = tmp_path / "d_human_difficulty_dev.csv"
+    assert "checker_accuracy" not in pd.read_csv(report)["metric"].values
+    fill(sheet, "answer_ok", ok)
+    status = H.agree("difficulty", "dev", 0, out_dir=tmp_path, tables=tmp_path)
+    assert status["open"] == status["missing_ratings"] == 0
+    t = pd.read_csv(report).set_index(["group", "metric"])["value"]
     assert t[("all", "spearman_vs_target")] == pytest.approx(1.0) and t[("all", "mae_vs_target")] == 0
     assert t[("all", "checker_accuracy")] == pytest.approx(11 / 12)
     assert t[("all", "checker_false_accept")] == 1 and t[("rating", "kappa_quadratic")] == pytest.approx(1.0)

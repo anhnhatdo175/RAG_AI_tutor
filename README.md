@@ -237,7 +237,7 @@ python -m lmsrag.llm_eval.kaggle unpack D:\llm_runs.zip
 python -m lmsrag.llm_eval.scoring --split dev                       # eval: chỉ sau Mốc B, với tag final-config
 ```
 
-`scoring` ghi `reports/tables/d_llm_auto.csv` (mỗi điều kiện × chế độ × chỉ số: trung bình các seed, độ lệch chuẩn giữa seed) và, với `--split eval`, ghi thêm `reports/tables/d_llm_h7.csv` (bootstrap ghép cặp theo yêu cầu, hiệu chỉnh Holm). Các tệp `lmsrag/artifacts/v2/llm_runs/*.jsonl` chứa `answer_key`, nên giữ riêng tư.
+`scoring` ghi `reports/tables/d_llm_auto.csv` (mỗi điều kiện × chế độ × chỉ số: trung bình các seed, độ lệch chuẩn giữa seed) và, với `--split eval`, ghi thêm `reports/tables/d_llm_h7.csv` (bootstrap ghép cặp theo yêu cầu, hiệu chỉnh Holm). H7c kiểm định C3 − C2 bằng LLM-judge cùng nhóm hiệu chỉnh với H7a và H7b. Các tệp `lmsrag/artifacts/v2/llm_runs/*.jsonl` chứa `answer_key`, nên giữ riêng tư. [Phương án H7](prereg/hypotheses.md)
 
 Trên Kaggle T4 x2, notebook mở một server Ollama cho mỗi GPU (`OLLAMA_PER_GPU = True`) và truyền cả hai cho `run.py --ollama http://127.0.0.1:11434,http://127.0.0.1:11435`. Mọi điều kiện × seed dùng chung một hàng chờ, 6 lời gọi song song mỗi server. Mỗi bản ghi tốn khoảng 15,7 giây GPU, nên tập `eval` (4.500 bản ghi) cần khoảng 20 giờ, chia 3 phiên chạy nền: `SEEDS = "0 1"`, `"2 3"`, `"4"`. Nếu một phiên bị dừng, gắn `llm_runs.zip` của phiên đó làm input rồi chạy lại: notebook chép kết quả cũ vào, và mỗi bước chỉ làm phần còn thiếu. Khi chạy thử trên `dev`, dùng phiên tương tác (chế độ chạy nền phải xếp hàng 1–1,5 giờ) và tắt phiên khi xong. Số đo của các lần chạy thử ở `lmsrag/data/cards/llm_eval.md` mục 4.
 

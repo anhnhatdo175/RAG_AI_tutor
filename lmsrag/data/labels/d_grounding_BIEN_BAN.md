@@ -136,3 +136,6 @@ bản ghi tối đa 2 câu), `data_seed`.
    0,13, ngược hướng H7c; với NLI thì cao lên khoảng 0,33, thuận hướng H7c. Không chỉ số tự động nào đo H7c đáng tin
    trên dữ liệu này. Cách xử lý H7c phải chốt trước khi chạy `eval` (28/12); xem `lmsrag/data/cards/human_eval.md`,
    mục 5.
+4. Đã chốt (29/11, trước lần chạy `eval`): Người 3 chọn kiểm định H7c bằng `grounding_judge`, cùng họ Holm với H7a và
+   H7b. Khi báo cáo, kết quả đặt cạnh nhãn người và tỷ lệ judge báo nhầm theo điều kiện ở bảng trên. Phương án đầy đủ ở
+   `prereg/hypotheses.md`, mục H7.
