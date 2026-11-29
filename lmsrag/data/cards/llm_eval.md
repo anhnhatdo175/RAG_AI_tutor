@@ -10,7 +10,7 @@ Bản ngày 29/11/2026. Mã ở `lmsrag/llm_eval/` (`contexts.py`, `retrieval_ru
 | C2 · RAG truyền thống + LLM | Top-5 của `bge_ce` (P2-02) | Rỗng | Quy tắc theo mức, không có bài tham chiếu |
 | C3 · Hệ đề xuất | Top-5 của `adaptive_ltr` (P2-06) | Hồ sơ của yêu cầu | Chọn bài theo ZPD (P2-07) |
 
-Giữ cố định cho cả ba: cùng yêu cầu, cùng kỹ năng mục tiêu, cùng khung prompt sinh bài mới của `LLMGenerator`, `qwen3:8b` qua Ollama với `think: false`, temperature 0,7, top_p 0,9, `num_ctx` 4.096, `num_predict` 512, seed {0; 1; 2; 3; 4} đặt trong `options` của Ollama.
+Giữ cố định cho cả ba: cùng yêu cầu, cùng kỹ năng mục tiêu, cùng khung prompt sinh bài mới của `LLMGenerator`, `qwen3:8b` qua Ollama với `think: false`, temperature 0,7, top_p 0,9, `num_ctx` 4.096, `num_predict` 768, seed {0; 1; 2; 3; 4} đặt trong `options` của Ollama. Bài mới có trường `working` (lời giải từng bước) đứng ngay trước `answer_key` trong schema, để mô hình giải xong rồi mới ghi khóa; `working` là dữ liệu riêng, generator chuyển nó ra `private_working`, và dịch vụ không gửi nó cho học sinh.
 
 ## 2. Quyết định thiết kế
 

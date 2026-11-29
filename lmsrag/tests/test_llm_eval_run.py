@@ -82,7 +82,7 @@ def fake_chat(answer_key="60", grounded=None, cite=True, basis=None, leak=False)
                 "personalization_reason": "Fits the target level.",
                 "personalization_basis": basis if basis is not None else (["overall_accuracy"] if profile else []),
                 "supporting_doc_ids": [docs[0]["doc_id"]] if docs and cite else ([] if not docs else []),
-                "answer_key": answer_key}
+                "working": "Speed = distance / time = 120 / 2.", "answer_key": answer_key}
         tutor = ({"turn_index": 1, "question": "What do you know?", "follow_up_questions": ["Then?"],
                   "wait_for_learner": True} if mode == "socratic" else None)
         body = {"schema_version": "1.0", "status": "ok", "mode": mode, "task": task, "tutor_turn": tutor,
@@ -265,7 +265,7 @@ def test_adaptive_ltr_run_shows_one_chunk_per_template_before_second_chunks(tmp_
 def test_config_has_the_fixed_generation_settings():
     cfg = R.load_run_config()
     assert cfg["generator"]["model"] == "qwen3:8b" and cfg["generator"]["think"] is False
-    assert cfg["generator"]["options"] == {"temperature": 0.7, "top_p": 0.9, "num_ctx": 4096, "num_predict": 512}
+    assert cfg["generator"]["options"] == {"temperature": 0.7, "top_p": 0.9, "num_ctx": 4096, "num_predict": 768}
     assert cfg["seeds"] == [0, 1, 2, 3, 4] and cfg["solver"]["runs"] == 5
     assert not re.match(r"qwen", cfg["solver"]["model"]) and not re.match(r"qwen", cfg["judge"]["model"])
 
@@ -488,3 +488,17 @@ def test_c2_prompt_says_other_formats_and_no_candidate_are_enough_support():
     assert "another format (multiple choice" in prompt
     c1, _ = build_context(request("socratic"), "C1", corpus(), RUNS)
     assert "insufficient_context" not in LLMGenerator._build_prompt(c1).split("CONTEXT_JSON")[0]
+
+
+def test_new_task_working_comes_before_the_key_and_stays_private():
+    """Pilot 5: without room to solve, the key was the model's first guess (endpoint (9, 10) for (10, 10))."""
+    from lmsrag.layer5_generation.generator import LLMGenerator
+
+    schema = LLMGenerator._response_schema("practice", [], allow_new_task_generation=True)
+    task_schema = schema["properties"]["task"]["anyOf"][0]
+    names = list(task_schema["properties"])
+    assert names.index("working") == names.index("answer_key") - 1
+    assert task_schema["required"][-2:] == ["working", "answer_key"]
+    row = R.generate_record(request(), "C2", 0, corpus(), RUNS, CFG, fake_chat())
+    assert row["result"]["private_working"].startswith("Speed")
+    assert "working" not in row["result"]["task"]

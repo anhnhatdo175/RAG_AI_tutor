@@ -24,7 +24,7 @@ run:
   generator:
     model: qwen3:8b
     think: false                                  # Ollama API field; Qwen3 thinking mode off
-    options: {temperature: 0.7, top_p: 0.9, num_ctx: 4096, num_predict: 512}   # seed is added per run
+    options: {temperature: 0.7, top_p: 0.9, num_ctx: 4096, num_predict: 768}   # seed is added per run
   solver:                                         # independent model, another family than the generator
     model: llama3.1:8b
     runs: 5                                       # majority of 5 answers (P3-02)

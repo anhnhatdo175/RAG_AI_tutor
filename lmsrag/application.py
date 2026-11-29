@@ -402,6 +402,7 @@ class LearningPipeline:
             public_generation = copy.deepcopy(generation)
             public_generation["task"]["item_id"] = item_id
             public_generation["task"].pop("answer_key", None)
+            public_generation.pop("private_working", None)  # the generator's own solution: private like the key
         else:
             item_id = str(selected["item_id"])
             if generated_task["item_id"] != item_id:

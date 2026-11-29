@@ -151,6 +151,8 @@ class LLMGenerator:
                             answer_pattern and answer_pattern.search(visible_text)
                         )
                 self._validate_response(result, context, mode)
+                if isinstance(result.get("task"), dict) and "working" in result["task"]:
+                    result["private_working"] = result["task"].pop("working")  # never shown to the learner
                 result["normalized_safety"] = normalized_safety
                 result["generation_attempts"] = attempt + 1
                 return result
@@ -331,8 +333,12 @@ class LLMGenerator:
             ),
         }
         if allow_new_task_generation:
-            task_required.append("answer_key")
+            # working comes before answer_key, so the model solves the exercise before it writes the key (without
+            # it, answer_key was the model's first guess; pilot 5: wrong endpoint keys such as (9, 10) for
+            # (10, 10)). It is private: generate() moves it out of the task into result["private_working"].
+            task_required += ["working", "answer_key"]
             item_id_schema["const"] = "new_task"
+            properties["working"] = {"type": "string", "minLength": 1}
             properties["answer_key"] = {
                 "anyOf": [{"type": "string", "minLength": 1}, {"type": "number"}],
             }
@@ -473,8 +479,9 @@ class LLMGenerator:
                 + "Set task.skill_tag exactly to constraints.target_skill. Set difficulty within 0.10 "
                 "of constraints.target_difficulty. Use only response_type exact or numeric. The exercise "
                 "must ask for a value that can be checked automatically, not for a description or an "
-                "explanation. Solve the problem step by step before writing answer_key, and check the result "
-                "by substituting it back. answer_key holds only the final simplified result: no working, no "
+                "explanation. Solve the problem step by step in task.working (private, never shown to the "
+                "learner) and check the result there by substituting it back; then put only the final "
+                "simplified result in answer_key: no working, no "
                 "unevaluated formula, no words (\"-1, -3\", not \"x = (-8 ± √16)/4\"). Ask for one result, "
                 "or for all solutions of one equation, not for several separate quantities. Use numeric only "
                 "when the result is an integer or a terminating decimal; for a fraction use exact and write it "
@@ -604,7 +611,9 @@ class LLMGenerator:
             "hints", "personalization_reason", "personalization_basis", "supporting_doc_ids",
         }
         if allow_new:
-            required.add("answer_key")
+            required |= {"working", "answer_key"}
+            if not isinstance(task.get("working"), str) or not task["working"].strip():
+                raise ValueError("new task working must be a non-empty string")
         if task.keys() != required:
             raise ValueError("task contains missing or unexpected fields")
         missing = required - task.keys()

@@ -226,7 +226,7 @@ Lệnh này gọi model local thật, kiểm tra schema qua Layer 5 và lưu mod
 
 ### Ba điều kiện LLM (P3-03)
 
-C1 là LLM thuần (không tài liệu, không hồ sơ). C2 dùng top-5 của `bge_ce` (RAG truyền thống, không hồ sơ, không ZPD). C3 là hệ đề xuất: truy xuất thích ứng P2-06, hồ sơ người học, chọn bài gốc theo ZPD. Cả ba dùng chung khung prompt của `LLMGenerator` và chung tham số `run.generator` trong `configs/llm_eval.yaml` (`qwen3:8b`, `think: false`, temperature 0,7, top_p 0,9, ngữ cảnh 4.096, tối đa 512 token, seed 0–4). Chi tiết cách dựng ngữ cảnh ở docstring của `lmsrag/llm_eval/contexts.py`.
+C1 là LLM thuần (không tài liệu, không hồ sơ). C2 dùng top-5 của `bge_ce` (RAG truyền thống, không hồ sơ, không ZPD). C3 là hệ đề xuất: truy xuất thích ứng P2-06, hồ sơ người học, chọn bài gốc theo ZPD. Cả ba dùng chung khung prompt của `LLMGenerator` và chung tham số `run.generator` trong `configs/llm_eval.yaml` (`qwen3:8b`, `think: false`, temperature 0,7, top_p 0,9, ngữ cảnh 4.096, tối đa 768 token, seed 0–4). Chi tiết cách dựng ngữ cảnh ở docstring của `lmsrag/llm_eval/contexts.py`.
 
 Phần cần GPU chạy trên Kaggle bằng `notebooks/kaggle/llm_eval.ipynb`. Phần tính chỉ số chạy trên máy:
 
