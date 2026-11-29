@@ -19,8 +19,14 @@ def _normalize_expression(value: str) -> str:
     expression = re.sub(r"\\(?:left|right)\b", "", expression)
     expression = expression.replace(r"\cdot", "*").replace(r"\times", "*").replace(r"\div", "/")
     expression = expression.replace(r"\pi", "pi").replace("π", "pi")
-    expression = re.sub(r"\\(?:d?frac)\{([^{}]+)\}\{([^{}]+)\}", r"(\1)/(\2)", expression)
-    expression = re.sub(r"\\sqrt\s*\{([^{}]+)\}", r"sqrt(\1)", expression)
+    # mixed numbers: "6\dfrac{1}{4}" and "6 1/4" are 6 + 1/4, not 6 * 1/4
+    expression = re.sub(r"(?<![\d.}])(\d+)\s*\\[dt]?frac\{(\d+)\}\{(\d+)\}", r"(\1+\2/\3)", expression)
+    expression = re.sub(r"(?<![\d./])(\d+)\s+(\d+)/(\d+)(?![\d./])", r"(\1+\2/\3)", expression)
+    previous = None
+    while previous != expression:  # innermost first, so \frac{-8 + \sqrt{16}}{4} works
+        previous = expression
+        expression = re.sub(r"\\sqrt\s*\{([^{}]+)\}", r"sqrt(\1)", expression)
+        expression = re.sub(r"\\(?:d|t)?frac\{([^{}]+)\}\{([^{}]+)\}", r"(\1)/(\2)", expression)
     expression = re.sub(r"\\sqrt\s*\(([^()]*)\)", r"sqrt(\1)", expression)
     expression = re.sub(r"\\sqrt\s*(\d+)", r"sqrt(\1)", expression)
     expression = expression.replace("∛", "cbrt").replace("√", "sqrt")
@@ -108,19 +114,129 @@ def _expected_expression(answer_key: str | int | float, answer_type: str | None)
     return expected
 
 
-def answers_equivalent(
-    candidate: str | int | float,
-    answer_key: str | int | float,
-    answer_type: str | None = None,
-    *,
-    rel_tol: float = 1e-9,
-    abs_tol: float = 1e-9,
-) -> bool:
-    """Compare exact/symbolic answers, restoring Khan radical answer formats."""
-    if (answer_type or "").casefold() not in {"radical", "cuberoot"}:
-        if isinstance(candidate, str) and isinstance(answer_key, str):
+_ASSIGNMENT = re.compile(r"^\s*[A-Za-z](?:_\{?\w+\}?)?\s*=\s*")
+_BARE_VARIABLE = re.compile(r"\s*[A-Za-z](?:_\{?\w+\}?)?\s*")
+_THOUSANDS = re.compile(r"(?<![\d/.,])\d{1,3}(?:,\d{3})+(?![\d,])")
+_PLUS_MINUS = re.compile(r"\\pm|±|\+/-")
+# LaTeX written into a JSON string without doubling the backslash: "\frac" decodes to form feed + "rac"
+_JSON_ESCAPES = ((re.compile("\x0c"), r"\\f"), (re.compile("\x08"), r"\\b"), (re.compile("\x0b"), r"\\v"),
+                 (re.compile(r"\t(?=[A-Za-z])"), r"\\t"), (re.compile(r"\r(?=[A-Za-z])"), r"\\r"),
+                 (re.compile(r"\n(?=(?:eq|e|u|ot|abla)(?![A-Za-z]))"), r"\\n"))
+
+
+def restore_latex_escapes(text: str) -> str:
+    """Undo JSON escapes that ate the backslash of a LaTeX command (``\\x0crac`` -> ``\\frac``)."""
+    for pattern, replacement in _JSON_ESCAPES:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+def _split_top_level(text: str, separators: tuple[str, ...] = (",", ";", " or ", " and ")) -> list[str]:
+    """Split on the separators (default commas, semicolons, ' or ', ' and ') that are outside (), [], {}."""
+    parts, depth, start, i = [], 0, 0, 0
+    lowered = text.casefold()
+    while i < len(text):
+        char = text[i]
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth = max(0, depth - 1)
+        elif depth == 0:
+            for sep in separators:
+                if lowered.startswith(sep, i) and not (sep == "=" and (text[i - 1:i] in "<>!=" and i > 0
+                                                                       or text[i + 1:i + 2] == "=")):
+                    parts.append(text[start:i])
+                    i += len(sep)
+                    start = i
+                    break
+            else:
+                i += 1
+                continue
+            continue
+        i += 1
+    parts.append(text[start:])
+    return [part.strip() for part in parts if part.strip()]
+
+
+def _last_of_chain(text: str) -> str:
+    """``(-2 + 6)/2 = 4/2 = 2`` -> ``2``: the final member of a chain of top-level equalities."""
+    members = _split_top_level(text, ("=",))
+    return members[-1] if len(members) > 1 else text
+
+
+def _bracketed(text: str) -> tuple[str, list[str]] | None:
+    """``("(", ["2", "-1"])`` for a tuple ``(2, -1)``, ``("{", [...])`` for a set; None when not bracketed."""
+    text = text.strip().strip("$").strip()
+    pairs = {"(": ")", "[": "]", "{": "}"}
+    if len(text) < 2 or text[0] not in pairs or text[-1] != pairs[text[0]]:
+        return None
+    depth = 0
+    for i, char in enumerate(text):
+        depth += char in "([{"
+        depth -= char in ")]}"
+        if depth == 0 and i < len(text) - 1:
+            return None  # "(1) + (2)": the first bracket closes before the end
+    inner = _split_top_level(text[1:-1], (",", ";"))
+    return (text[0], inner) if len(inner) > 1 else None
+
+
+def _parse_answer(value: str | int | float) -> tuple[list[str], bool]:
+    """(values, ordered): ordered is True for a tuple ``(2, -1)`` or ``[2, -1]``, whose order matters."""
+    if not isinstance(value, str):
+        return [str(value)], False
+    text = restore_latex_escapes(value).strip().strip("$").strip()
+    text = _THOUSANDS.sub(lambda m: m.group(0).replace(",", ""), text)
+    members = _split_top_level(text, ("=",))
+    if len(members) > 1 and not _BARE_VARIABLE.fullmatch(members[0]):
+        text = members[-1]
+    bracketed = _bracketed(text)
+    parts = bracketed[1] if bracketed else _split_top_level(text)
+    values = []
+    for part in parts:
+        part = _last_of_chain(_ASSIGNMENT.sub("", part.strip().strip("$").strip()))
+        if _PLUS_MINUS.search(part):
+            values += [_PLUS_MINUS.sub("+", part, count=1), _PLUS_MINUS.sub("-", part, count=1)]
+        elif part:
+            values.append(part)
+    return values or [text], bool(bracketed and bracketed[0] in "([")
+
+
+def answer_values(value: str | int | float) -> list[str]:
+    """The separate values of an answer: ``"x = 1, x = 3/2"`` -> ``["1", "3/2"]``; ``a \\pm b`` -> ``[a+b, a-b]``.
+
+    A single-valued answer gives a one-element list. Thousands separators (``1,000``) are not split. A chain of
+    working that ends in the result (``(-2+6)/2, (4-6)/2 = (2, -1)``) gives the values of its last member, and a
+    tuple or set (``(2, -1)``, ``{2, 1/2}``) gives its elements.
+    """
+    return _parse_answer(value)[0]
+
+
+def _percent_number(value: str | int | float) -> str | None:
+    """``"37.5%"`` -> ``"37.5"``; None when the value is not a percent."""
+    if isinstance(value, str) and value.strip().endswith("%"):
+        return value.strip()[:-1].strip()
+    return None
+
+
+def _single_equivalent(candidate, answer_key, answer_type, rel_tol, abs_tol) -> bool:
+    if isinstance(candidate, str) and isinstance(answer_key, str):
+        candidate, answer_key = restore_latex_escapes(candidate), restore_latex_escapes(answer_key)
+        if (answer_type or "").casefold() not in {"radical", "cuberoot"}:
             if re.sub(r"\s+", "", candidate).casefold() == re.sub(r"\s+", "", answer_key).casefold():
                 return True
+    left, right = _percent_number(candidate), _percent_number(answer_key)
+    if left is not None and right is not None:  # 37.5% against 37.5%: compare the numbers only
+        return _symbolic_equivalent(left, right, answer_type, rel_tol, abs_tol)
+    if left is not None:  # 37.5% matches 37.5 (percent sign dropped) and 0.375
+        return any(_symbolic_equivalent(c, answer_key, answer_type, rel_tol, abs_tol)
+                   for c in (left, f"({left})/100"))
+    if right is not None:
+        return any(_symbolic_equivalent(candidate, k, answer_type, rel_tol, abs_tol)
+                   for k in (right, f"({right})/100"))
+    return _symbolic_equivalent(candidate, answer_key, answer_type, rel_tol, abs_tol)
+
+
+def _symbolic_equivalent(candidate, answer_key, answer_type, rel_tol, abs_tol) -> bool:
     try:
         actual = parse_math_expression(candidate)
         expected = _expected_expression(answer_key, answer_type)
@@ -134,6 +250,39 @@ def answers_equivalent(
     except (ValueError, TypeError, ZeroDivisionError, OverflowError):
         return False
     return False
+
+
+def answers_equivalent(
+    candidate: str | int | float,
+    answer_key: str | int | float,
+    answer_type: str | None = None,
+    *,
+    rel_tol: float = 1e-9,
+    abs_tol: float = 1e-9,
+) -> bool:
+    """Compare exact/symbolic answers, restoring Khan radical answer formats.
+
+    Answers with several values (roots of an equation, ``a \\pm b``) are compared as multisets, in any order;
+    a leading ``x =`` is ignored. Two tuples (``(2, -1)``, points) are compared in order. A percent matches the
+    same number written without ``%`` or as a decimal.
+    """
+    if _single_equivalent(candidate, answer_key, answer_type, rel_tol, abs_tol):
+        return True
+    (left, left_ordered), (right, right_ordered) = _parse_answer(candidate), _parse_answer(answer_key)
+    if len(left) != len(right):
+        return False
+    if len(left) == 1:  # e.g. "x = 2" against "2"
+        return _single_equivalent(left[0], right[0], answer_type, rel_tol, abs_tol)
+    if left_ordered and right_ordered:
+        return all(_single_equivalent(a, b, answer_type, rel_tol, abs_tol) for a, b in zip(left, right))
+    remaining = list(right)
+    for value in left:
+        match = next((k for k, other in enumerate(remaining)
+                      if _single_equivalent(value, other, answer_type, rel_tol, abs_tol)), None)
+        if match is None:
+            return False
+        remaining.pop(match)
+    return True
 
 
 def is_numeric_expression(problem: str) -> bool:

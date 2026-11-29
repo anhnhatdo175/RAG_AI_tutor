@@ -87,6 +87,7 @@ def _response():
             "personalization_reason": "This skill is ready for practice.",
             "personalization_basis": ["overall_accuracy"],
             "supporting_doc_ids": ["doc-2"],
+            "working": "1/3 + 1/4 = 4/12 + 3/12 = 7/12.",
             "answer_key": "7/12",
         },
         "tutor_turn": None,
@@ -119,6 +120,9 @@ def test_pipeline_generates_grades_and_persists_feedback(tmp_path):
 
         assert activity.item_id.startswith("GEN-")
         assert activity.generation["task"]["item_id"] == activity.item_id
+        # the generator's private solution and the key never reach the public payload
+        assert "private_working" not in activity.generation and "working" not in activity.generation["task"]
+        assert "answer_key" not in activity.generation["task"]
         assert "7/12" not in json.dumps(activity.generation)
 
         result = pipeline.submit_answer(

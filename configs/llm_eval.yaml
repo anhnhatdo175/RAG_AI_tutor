@@ -4,3 +4,40 @@ skill_count: 60
 dev_skill_count: 10
 mastery_levels: [0.3, 0.55, 0.8]
 modes: [practice, socratic]
+
+# P3-03: three LLM conditions on the requests above. Read by lmsrag/llm_eval/run.py; nothing here is tuned on eval.
+run:
+  requests: lmsrag/data/llm_eval/requests_v1.jsonl
+  runs_dir: lmsrag/artifacts/v2/llm_runs          # outputs <condition>_seed<k>.jsonl (+ .solver/.judge/.models)
+  tables_dir: reports/tables
+  conditions: [C1, C2, C3]                        # C1 LLM only, C2 bge_ce + LLM, C3 proposed system
+  seeds: [0, 1, 2, 3, 4]
+  language: en                                    # corpus, judges and scripted learner turns are English
+  top_k: 5                                        # retrieved chunks in the prompt (C2, C3)
+  retrieval:                                      # runs written by lmsrag.llm_eval.retrieval_runs
+    C2: bge_ce
+    C3: adaptive_ltr
+    candidate_k: 50                               # dense top-k before the cross-encoder (as P2-02)
+    depth: 10
+  zpd_target: 0.7                                 # C3 task selection: bank exercise with p_hat closest to 0.7
+  max_steps: 4                                    # Socratic: first tutor turn + 3 scripted learner turns
+  generator:
+    model: qwen3:8b
+    think: false                                  # Ollama API field; Qwen3 thinking mode off
+    options: {temperature: 0.7, top_p: 0.9, num_ctx: 4096, num_predict: 768}   # seed is added per run
+  solver:                                         # independent model, another family than the generator
+    model: llama3.1:8b
+    runs: 5                                       # majority of 5 answers (P3-02)
+    think: null
+    options: {temperature: 0.7, top_p: 0.9, num_ctx: 4096, num_predict: 768}  # free-text working; 384 cut 11% in the pilot
+  judge:                                          # LLM-judge for grounding and skill coverage
+    model: llama3.1:8b
+    think: null
+    options: {temperature: 0.0, num_ctx: 4096, num_predict: 32, seed: 0}
+  nli_model: cross-encoder/nli-deberta-v3-base
+  nli_threshold: 0.5
+  embedder: BAAI/bge-small-en-v1.5
+  duplicate_threshold: 0.9
+  copy: {min_common_tokens: 12, rouge_l_threshold: 0.8, min_run_numbers: 2}  # copied_exercise: the run carries the operands
+  grounding_primary: nli                          # nli or judge: the one closer to the P3-04 human labels
+  bootstrap: {n: 2000, seed: 2026}
