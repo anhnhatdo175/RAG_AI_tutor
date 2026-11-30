@@ -13,6 +13,24 @@ Luồng bắt buộc: giáo viên đặt kỹ năng, mức khó (1–3) và số
 
 Các mục "nên có" đã làm: trang hồ sơ năng lực, giáo viên sửa hoặc loại bài trước khi giao, hiện lý do giao bài và nguồn trích dẫn, tác vụ định kỳ gửi bài làm quiz sang `/sync`.
 
+## 0. Cách nhanh: `moodle/dev.sh`
+
+Script làm thay các bước ở mục 1–4. Chạy trong Git Bash, từ thư mục gốc repo:
+
+```bash
+bash moodle/dev.sh up                                    # bật Docker, dịch vụ, Moodle; lần đầu tự cài và tạo dữ liệu demo
+bash moodle/dev.sh llm https://<tên>.trycloudflare.com   # trỏ dịch vụ sang đường hầm Kaggle mới
+bash moodle/dev.sh status                                # kiểm tra dịch vụ, LLM, Moodle, token
+bash moodle/dev.sh sync                                  # sau khi sửa plugin trong repo
+bash moodle/dev.sh stop                                  # dừng, giữ dữ liệu
+```
+
+Lần chạy đầu, script tải `moodle-docker` về `D:\moodle-docker` và Moodle 5.3 về `D:\moodle-src`; đổi chỗ bằng biến `MOODLE_DOCKER_DIR`, `MOODLE_SRC`. Nó cũng đặt URL dịch vụ, token lấy từ `.env`, chuỗi băm và kỹ năng gợi ý cho plugin. Chuỗi băm chỉ đặt khi còn trống. Mật khẩu: `admin` / `test`, tài khoản demo `Demo#2026`.
+
+Mã Moodle được chép vào Docker volume `moodle-src-vol`, ghi trong `D:\moodle-docker\local.yml`, chứ không gắn thẳng từ ổ `D:`. Trên Docker Desktop cho Windows, gắn thẳng làm mỗi trang mất 25–30 giây; chạy từ volume chỉ khoảng 0,3 giây. Lần chép đầu mất khoảng 20 phút. Cũng vì thế, sửa plugin xong phải chạy `sync`. Xóa `local.yml` thì quay về cách gắn thẳng.
+
+Ô 3 của notebook Kaggle tự thử lại khi trycloudflare trả lỗi 429 và in sẵn lệnh `dev.sh llm <địa chỉ>` để chép.
+
 ## 1. Chuẩn bị
 
 - Docker Desktop đang chạy, Git, và **Git Bash** (script `bin/moodle-docker-compose` là bash).
