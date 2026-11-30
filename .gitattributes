@@ -9,3 +9,5 @@ lmsrag/data/labels/a5_gold_*nguoi[13].csv -text
 lmsrag/data/gold/gold_v1.csv -text
 # checksum lists are read by sha256sum -c, which fails on CRLF
 *.sha256 -text
+# shell scripts run in Git Bash and Docker; CRLF breaks them
+*.sh text eol=lf
