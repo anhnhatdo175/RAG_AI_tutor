@@ -20,6 +20,8 @@ class generate_form extends \moodleform {
      */
     protected function definition() {
         $mform = $this->_form;
+        // teacher.php finds the form by this attribute to show the waiting notice.
+        $mform->updateAttributes(['data-aitutor' => 'generate']);
 
         $mform->addElement('hidden', 'courseid');
         $mform->setType('courseid', PARAM_INT);
@@ -28,7 +30,9 @@ class generate_form extends \moodleform {
 
         $skills = preg_split('/\R/', (string)get_config('local_aitutor', 'skills'));
         $skills = array_values(array_filter(array_map('trim', $skills), 'strlen'));
-        $options = $skills ? array_combine($skills, $skills) : [];
+        // The empty first option keeps the skill unset until the teacher picks one; without it the
+        // browser selects the first skill and "required" can never fail.
+        $options = ['' => ''] + ($skills ? array_combine($skills, $skills) : []);
         $mform->addElement('autocomplete', 'skilltag', get_string('skilltag', 'local_aitutor'), $options, [
             'tags' => true,
             'multiple' => false,

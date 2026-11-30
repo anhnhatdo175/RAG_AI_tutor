@@ -41,6 +41,26 @@ class store {
     }
 
     /**
+     * Level label for a service difficulty, as in the generate form: "2 (medium)".
+     *
+     * @param float $difficulty
+     * @return string
+     */
+    public static function level_label(float $difficulty): string {
+        return get_string('level' . self::level_for_difficulty($difficulty), 'local_aitutor');
+    }
+
+    /**
+     * Key that makes two task prompts equal when they differ only in case or spacing.
+     *
+     * @param string $prompt
+     * @return string empty for an empty prompt
+     */
+    public static function prompt_key(string $prompt): string {
+        return \core_text::strtolower(trim(preg_replace('/\s+/u', ' ', $prompt)));
+    }
+
+    /**
      * Insert or update a task returned by /generate or /review.
      *
      * @param int $courseid
@@ -152,6 +172,28 @@ class store {
         $attempt->timemodified = time();
         $DB->update_record('local_aitutor_attempt', $attempt);
         return $attempt;
+    }
+
+    /**
+     * The attempt that counts for a learner on a task: the latest graded one, else the latest pending one.
+     *
+     * The service applies one answer per learner and task to the learner state and refuses later ones
+     * ("task was already applied to learner state"), so once such an attempt exists the task is done.
+     *
+     * @param int $userid
+     * @param string $taskid
+     * @return \stdClass|null
+     */
+    public static function counted_attempt(int $userid, string $taskid): ?\stdClass {
+        global $DB;
+        foreach (['graded', 'pending'] as $status) {
+            $rows = $DB->get_records('local_aitutor_attempt',
+                ['userid' => $userid, 'taskid' => $taskid, 'status' => $status], 'timecreated DESC, id DESC', '*', 0, 1);
+            if ($rows) {
+                return reset($rows);
+            }
+        }
+        return null;
     }
 
     /**

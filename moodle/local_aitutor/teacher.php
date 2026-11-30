@@ -29,6 +29,10 @@ $client = local_aitutor_client_or_notify();
 if (in_array($action, ['approve', 'reject'], true) && $taskid !== '' && $client) {
     require_sesskey();
     $task = $DB->get_record('local_aitutor_task', ['courseid' => $course->id, 'taskid' => $taskid], '*', MUST_EXIST);
+    // A task whose generation failed has no prompt; learners would get an empty task.
+    if ($action === 'approve' && store::prompt_key((string)$task->prompt) === '') {
+        redirect($listurl, get_string('emptyprompt', 'local_aitutor'), null, \core\output\notification::NOTIFY_ERROR);
+    }
     try {
         $reviewed = $client->review($task->taskid, $action);
         store::save_task($course->id, $reviewed, $USER->id);
@@ -104,6 +108,54 @@ echo $OUTPUT->header();
 echo $OUTPUT->heading(get_string('teacherpage', 'local_aitutor'));
 $generateform->display();
 
+// /generate blocks until every task is generated (about 30 s each on Kaggle), so say so and
+// lock the button: a second click would generate the whole batch again.
+$waitmessage = json_encode(get_string('generating', 'local_aitutor', '{COUNT}'));
+$PAGE->requires->js_amd_inline(<<<JS
+(function() {
+    var form = document.querySelector('form[data-aitutor="generate"]');
+    if (!form) {
+        return;
+    }
+    var busy = false;
+    form.addEventListener('submit', function(e) {
+        if (busy) {
+            e.preventDefault();
+            return;
+        }
+        // Run after every other submit handler, so a failed client-side validation does not lock the form.
+        setTimeout(function() {
+            if (e.defaultPrevented) {
+                return;
+            }
+            busy = true;
+            var count = form.querySelector('select[name="count"]');
+            var box = document.createElement('div');
+            box.className = 'alert alert-info d-flex align-items-center mt-3';
+            box.setAttribute('role', 'status');
+            var spinner = document.createElement('span');
+            spinner.className = 'spinner-border spinner-border-sm me-2';
+            spinner.setAttribute('aria-hidden', 'true');
+            var text = document.createElement('span');
+            text.textContent = {$waitmessage}.replace('{COUNT}', count ? count.value : '1');
+            var clock = document.createElement('span');
+            clock.className = 'ms-2 text-muted';
+            box.append(spinner, text, clock);
+            form.appendChild(box);
+            form.querySelectorAll('[type="submit"]').forEach(function(button) {
+                button.disabled = true;
+            });
+            var started = Date.now();
+            setInterval(function() {
+                var s = Math.floor((Date.now() - started) / 1000);
+                clock.textContent = '(' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + ')';
+            }, 1000);
+        }, 0);
+    });
+})();
+JS
+);
+
 // Task list.
 echo $OUTPUT->heading(get_string('tasklist', 'local_aitutor'), 3);
 $tasks = $DB->get_records('local_aitutor_task', ['courseid' => $course->id], 'timecreated DESC, id DESC');
@@ -119,10 +171,23 @@ if (!$tasks) {
         get_string('attempts', 'local_aitutor'),
         get_string('actions'),
     ];
+    // Same prompt as another task that is not rejected: the service can return near copies.
+    $promptcount = [];
+    foreach ($tasks as $task) {
+        $key = store::prompt_key((string)$task->prompt);
+        if ($key !== '' && $task->status !== 'rejected') {
+            $promptcount[$key] = ($promptcount[$key] ?? 0) + 1;
+        }
+    }
     foreach ($tasks as $task) {
         $actions = [];
+        $key = store::prompt_key((string)$task->prompt);
         if (in_array($task->status, ['draft', 'needs_review'], true)) {
-            foreach (['approve' => 'i/valid', 'edit' => 't/edit', 'reject' => 'i/invalid'] as $name => $icon) {
+            $names = ['approve' => 'i/valid', 'edit' => 't/edit', 'reject' => 'i/invalid'];
+            if ($key === '') {
+                unset($names['approve']);
+            }
+            foreach ($names as $name => $icon) {
                 $params = ['courseid' => $course->id, 'taskid' => $task->taskid, 'action' => $name];
                 if ($name !== 'edit') {
                     $params['sesskey'] = sesskey();
@@ -137,10 +202,13 @@ if (!$tasks) {
         if ($task->status === 'needs_review') {
             $cell .= html_writer::div(get_string('needsreview_help', 'local_aitutor'), 'small text-muted');
         }
+        if ($key !== '' && $task->status !== 'rejected' && $promptcount[$key] > 1) {
+            $cell .= html_writer::span(get_string('duplicateprompt', 'local_aitutor'), 'badge bg-warning text-dark mt-1');
+        }
         $table->data[] = [
             $cell,
             s($task->skilltag),
-            store::level_for_difficulty((float)$task->difficulty),
+            store::level_label((float)$task->difficulty),
             store::status_badge($task->status),
             $attempts,
             implode(' ', $actions),
