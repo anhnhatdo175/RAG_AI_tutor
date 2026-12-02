@@ -18,6 +18,9 @@ require_once($CFG->libdir . '/filelib.php');
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class client {
+    /** Seconds to wait for calls made while a page is being built (ranking, class overview). */
+    const QUICK_TIMEOUT = 20;
+
     /** @var string */
     protected $baseurl;
 
@@ -79,17 +82,18 @@ class client {
      * @param float $difficulty 0..1
      * @param int $count 1..10
      * @param string|null $grade
+     * @param string $mode practice (answer and grade) or socratic (step-by-step questions with the tutor)
      * @return array list of public tasks (no answer key)
      */
     public function generate(int $teacherid, int $courseid, string $skilltag, float $difficulty,
-            int $count, ?string $grade = null): array {
+            int $count, ?string $grade = null, string $mode = 'practice'): array {
         $body = [
             'teacher_id' => self::pseudonym('user', $teacherid),
             'course_id' => self::pseudonym('course', $courseid),
             'skill_tag' => $skilltag,
             'difficulty' => $difficulty,
             'count' => $count,
-            'mode' => 'practice',
+            'mode' => $mode === 'socratic' ? 'socratic' : 'practice',
         ];
         if ($grade !== null && $grade !== '') {
             $body['grade'] = $grade;
@@ -156,16 +160,103 @@ class client {
     }
 
     /**
+     * GET /tasks/{id}: the public task with its mode, Socratic question and citations.
+     *
+     * @param string $taskid
+     * @return array
+     */
+    public function get_task(string $taskid): array {
+        $response = $this->request('GET', '/tasks/' . rawurlencode($taskid), null, true, self::QUICK_TIMEOUT);
+        return $response['task'] ?? [];
+    }
+
+    /**
+     * POST /tasks/rank: order a course's approved tasks for one learner (Layer 4: mastery, ZPD, CF).
+     *
+     * Tasks the service cannot offer (not approved, already answered) come back in "skipped".
+     *
+     * @param int $userid Moodle user id
+     * @param string[] $taskids candidate task ids
+     * @param int $k how many to return
+     * @return array list of task_id, skill_tag, difficulty, score, reason
+     */
+    public function rank_tasks(int $userid, array $taskids, int $k = 3): array {
+        $taskids = array_values(array_unique(array_map('strval', $taskids)));
+        if (!$taskids) {
+            return [];
+        }
+        $response = $this->request('POST', '/tasks/rank', [
+            'user_id' => self::pseudonym('user', $userid),
+            'task_ids' => array_slice($taskids, 0, 500),
+            'k' => max(1, min(500, $k)),
+        ], true, self::QUICK_TIMEOUT);
+        return $response['ranked'] ?? [];
+    }
+
+    /**
+     * POST /profiles: mastery of several learners at once (class overview).
+     *
+     * @param int[] $userids Moodle user ids
+     * @param string[]|null $skills restrict the mastery map to these skills
+     * @return array Moodle user id => summary (mastery, attempts_by_skill, total_attempts, variance)
+     */
+    public function profiles(array $userids, ?array $skills = null): array {
+        $byalias = [];
+        foreach ($userids as $userid) {
+            $byalias[self::pseudonym('user', (int)$userid)] = (int)$userid;
+        }
+        if (!$byalias) {
+            return [];
+        }
+        $result = [];
+        foreach (array_chunk(array_keys($byalias), 500) as $chunk) {
+            $body = ['user_ids' => $chunk];
+            if ($skills !== null) {
+                $body['skills'] = array_values(array_slice(array_unique(array_map('strval', $skills)), 0, 200));
+            }
+            $response = $this->request('POST', '/profiles', $body, true, self::QUICK_TIMEOUT);
+            foreach ($response['profiles'] ?? [] as $profile) {
+                $alias = (string)($profile['user_id'] ?? '');
+                if (isset($byalias[$alias])) {
+                    $result[$byalias[$alias]] = $profile;
+                }
+            }
+        }
+        return $result;
+    }
+
+    /**
+     * POST /tutor: one learner message in a Socratic session; the service grades it and answers
+     * with the next question, a hint, or a closing message.
+     *
+     * @param int $userid Moodle user id
+     * @param string $taskid
+     * @param string $sessionid
+     * @param string $message
+     * @return array status, complete, turn_index, question, hint, message
+     */
+    public function tutor(int $userid, string $taskid, string $sessionid, string $message): array {
+        return $this->request('POST', '/tutor', [
+            'user_id' => self::pseudonym('user', $userid),
+            'task_id' => $taskid,
+            'session_id' => $sessionid,
+            'message' => $message,
+        ]);
+    }
+
+    /**
      * Send one request and decode the JSON answer.
      *
      * @param string $method GET or POST
      * @param string $path
      * @param array|null $body
      * @param bool $auth send the Bearer token
+     * @param int|null $timeout seconds, instead of the timeout setting
      * @return array
      * @throws client_exception
      */
-    protected function request(string $method, string $path, ?array $body = null, bool $auth = true): array {
+    protected function request(string $method, string $path, ?array $body = null, bool $auth = true,
+            ?int $timeout = null): array {
         // The URL is set by a site administrator only; the service usually runs on the
         // Docker host (host.docker.internal, a private address on port 8800), which
         // Moodle's default cURL blocklist would refuse.
@@ -175,7 +266,7 @@ class client {
             $headers[] = 'Authorization: Bearer ' . $this->token;
         }
         $options = [
-            'CURLOPT_TIMEOUT' => $this->timeout,
+            'CURLOPT_TIMEOUT' => $timeout === null ? $this->timeout : min($this->timeout, max(5, $timeout)),
             'CURLOPT_CONNECTTIMEOUT' => 10,
         ];
         $url = $this->baseurl . $path;

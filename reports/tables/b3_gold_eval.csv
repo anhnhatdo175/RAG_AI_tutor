@@ -19,11 +19,11 @@ runs,adaptive_old,ndcg@10,0.6574,0.6291,0.687,180
 runs,adaptive_old,condensed_ndcg@5,0.781,0.7461,0.8163,180
 runs,adaptive_old,p@5,0.4889,0.4378,0.5433,180
 runs,adaptive_old,judged@5,0.9111,0.89,0.9289,180
-runs,adaptive_ltr,ndcg@5,0.2066,0.1687,0.2432,180
-runs,adaptive_ltr,ndcg@10,0.2565,0.2184,0.2925,180
-runs,adaptive_ltr,condensed_ndcg@5,0.4252,0.3748,0.474,180
-runs,adaptive_ltr,p@5,0.1089,0.08,0.1411,180
-runs,adaptive_ltr,judged@5,0.3044,0.2611,0.3467,180
+runs,adaptive_ltr,ndcg@5,0.2629,0.2235,0.2992,180
+runs,adaptive_ltr,ndcg@10,0.3198,0.2832,0.3545,180
+runs,adaptive_ltr,condensed_ndcg@5,0.5331,0.4859,0.576,180
+runs,adaptive_ltr,p@5,0.1644,0.13,0.1967,180
+runs,adaptive_ltr,judged@5,0.3611,0.3166,0.4022,180
 pool_rerank,ltr,ndcg@5,0.6217,0.5846,0.657,180
 pool_rerank,ltr,ndcg@10,0.7266,0.7019,0.7514,180
 pool_rerank,ltr,p@5,0.3822,0.3278,0.4356,180

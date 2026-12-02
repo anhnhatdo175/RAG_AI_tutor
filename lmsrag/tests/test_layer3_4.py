@@ -189,6 +189,66 @@ def test_hybrid_recommender_applies_constraints_zpd_and_hybrid_formula():
     )] == ["T-b"]
 
 
+def test_score_items_uses_the_recommend_formula_for_tasks_outside_the_bank():
+    _require_faiss()
+
+    store = VectorStore(
+        np.array([[1.0, 0.0], [0.0, 1.0]], dtype="float32"),
+        [
+            {"chunk_id": "doc-a#0", "doc_id": "doc-a", "text": "easy", "skill_tag": "Percent-Of",
+             "difficulty": 0.3},
+            {"chunk_id": "doc-b#0", "doc_id": "doc-b", "text": "hard", "skill_tag": "Percent-Of",
+             "difficulty": 0.9},
+        ],
+    )
+    exercises = [
+        {"item_id": "T-a", "doc_id": "doc-a", "skill_tag": "Percent-Of", "mapping_status": "mapped",
+         "subject": "Mathematics", "grade": "lower_secondary", "difficulty": 0.3},
+        {"item_id": "T-b", "doc_id": "doc-b", "skill_tag": "Percent-Of", "mapping_status": "mapped",
+         "subject": "Mathematics", "grade": "lower_secondary", "difficulty": 0.9},
+    ]
+    interactions = pd.DataFrame([
+        {"user_id": 1, "tag": "Percent-Of", "correct": 0, "split": "history", "bucket": 0},
+        {"user_id": 1, "tag": "Percent-Of", "correct": 1, "split": "history", "bucket": 2},
+        {"user_id": 2, "tag": "Percent-Of", "correct": 1, "split": "history", "bucket": 0},
+        {"user_id": 2, "tag": "Percent-Of", "correct": 1, "split": "history", "bucket": 2},
+    ])
+    recommender = HybridRecommender(
+        store, exercises, {"source_skill_mappings": [{"source_skill_id": 7, "canonical_skill_tag": "Percent-Of"}]},
+        interactions, alpha=0.4, beta=0.3, n_cf_neighbors=1,
+    )
+    state = LearnerState(user_id=1)
+    state.update_canonical("Percent-Of", 0.0, 10_000, alpha=0.5, prior=0.2, bucket=0, tau_base=10_000)
+    query = np.array([1.0, 0.0])
+
+    from_bank = {row["item_id"]: row for row in recommender.recommend(
+        user_id=1, state=state, query_vector=query, target_subject="Mathematics",
+        target_grade="lower_secondary", target_skill="Percent-Of",
+    )}
+    tasks = [
+        {"task_id": "t-hard", "item_id": "GEN-1", "doc_id": "doc-b", "difficulty": 0.9},
+        {"task_id": "t-easy", "item_id": "GEN-2", "doc_id": "doc-a", "difficulty": 0.3},
+        {"task_id": "t-nodoc", "item_id": "GEN-3", "doc_id": None, "difficulty": 0.3},
+    ]
+    scored = recommender.score_items(
+        user_id=1, state=state, query_vector=query, target_skill="Percent-Of", items=tasks,
+    )
+
+    by_task = {row["task_id"]: row for row in scored}
+    # A generated task grounded on the same document scores like the bank item it was made from.
+    for task_id, item_id in (("t-easy", "T-a"), ("t-hard", "T-b")):
+        for key in ("semantic_score", "profile_score", "zpd_score", "cf_score", "final_score"):
+            assert by_task[task_id][key] == pytest.approx(from_bank[item_id][key])
+    # Without an indexed document the similarities are neutral; ZPD and CF still apply.
+    assert by_task["t-nodoc"]["semantic_score"] == 0.5
+    assert by_task["t-nodoc"]["profile_cosine_score"] == 0.5
+    assert by_task["t-nodoc"]["zpd_score"] == by_task["t-easy"]["zpd_score"]
+    assert [row["ranking_score"] for row in scored] == sorted(
+        (row["ranking_score"] for row in scored), reverse=True)
+    with pytest.raises(ValueError):
+        recommender.score_items(user_id=2, state=state, query_vector=query, target_skill="Percent-Of", items=tasks)
+
+
 def test_recommendations_prefer_online_canonical_mastery_over_source_ema():
     from lmsrag.layer4_recommender import mastery_by_canonical_skill
 

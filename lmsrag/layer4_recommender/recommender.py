@@ -354,13 +354,7 @@ class HybridRecommender:
             raise ValueError("target_subject, target_grade, and target_skill are required")
         if int(state.user_id) != int(user_id):
             raise ValueError("user_id must match the supplied learner state")
-        query = np.asarray(query_vector, dtype="float32").reshape(-1)
-        if query.shape[0] != self.store.vectors.shape[1] or not np.isfinite(query).all():
-            raise ValueError("query_vector must be finite and match the embedding dimension")
-        query_norm = np.linalg.norm(query)
-        if query_norm <= 1e-12:
-            raise ValueError("query_vector must be non-zero")
-        query = query / query_norm
+        query = self._unit_query(query_vector)
 
         candidates = filter_exercise_bank(
             self.exercise_bank, target_subject, target_grade, target_skill
@@ -370,6 +364,59 @@ class HybridRecommender:
             item for item in candidates
             if item["item_id"] not in seen and item["mapping_status"] == "mapped"
         ]
+        mastery, mastery_source, profile_vector = self._learner_view(state, target_skill)
+        results = []
+        for item in candidates:
+            chunk_indices = self.chunk_ids_by_doc.get(item["doc_id"])
+            if not chunk_indices:
+                raise ValueError(f"Exercise {item['item_id']} has no indexed document chunks")
+            results.append(self._score_item(
+                user_id=user_id, item=item, item_vector=self.store.vectors[chunk_indices[0]],
+                query=query, mastery=mastery, mastery_source=mastery_source,
+                profile_vector=profile_vector, target_skill=target_skill, strategy=strategy,
+            ))
+        results.sort(key=lambda item: item["ranking_score"], reverse=True)
+        return results[:top_k]
+
+    def score_items(self, *, user_id: int, state: LearnerState, query_vector: np.ndarray,
+                    target_skill: str, items: list[dict]) -> list[dict]:
+        """Hybrid scores (the ``recommend`` formula) for candidates given by the caller.
+
+        Used for tasks a teacher generated and approved, which are not in the exercise bank:
+        they are not filtered by subject, grade or seen items here. Each item needs ``item_id``
+        and ``difficulty``; ``doc_id`` names the document whose first chunk stands for the item.
+        Without an indexed ``doc_id`` the semantic and profile similarities are the neutral 0.5,
+        as for a learner without a profile vector. Sorted by score, highest first.
+        """
+        if not target_skill:
+            raise ValueError("target_skill is required")
+        if int(state.user_id) != int(user_id):
+            raise ValueError("user_id must match the supplied learner state")
+        query = self._unit_query(query_vector)
+        mastery, mastery_source, profile_vector = self._learner_view(state, target_skill)
+        results = []
+        for item in items:
+            chunk_indices = self.chunk_ids_by_doc.get(str(item.get("doc_id") or ""))
+            item_vector = self.store.vectors[chunk_indices[0]] if chunk_indices else None
+            results.append(self._score_item(
+                user_id=user_id, item=item, item_vector=item_vector,
+                query=query, mastery=mastery, mastery_source=mastery_source,
+                profile_vector=profile_vector, target_skill=target_skill, strategy="hybrid",
+            ))
+        results.sort(key=lambda item: item["ranking_score"], reverse=True)
+        return results
+
+    def _unit_query(self, query_vector: np.ndarray) -> np.ndarray:
+        query = np.asarray(query_vector, dtype="float32").reshape(-1)
+        if query.shape[0] != self.store.vectors.shape[1] or not np.isfinite(query).all():
+            raise ValueError("query_vector must be finite and match the embedding dimension")
+        query_norm = np.linalg.norm(query)
+        if query_norm <= 1e-12:
+            raise ValueError("query_vector must be non-zero")
+        return query / query_norm
+
+    def _learner_view(self, state: LearnerState, target_skill: str) -> tuple[float, str, np.ndarray | None]:
+        """Mastery of the target skill, where it comes from, and the learner profile vector."""
         mastery_map = mastery_by_canonical_skill(state, self.source_skill_to_tag)
         mastery = self.mastery_for_skill(state, target_skill)
         mastery_source = (
@@ -377,65 +424,64 @@ class HybridRecommender:
             else "overall_accuracy_fallback" if state.n
             else "neutral_cold_start"
         )
-        profile_vector = self._profile_vector(state, target_skill)
-        results = []
-        for item in candidates:
-            chunk_indices = self.chunk_ids_by_doc.get(item["doc_id"])
-            if not chunk_indices:
-                raise ValueError(f"Exercise {item['item_id']} has no indexed document chunks")
-            item_vector = self.store.vectors[chunk_indices[0]]
-            semantic_score = _normalized_score(float(np.dot(query, item_vector)))
-            raw_profile_score = (
-                _normalized_score(float(np.dot(profile_vector, item_vector)))
-                if profile_vector is not None else 0.5
+        return mastery, mastery_source, self._profile_vector(state, target_skill)
+
+    def _score_item(self, *, user_id: int, item: dict, item_vector: np.ndarray | None,
+                    query: np.ndarray, mastery: float, mastery_source: str,
+                    profile_vector: np.ndarray | None, target_skill: str, strategy: str) -> dict:
+        semantic_score = (
+            _normalized_score(float(np.dot(query, item_vector)))
+            if item_vector is not None else 0.5
+        )
+        raw_profile_score = (
+            _normalized_score(float(np.dot(profile_vector, item_vector)))
+            if profile_vector is not None and item_vector is not None else 0.5
+        )
+        delta = float(item["difficulty"]) - mastery
+        zpd = zpd_score(delta)
+        profile_score = raw_profile_score * zpd
+        cf_success, cf_granularity = self.cf.predict_candidate(
+            user_id, item, target_skill, float(item["difficulty"])
+        )
+        cf_score = float(np.clip(1.0 - abs(cf_success - config.TARGET_SUCCESS), 0.0, 1.0))
+        cf_weight = 1.0 - self.alpha - self.beta
+        final_score = (
+            self.alpha * semantic_score
+            + self.beta * profile_score
+            + cf_weight * cf_score
+        )
+        if strategy == "hybrid":
+            ranking_score = final_score
+        elif strategy == "random":
+            random_key = hashlib.sha256(f"{user_id}:{item['item_id']}".encode()).digest()
+            ranking_score = int.from_bytes(random_key[:8], "big") / (2**64 - 1)
+        elif strategy == "most_popular":
+            ranking_score = self.cf.popularity(
+                item, target_skill, float(item["difficulty"])
             )
-            delta = float(item["difficulty"]) - mastery
-            zpd = zpd_score(delta)
-            profile_score = raw_profile_score * zpd
-            cf_success, cf_granularity = self.cf.predict_candidate(
-                user_id, item, target_skill, float(item["difficulty"])
-            )
-            cf_score = float(np.clip(1.0 - abs(cf_success - config.TARGET_SUCCESS), 0.0, 1.0))
-            cf_weight = 1.0 - self.alpha - self.beta
-            final_score = (
-                self.alpha * semantic_score
-                + self.beta * profile_score
-                + cf_weight * cf_score
-            )
-            if strategy == "hybrid":
-                ranking_score = final_score
-            elif strategy == "random":
-                random_key = hashlib.sha256(f"{user_id}:{item['item_id']}".encode()).digest()
-                ranking_score = int.from_bytes(random_key[:8], "big") / (2**64 - 1)
-            elif strategy == "most_popular":
-                ranking_score = self.cf.popularity(
-                    item, target_skill, float(item["difficulty"])
-                )
-            elif strategy == "traditional_rag":
-                ranking_score = semantic_score
-            elif strategy == "pure_cf":
-                ranking_score = cf_success
-            else:  # pure_cb_zpd
-                ranking_score = profile_score
-            results.append({
-                **item,
-                "mastery": mastery,
-                "mastery_source": mastery_source,
-                "delta": delta,
-                "zpd_score": zpd,
-                "semantic_score": semantic_score,
-                "profile_score": profile_score,
-                "profile_cosine_score": raw_profile_score,
-                "cf_score": cf_score,
-                "cf_predicted_success": cf_success,
-                "cf_granularity": cf_granularity,
-                "cf_used_for_item_ranking": cf_weight > 0,
-                "semantic_weight": self.alpha,
-                "profile_weight": self.beta,
-                "cf_weight": cf_weight,
-                "final_score": final_score,
-                "ranking_strategy": strategy,
-                "ranking_score": ranking_score,
-            })
-        results.sort(key=lambda item: item["ranking_score"], reverse=True)
-        return results[:top_k]
+        elif strategy == "traditional_rag":
+            ranking_score = semantic_score
+        elif strategy == "pure_cf":
+            ranking_score = cf_success
+        else:  # pure_cb_zpd
+            ranking_score = profile_score
+        return {
+            **item,
+            "mastery": mastery,
+            "mastery_source": mastery_source,
+            "delta": delta,
+            "zpd_score": zpd,
+            "semantic_score": semantic_score,
+            "profile_score": profile_score,
+            "profile_cosine_score": raw_profile_score,
+            "cf_score": cf_score,
+            "cf_predicted_success": cf_success,
+            "cf_granularity": cf_granularity,
+            "cf_used_for_item_ranking": cf_weight > 0,
+            "semantic_weight": self.alpha,
+            "profile_weight": self.beta,
+            "cf_weight": cf_weight,
+            "final_score": final_score,
+            "ranking_strategy": strategy,
+            "ranking_score": ranking_score,
+        }

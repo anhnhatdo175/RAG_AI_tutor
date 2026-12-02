@@ -54,7 +54,12 @@ $string['count'] = 'Number of tasks';
 $string['grade'] = 'Grade (optional)';
 $string['grade_help'] = 'Leave empty to let the service choose the grade of the source exercises.';
 $string['generate'] = 'Generate';
+$string['generating'] = 'Generating {$a} task(s), about 30–60 seconds each… Do not reload the page.';
 $string['generated'] = '{$a->count} task(s) generated; {$a->review} need review. Approve a task before learners can see it.';
+$string['duplicateprompt'] = 'Same prompt as another task';
+$string['emptyprompt'] = 'This task has no prompt (its generation failed). Edit it or reject it.';
+$string['softfailed'] = 'The page could not be updated. Reload it to see the current state.';
+$string['grading'] = 'Grading your answer…';
 $string['tasklist'] = 'Tasks of this course';
 $string['notasks'] = 'No task yet. Use the form above.';
 $string['attempts'] = 'Attempts';
@@ -92,6 +97,9 @@ $string['nopractice'] = 'No task has been approved for this course yet.';
 $string['lastresult'] = 'Last result';
 $string['start'] = 'Start';
 $string['tryagain'] = 'Try again';
+$string['nexttask'] = 'Next task';
+$string['viewresult'] = 'See result';
+$string['nonexttask'] = 'You have answered every task of this course.';
 $string['youranswer'] = 'Your answer';
 $string['submitanswer'] = 'Submit answer';
 $string['savedforlater'] = 'The tutoring service is not available. Your answer is saved and will be graded later.';
@@ -131,3 +139,69 @@ $string['privacy:metadata:task:createdby'] = 'The teacher who generated the task
 $string['privacy:metadata:service'] = 'Answers are sent to the tutoring service for grading and the learner model. Users are identified only by a keyed pseudonym.';
 $string['privacy:metadata:service:pseudonym'] = 'HMAC pseudonym of the Moodle user id.';
 $string['privacy:metadata:service:answer'] = 'The answer given.';
+$string['privacy:metadata:service:message'] = 'Messages written to the Socratic tutor.';
+$string['privacy:metadata:turn'] = 'Socratic dialogue between a learner and the tutor on a task.';
+$string['privacy:metadata:turn:userid'] = 'The learner.';
+$string['privacy:metadata:turn:content'] = 'A message of the learner or a reply of the tutor.';
+
+// Modes and sources (teacher and practice pages).
+$string['mode'] = 'Mode';
+$string['mode_help'] = 'Practice: the learner answers and the service grades the answer. Socratic: the learner also gets a tutor that asks one question at a time and gives hints step by step, without the answer; the final answer is graded as in practice mode.';
+$string['mode_practice'] = 'Practice';
+$string['mode_socratic'] = 'Socratic';
+$string['firstquestion'] = 'First tutor question';
+$string['citationexcerpts'] = 'Show the {$a} cited excerpt(s)';
+
+// Recommendations (Layer 4 ranking of the approved tasks).
+$string['recommended'] = 'Recommended for you';
+$string['recommendednext'] = 'Recommended next tasks';
+$string['recommended_help'] = 'The open tasks the service ranks first for your current mastery: tasks a little above your level (zone of proximal development) and with a likely success near 70% come first.';
+$string['norecommendation'] = 'Personal recommendations are not available right now; the tasks are listed in the order they were given.';
+$string['rankreason'] = 'mastery of {$a->skill} {$a->mastery}, task difficulty {$a->difficulty} (Δ = {$a->delta}), predicted chance of success {$a->phat}.';
+$string['rankcoldstart'] = 'No answer yet, so mastery starts at 0.5.';
+$string['zpd_in'] = 'Right level';
+$string['zpd_near'] = 'Close to your level';
+$string['zpd_stretch'] = 'A stretch';
+$string['zpd_easy'] = 'Review';
+$string['zpd_hard'] = 'Hard for now';
+$string['nextwhy'] = 'Next task chosen for you:';
+
+// Socratic tutor.
+$string['tutorpanel'] = 'Socratic tutor';
+$string['tutorpanel_help'] = 'Answer the tutor step by step. A wrong answer gets a hint, a right one the next question; the tutor never gives the answer away.';
+$string['finalanswer'] = 'Final answer (graded)';
+$string['finalanswer_help'] = 'Only this answer is graded and changes your mastery. You can submit it at any time, with or without the tutor.';
+
+// Learner pages: progress, results, plain-word reasons.
+$string['progresssummary'] = 'You have answered {$a->done} of {$a->total} tasks, {$a->correct} of them correctly.';
+$string['alltasks'] = 'All tasks';
+$string['notstarted'] = 'Not started';
+$string['chance'] = 'Chance you get it right: about {$a}';
+$string['rankdetail'] = 'your {$a->skill} mastery {$a->mastery}, task difficulty {$a->difficulty}';
+$string['masterychange'] = '{$a->skill}: mastery from {$a->before} to {$a->after}';
+
+// Teacher task list filter.
+$string['filter_all'] = 'All';
+$string['filter_todo'] = 'To review';
+$string['filter_approved'] = 'Approved';
+$string['filter_rejected'] = 'Rejected';
+$string['nofiltered'] = 'No task with this status.';
+$string['tutorname'] = 'Tutor';
+$string['you'] = 'You';
+$string['tutormessage'] = 'Your answer to the tutor';
+$string['tutorrestart'] = 'Start a new dialogue';
+$string['tutorsend'] = 'Send';
+$string['tutorsending'] = 'The tutor is reading your answer…';
+$string['tutorfailed'] = 'The tutor could not answer: {$a}';
+$string['tutordone'] = 'This dialogue is over. Submit your final answer below, or start a new dialogue.';
+$string['tutorstatus_next_step'] = 'Next question';
+$string['tutorstatus_hint'] = 'Hint';
+$string['tutorstatus_correct'] = 'Right';
+$string['tutorstatus_limit_reached'] = 'End of the dialogue';
+
+// Class overview (profile page, teachers).
+$string['classoverview'] = 'Class overview';
+$string['classoverview_help'] = 'Mastery of each learner on the skills of this course\'s tasks, from the service. Faded values are skills a learner has not practised yet (neutral 0.5); ×n is the number of graded answers.';
+$string['classmean'] = 'Class mean';
+$string['nooverview'] = 'The class overview is not available: {$a}';
+$string['attemptscount'] = '{$a} graded answer(s)';

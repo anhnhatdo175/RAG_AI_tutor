@@ -25,6 +25,10 @@ from lmsrag.service.schemas import (
     GenerateResponse,
     HealthResponse,
     ProfileResponse,
+    ProfilesRequest,
+    ProfilesResponse,
+    RankTasksRequest,
+    RankTasksResponse,
     RecommendRequest,
     RecommendResponse,
     ReviewRequest,
@@ -34,6 +38,7 @@ from lmsrag.service.schemas import (
     SyncRequest,
     SyncResponse,
     SyncResult,
+    TaskResponse,
     TutorRequest,
     TutorResponse,
 )
@@ -217,6 +222,44 @@ def create_app(
         ) as exc:
             raise map_error(exc) from exc
         return GenerateResponse(tasks=generated)
+
+    @app.get(
+        "/tasks/{task_id}",
+        response_model=TaskResponse,
+        dependencies=[Depends(require_bearer)],
+    )
+    def get_task(task_id: str, request: Request) -> TaskResponse:
+        try:
+            task = engine_for(request).get_task(task_id)
+        except (ServiceNotFoundError, ServiceConflictError, ValueError) as exc:
+            raise map_error(exc) from exc
+        return TaskResponse(task=task)
+
+    @app.post(
+        "/tasks/rank",
+        response_model=RankTasksResponse,
+        dependencies=[Depends(require_bearer)],
+    )
+    def rank_tasks(body: RankTasksRequest, request: Request) -> RankTasksResponse:
+        try:
+            result = engine_for(request).rank_tasks(body.user_id, body.task_ids, body.k)
+            request.state.decision_recorded = True
+        except (ServiceNotFoundError, ServiceConflictError, ValueError) as exc:
+            raise map_error(exc) from exc
+        return RankTasksResponse(**result)
+
+    @app.post(
+        "/profiles",
+        response_model=ProfilesResponse,
+        dependencies=[Depends(require_bearer)],
+    )
+    def profiles(body: ProfilesRequest, request: Request) -> ProfilesResponse:
+        try:
+            result = engine_for(request).profiles(body.user_ids, body.skills)
+            request.state.decision_recorded = True
+        except (ServiceNotFoundError, ServiceConflictError, ValueError) as exc:
+            raise map_error(exc) from exc
+        return ProfilesResponse(profiles=result)
 
     @app.post(
         "/tasks/{task_id}/review",

@@ -3,15 +3,26 @@
 Plugin `local_aitutor` nối Moodle với dịch vụ gia sư `lmsrag/service` (P3-05) qua REST. Moodle chỉ gọi HTTP tới dịch vụ. Đáp án (`answer_key`) và việc chấm bài nằm hoàn toàn ở dịch vụ. Id người dùng và id khóa học được đổi thành bí danh HMAC trước khi gửi.
 
 ```
-Giáo viên ─ teacher.php ─┐                       ┌─ /generate, /tasks/{id}/review
-Học sinh  ─ practice.php ┼─ classes/client.php ──┼─ /submit
-           ─ profile.php ┘    (\curl, Bearer)    ├─ /profile/{user_id}
+Giáo viên ─ teacher.php ─┐                       ┌─ /generate, /tasks/{id}/review, /tasks/{id}
+Học sinh  ─ practice.php ┼─ classes/client.php ──┼─ /submit, /tutor, /tasks/rank
+           ─ profile.php ┘    (\curl, Bearer)    ├─ /profile/{user_id}, /profiles
 Cron ─ task\sync_attempts ───────────────────────┴─ /sync
 ```
 
 Luồng bắt buộc: giáo viên đặt kỹ năng, mức khó (1–3) và số bài → `/generate` → giáo viên **duyệt** bài (dịch vụ chỉ nhận bài làm cho bài đã duyệt) → học sinh mở trang luyện tập và làm bài → `/submit` chấm ở dịch vụ → trang hiện đúng/sai, phản hồi và mastery trước/sau.
 
 Các mục "nên có" đã làm: trang hồ sơ năng lực, giáo viên sửa hoặc loại bài trước khi giao, hiện lý do giao bài và nguồn trích dẫn, tác vụ định kỳ gửi bài làm quiz sang `/sync`.
+
+### Các tầng của pipeline trong Moodle
+
+| Tầng | Trong pipeline | Trong Moodle |
+| --- | --- | --- |
+| 3. Truy xuất (Adaptive RAG) | Bài sinh ra bám vào các đoạn tài liệu truy xuất được | Giáo viên thấy nguồn, chủ đề và trích đoạn của từng đoạn được trích (để duyệt độ bám nguồn). Học sinh chỉ thấy nguồn và chủ đề, không thấy trích đoạn, vì ví dụ mẫu có kèm lời giải |
+| 4. Gợi ý (hybrid: ngữ nghĩa, hồ sơ × ZPD, CF) | `/recommend` xếp hạng bài trong ngân hàng | `/tasks/rank` xếp các bài **đã duyệt** của khóa cho từng học sinh bằng đúng công thức đó. Kết quả hiện ở mục "Gợi ý cho bạn" trên trang luyện tập, ở nút "Bài tiếp theo" (kèm lý do: mastery, độ khó, Δ, vùng ZPD, khả năng làm đúng dự đoán) và trên trang hồ sơ. Khi dịch vụ không trả lời, trang quay về thứ tự giao bài |
+| 5. Sinh bài: chế độ luyện tập và Socratic | `mode = practice / socratic`, `SocraticTutor` | Form sinh bài có ô **Chế độ**. Bài Socratic có khung **Gia sư Socratic**: học sinh trả lời từng câu hỏi qua `/tutor`; sai thì nhận gợi ý, đúng thì sang câu tiếp, gia sư không đưa đáp án. Đáp án cuối vẫn nộp qua `/submit` và chỉ đáp án đó cập nhật mastery |
+| 6. Phản hồi và mô hình người học | Chấm, EMA mastery, kỹ năng yếu/mạnh | Mastery trước/sau mỗi bài, hồ sơ từng học sinh, và **Tổng quan lớp** cho giáo viên (`/profiles`: mastery mỗi học sinh × mỗi kỹ năng của khóa, kèm trung bình lớp) |
+
+Phần nghiên cứu v2 (LTR, mô phỏng, chấm LLM, thống kê) chạy offline để đánh giá. Đó không phải tính năng lúc chạy, nên không có trong plugin.
 
 ## 0. Cách nhanh: `moodle/dev.sh`
 
@@ -125,7 +136,11 @@ Script tạo khóa **"Toán – Demo"** (`TOAN-DEMO`), giáo viên `gv.demo` và
 | 3 | `gv.demo` | Tự giải bài; nếu đáp án sai hoặc bài *Needs review* thì sửa ✎ trước, rồi bấm ✓ (*Approve*) | Trạng thái *Approved* |
 | 4 | `hs01` | *More → AI tutor: practice* | Danh sách bài đã duyệt |
 | 5 | `hs01` | *Start* → nhập câu trả lời → *Submit answer* | Đúng/sai, phản hồi, bảng mastery trước/sau |
-| 6 | `hs01` hoặc `gv.demo` | *More → AI tutor: profile* | Mastery theo kỹ năng, kỹ năng yếu/mạnh, lịch sử |
+| 6 | `hs01` hoặc `gv.demo` | *More → AI tutor: profile* | Mastery theo kỹ năng, kỹ năng yếu/mạnh, lịch sử, bài nên làm tiếp |
+| 7 | `gv.demo` | Sinh bài với *Chế độ* = Socratic, duyệt | Bài có nhãn *Socratic* và câu hỏi đầu của gia sư |
+| 8 | `hs01` | Mở bài Socratic → trả lời trong khung *Gia sư Socratic* | Gợi ý hoặc câu hỏi tiếp; nộp đáp án cuối ở form bên dưới |
+| 9 | `hs01` | Trang luyện tập sau vài bài | Mục *Gợi ý cho bạn* đổi thứ tự theo mastery mới |
+| 10 | `gv.demo` | *AI tutor: profile* (không chọn học sinh) | Bảng *Tổng quan lớp*: mastery mỗi học sinh × kỹ năng |
 
 Ngân hàng bài của dịch vụ chỉ có ba mức khó (0,3 / 0,6 / 0,9), nên form có ba mức 1 (dễ), 2 (trung bình), 3 (khó), gửi sang dịch vụ đúng ba giá trị đó. Dịch vụ tìm bài gốc trong khoảng ±0,10. Ví dụ kỹ năng có đủ cả ba mức: `Unit-Rate`, `Percent-Of`, `Multiplication-Fractions`, `Mean`. Nếu báo lỗi 404 "No mapped source exercise…", hãy chọn kỹ năng hoặc mức khó khác.
 
@@ -154,11 +169,11 @@ bin/moodle-docker-compose exec webserver php admin/cli/scheduled_task.php --exec
 | --- | --- |
 | `version.php`, `settings.php` | Phiên bản; cài đặt URL, token, chuỗi băm, timeout, kỹ năng gợi ý |
 | `db/access.php` | `local/aitutor:manage` (giáo viên), `local/aitutor:practice` (học sinh) |
-| `db/install.xml` | Bảng `local_aitutor_task` (bài của khóa, không có đáp án), `local_aitutor_attempt` (bài làm, khóa idempotency duy nhất) |
+| `db/install.xml`, `db/upgrade.php` | Bảng `local_aitutor_task` (bài của khóa, không có đáp án; chế độ, câu hỏi Socratic đầu, nguồn trích dẫn), `local_aitutor_attempt` (bài làm, khóa idempotency duy nhất), `local_aitutor_turn` (hội thoại Socratic) |
 | `db/tasks.php`, `classes/task/sync_attempts.php` | Tác vụ định kỳ gửi `/sync` |
 | `classes/client.php` | Gọi REST tới dịch vụ, tạo bí danh HMAC |
 | `classes/store.php` | Lưu bài, lượt làm, hiển thị trạng thái và mastery |
-| `classes/form/*` | Form sinh bài, sửa bài, trả lời |
+| `classes/form/*` | Form sinh bài, sửa bài, trả lời, nhắn gia sư Socratic |
 | `classes/privacy/provider.php` | Khai báo và xuất/xóa dữ liệu cá nhân (GDPR) |
 | `teacher.php`, `practice.php`, `profile.php` | Ba trang chính |
 | `lib.php` | Thêm liên kết vào menu khóa học |

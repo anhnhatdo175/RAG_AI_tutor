@@ -9,6 +9,7 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.pool import StaticPool
 
 from lmsrag.application import LearningActivity
+from lmsrag.layer4_recommender.recommender import zpd_score
 from lmsrag.layer5_generation.generator import GenerationValidationError
 from lmsrag.layer6_feedback.feedback import FeedbackLoop
 from lmsrag.service.app import create_app
@@ -69,6 +70,30 @@ class FakeRecommender:
             "cf_score": 0.9,
             "mastery_source": "neutral_cold_start",
         }]
+
+    def score_items(self, *, user_id, state, query_vector, target_skill, items):
+        """Stand-in for HybridRecommender.score_items: the ZPD term alone orders the items."""
+        assert int(state.user_id) == int(user_id)
+        mastery = float(state.canonical_M.get(target_skill, 0.5))
+        rows = []
+        for item in items:
+            delta = float(item["difficulty"]) - mastery
+            zpd = zpd_score(delta)
+            rows.append({
+                **item,
+                "mastery": mastery,
+                "mastery_source": "canonical_skill_ema" if target_skill in state.canonical_M
+                else "neutral_cold_start",
+                "delta": delta,
+                "zpd_score": zpd,
+                "cf_predicted_success": 0.7,
+                "cf_score": 1.0,
+                "semantic_score": 1.0 if item.get("doc_id") in self.chunk_ids_by_doc else 0.5,
+                "profile_score": 0.5 * zpd,
+                "ranking_score": zpd,
+            })
+        rows.sort(key=lambda row: row["ranking_score"], reverse=True)
+        return rows
 
 
 class FakePipeline:
@@ -634,6 +659,9 @@ def test_every_protected_endpoint_requires_the_bearer_token(service) -> None:
         ("post", "/tutor", {"user_id": "u", "task_id": "x", "session_id": "s",
                             "message": "m"}),
         ("post", "/sync", {"events": []}),
+        ("get", "/tasks/x", None),
+        ("post", "/tasks/rank", {"user_id": "u", "task_ids": ["x"]}),
+        ("post", "/profiles", {"user_ids": ["u"]}),
     ]
     for method, path, body in calls:
         kwargs = {"json": body} if body is not None else {}
@@ -693,3 +721,125 @@ def test_generate_batch_uses_a_different_source_exercise_per_task(service) -> No
     assert response.status_code == 200
     excluded = [set(call["exclude_item_ids"]) for call in pipeline.generation_calls]
     assert excluded == [set(), {"bank-item-1"}, {"bank-item-1", "bank-item-2"}]
+
+
+def generate_at(client, difficulty: float, *, mode: str = "practice") -> dict:
+    response = client.post(
+        "/generate",
+        headers=headers(),
+        json={"teacher_id": "teacher-r", "course_id": "course-r", "skill_tag": "Unit-Rate",
+              "difficulty": difficulty, "mode": mode},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()["tasks"][0]
+
+
+def test_rank_tasks_orders_approved_tasks_for_the_learner_and_skips_the_rest(service) -> None:
+    client, pipeline, database = service
+    bank_item = FakeRecommender.exercise_bank[0]
+    pipeline.recommender.exercise_bank = [
+        {**bank_item, "item_id": f"bank-{d}", "difficulty": d} for d in (0.3, 0.6, 0.9)
+    ]
+    easy, medium, hard, draft = (generate_at(client, d) for d in (0.3, 0.6, 0.9, 0.6))
+    for task in (easy, medium, hard):
+        assert approve(client, task["task_id"]).status_code == 200
+    ids = [easy["task_id"], medium["task_id"], hard["task_id"], draft["task_id"], "no-such-task"]
+
+    ranked = client.post("/tasks/rank", headers=headers(),
+                         json={"user_id": "learner-r", "task_ids": ids, "k": 10})
+    assert ranked.status_code == 200, ranked.text
+    assert_no_answer_key(ranked)
+    body = ranked.json()
+    # A new learner has mastery 0.5: difficulty 0.6 is inside the ZPD band (delta 0.10 -> 1.0),
+    # 0.9 is a stretch (delta 0.40 -> 0.5) and 0.3 is too easy (delta -0.20 -> 0.3).
+    assert [row["task_id"] for row in body["ranked"]] == [medium["task_id"], hard["task_id"], easy["task_id"]]
+    first = body["ranked"][0]
+    assert first["reason"]["mastery"] == 0.5
+    assert first["reason"]["delta"] == pytest.approx(0.1)
+    assert first["reason"]["zpd_score"] == 1.0
+    assert first["reason"]["cold_start"] is True
+    assert first["reason"]["semantic_score"] == 1.0  # its citation doc-1 is indexed
+    assert set(body["skipped"]) == {draft["task_id"], "no-such-task"}
+
+    top = client.post("/tasks/rank", headers=headers(),
+                      json={"user_id": "learner-r", "task_ids": ids, "k": 1}).json()
+    assert [row["task_id"] for row in top["ranked"]] == [medium["task_id"]]
+
+    # An answered task is no longer offered to that learner, but still to another one.
+    submitted = client.post("/submit", headers=headers(), json={
+        "user_id": "learner-r", "task_id": medium["task_id"], "answer": "42", "idempotency_key": "rank-1",
+    })
+    assert submitted.status_code == 200
+    after = client.post("/tasks/rank", headers=headers(),
+                        json={"user_id": "learner-r", "task_ids": ids}).json()
+    assert medium["task_id"] not in [row["task_id"] for row in after["ranked"]]
+    assert medium["task_id"] in after["skipped"]
+    other = client.post("/tasks/rank", headers=headers(),
+                        json={"user_id": "learner-other", "task_ids": ids}).json()
+    assert other["ranked"][0]["task_id"] == medium["task_id"]
+    assert decision_count(database, "rank_tasks") == 4
+
+
+def test_rank_tasks_validates_its_request(service) -> None:
+    client, _, _ = service
+    for body in ({"user_id": "u", "task_ids": []},
+                 {"user_id": "u", "task_ids": ["x" * 65]},
+                 {"user_id": "u", "task_ids": ["x"], "k": 0}):
+        assert client.post("/tasks/rank", headers=headers(), json=body).status_code == 422
+    nothing = client.post("/tasks/rank", headers=headers(), json={"user_id": "u", "task_ids": ["x"]})
+    assert nothing.status_code == 200
+    assert nothing.json() == {"ranked": [], "skipped": ["x"]}
+
+
+def test_profiles_summarise_several_learners_for_a_class_overview(service) -> None:
+    client, _, database = service
+    task = generate_task(client)
+    assert approve(client, task["task_id"]).status_code == 200
+    assert client.post("/submit", headers=headers(), json={
+        "user_id": "learner-a", "task_id": task["task_id"], "answer": "42", "idempotency_key": "p-1",
+    }).status_code == 200
+
+    response = client.post("/profiles", headers=headers(),
+                           json={"user_ids": ["learner-a", 77], "skills": ["Unit-Rate", "Mean"]})
+    assert response.status_code == 200, response.text
+    assert_no_answer_key(response)
+    first, second = response.json()["profiles"]
+    assert first["user_id"] == "learner-a" and second["user_id"] == 77
+    assert set(first["mastery"]) == {"Unit-Rate", "Mean"}
+    assert first["mastery"]["Unit-Rate"] > 0.5
+    assert first["mastery"]["Mean"] == 0.5
+    assert first["total_attempts"] == 1
+    assert first["attempts_by_skill"] == {"Unit-Rate": 1}
+    assert second["mastery"] == {"Mean": 0.5, "Unit-Rate": 0.5}
+    assert second["variance"] == 0.25
+    # The single-learner profile reads the same state.
+    single = client.get("/profile/learner-a", headers=headers()).json()
+    assert single["mastery"]["Unit-Rate"] == first["mastery"]["Unit-Rate"]
+    everything = client.post("/profiles", headers=headers(), json={"user_ids": ["learner-a"]}).json()
+    assert everything["profiles"][0]["mastery"] == single["mastery"]
+    assert decision_count(database, "profiles") == 2
+
+
+def test_public_task_carries_mode_and_citations(service) -> None:
+    client, _, _ = service
+    socratic = generate_task(client, mode="socratic")
+    assert socratic["mode"] == "socratic"
+    assert socratic["tutor_turn"]["question"] == "What operation should you use?"
+    assert socratic["citations"] == [{
+        "chunk_id": "chunk-1",
+        "doc_id": "doc-1",
+        "source": "test-source",
+        "topic_label": None,
+        "content_type": None,
+        "text": "Grounding text for the test.",
+    }]
+    practice = generate_task(client)
+    assert practice["mode"] == "practice"
+
+    fetched = client.get(f"/tasks/{socratic['task_id']}", headers=headers())
+    assert fetched.status_code == 200
+    assert_no_answer_key(fetched)
+    assert fetched.json()["task"] == socratic
+    approved = approve(client, socratic["task_id"]).json()["task"]
+    assert approved["citations"] == socratic["citations"]
+    assert client.get("/tasks/no-such-task", headers=headers()).status_code == 404

@@ -21,6 +21,9 @@ class answer_form extends \moodleform {
      */
     protected function definition() {
         $mform = $this->_form;
+        // practice.php finds the form by this attribute and submits it in place.
+        $mform->updateAttributes(['data-aitutor' => 'answer']);
+        $mform->disable_form_change_checker();
 
         foreach (['courseid' => PARAM_INT, 'taskid' => PARAM_ALPHANUMEXT,
                 'attemptkey' => PARAM_ALPHANUM, 'starttime' => PARAM_INT] as $name => $type) {

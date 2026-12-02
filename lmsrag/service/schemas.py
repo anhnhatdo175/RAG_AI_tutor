@@ -1,9 +1,9 @@
 """Request and response models for the Moodle-facing REST API."""
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, StringConstraints, model_validator
 
 ExternalId = StrictStr | StrictInt
 
@@ -57,6 +57,18 @@ class GenerateRequest(APIModel):
     grade: str | None = Field(default=None, min_length=1, max_length=100)
 
 
+class TaskCitation(APIModel):
+    """A retrieved chunk the task is grounded on (Layer 3). ``text`` is a short excerpt for the
+    teacher's review; worked examples carry their solution, so a learner page shows only the
+    source and topic."""
+    chunk_id: str
+    doc_id: str
+    source: str
+    topic_label: str | None = None
+    content_type: str | None = None
+    text: str = ""
+
+
 class TaskPublic(APIModel):
     task_id: str
     item_id: str
@@ -69,6 +81,65 @@ class TaskPublic(APIModel):
     supporting_doc_ids: list[str]
     tutor_turn: dict[str, Any] | None = None
     status: Literal["draft", "needs_review", "approved", "rejected"]
+    mode: Literal["practice", "socratic"] = "practice"
+    citations: list[TaskCitation] = Field(default_factory=list)
+
+
+class TaskResponse(APIModel):
+    task: TaskPublic
+
+
+class RankTasksRequest(APIModel):
+    """Rank tasks of a course (approved, assigned) for one learner with the Layer 4 hybrid score."""
+    user_id: ExternalId
+    task_ids: list[Annotated[str, StringConstraints(min_length=1, max_length=64)]] = Field(
+        min_length=1, max_length=500,
+    )
+    k: int = Field(default=3, ge=1, le=500)
+
+
+class TaskRankReason(APIModel):
+    mastery: float
+    mastery_source: str
+    delta: float
+    zpd_score: float
+    p_hat: float
+    cf_score: float
+    semantic_score: float
+    profile_score: float
+    cold_start: bool
+
+
+class RankedTask(APIModel):
+    task_id: str
+    skill_tag: str
+    difficulty: float
+    score: float
+    reason: TaskRankReason
+
+
+class RankTasksResponse(APIModel):
+    ranked: list[RankedTask]
+    skipped: list[str]
+
+
+class ProfilesRequest(APIModel):
+    user_ids: list[ExternalId] = Field(min_length=1, max_length=500)
+    skills: list[Annotated[str, StringConstraints(min_length=1, max_length=200)]] | None = Field(
+        default=None, max_length=200,
+    )
+
+
+class LearnerSummary(APIModel):
+    user_id: ExternalId
+    mastery: dict[str, float]
+    attempts_by_skill: dict[str, int]
+    total_attempts: int
+    variance: float
+
+
+class ProfilesResponse(APIModel):
+    profiles: list[LearnerSummary]
 
 
 class GenerateResponse(APIModel):
