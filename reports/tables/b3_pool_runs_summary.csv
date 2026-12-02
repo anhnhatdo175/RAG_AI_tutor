@@ -1,3 +1,5 @@
-system,k,mean_level_gap,share_at_target,overlap_bm25,overlap_lsa
-bm25,5,1.4656,0.2044,1.0,0.44
-lsa,5,1.5211,0.2011,0.44,1.0
+system,k,mean_level_gap,share_at_target,overlap_bm25,overlap_lsa,overlap_bge_ce,overlap_adaptive_old
+bm25,5,1.4656,0.2044,1.0,0.44,0.4733,0.3244
+lsa,5,1.5211,0.2011,0.44,1.0,0.3611,0.2389
+bge_ce,5,1.4489,0.2144,0.4733,0.3611,1.0,0.4589
+adaptive_old,5,0.6078,0.5367,0.3244,0.2389,0.4589,1.0
