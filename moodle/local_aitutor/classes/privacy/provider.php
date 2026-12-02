@@ -11,7 +11,8 @@ use core_privacy\local\request\userlist;
 use core_privacy\local\request\writer;
 
 /**
- * Privacy provider: learner attempts stored in Moodle and the data sent to the tutoring service.
+ * Privacy provider: learner attempts and Socratic dialogue stored in Moodle, and the data sent to the
+ * tutoring service.
  *
  * @package    local_aitutor
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
@@ -37,12 +38,19 @@ class provider implements
             'masteryafter' => 'privacy:metadata:attempt:masteryafter',
             'timecreated' => 'privacy:metadata:attempt:timecreated',
         ], 'privacy:metadata:attempt');
+        $collection->add_database_table('local_aitutor_turn', [
+            'userid' => 'privacy:metadata:turn:userid',
+            'taskid' => 'privacy:metadata:attempt:taskid',
+            'content' => 'privacy:metadata:turn:content',
+            'timecreated' => 'privacy:metadata:attempt:timecreated',
+        ], 'privacy:metadata:turn');
         $collection->add_database_table('local_aitutor_task', [
             'createdby' => 'privacy:metadata:task:createdby',
         ], 'privacy:metadata:task');
         $collection->add_external_location_link('tutoringservice', [
             'pseudonym' => 'privacy:metadata:service:pseudonym',
             'answer' => 'privacy:metadata:service:answer',
+            'message' => 'privacy:metadata:service:message',
         ], 'privacy:metadata:service');
         return $collection;
     }
@@ -62,6 +70,13 @@ class provider implements
               WHERE a.userid = :userid",
             ['level' => CONTEXT_COURSE, 'userid' => $userid]
         );
+        $contextlist->add_from_sql(
+            "SELECT ctx.id
+               FROM {context} ctx
+               JOIN {local_aitutor_turn} t ON t.courseid = ctx.instanceid AND ctx.contextlevel = :level
+              WHERE t.userid = :userid",
+            ['level' => CONTEXT_COURSE, 'userid' => $userid]
+        );
         return $contextlist;
     }
 
@@ -76,6 +91,8 @@ class provider implements
             return;
         }
         $userlist->add_from_sql('userid', "SELECT userid FROM {local_aitutor_attempt} WHERE courseid = :courseid",
+            ['courseid' => $context->instanceid]);
+        $userlist->add_from_sql('userid', "SELECT userid FROM {local_aitutor_turn} WHERE courseid = :courseid",
             ['courseid' => $context->instanceid]);
     }
 
@@ -102,8 +119,20 @@ class provider implements
                 'masteryafter' => $row->masteryafter,
                 'timecreated' => \core_privacy\local\request\transform::datetime($row->timecreated),
             ], array_values($rows));
+            $turns = $DB->get_records('local_aitutor_turn', ['courseid' => $context->instanceid, 'userid' => $userid],
+                'timecreated ASC, id ASC');
+            $dialogue = array_map(fn($row) => (object)[
+                'taskid' => $row->taskid,
+                'role' => $row->role,
+                'content' => $row->content,
+                'status' => $row->status,
+                'timecreated' => \core_privacy\local\request\transform::datetime($row->timecreated),
+            ], array_values($turns));
+            if (!$data && !$dialogue) {
+                continue;
+            }
             writer::with_context($context)->export_data([get_string('pluginname', 'local_aitutor')],
-                (object)['attempts' => $data]);
+                (object)['attempts' => $data, 'tutordialogue' => $dialogue]);
         }
     }
 
@@ -116,6 +145,7 @@ class provider implements
         global $DB;
         if ($context->contextlevel == CONTEXT_COURSE) {
             $DB->delete_records('local_aitutor_attempt', ['courseid' => $context->instanceid]);
+            $DB->delete_records('local_aitutor_turn', ['courseid' => $context->instanceid]);
         }
     }
 
@@ -130,6 +160,7 @@ class provider implements
         foreach ($contextlist->get_contexts() as $context) {
             if ($context->contextlevel == CONTEXT_COURSE) {
                 $DB->delete_records('local_aitutor_attempt', ['courseid' => $context->instanceid, 'userid' => $userid]);
+                $DB->delete_records('local_aitutor_turn', ['courseid' => $context->instanceid, 'userid' => $userid]);
             }
         }
     }
@@ -148,5 +179,6 @@ class provider implements
         [$insql, $params] = $DB->get_in_or_equal($userlist->get_userids(), SQL_PARAMS_NAMED);
         $params['courseid'] = $context->instanceid;
         $DB->delete_records_select('local_aitutor_attempt', "courseid = :courseid AND userid {$insql}", $params);
+        $DB->delete_records_select('local_aitutor_turn', "courseid = :courseid AND userid {$insql}", $params);
     }
 }

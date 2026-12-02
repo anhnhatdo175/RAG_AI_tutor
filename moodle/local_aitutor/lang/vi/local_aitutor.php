@@ -58,6 +58,8 @@ $string['generating'] = 'Đang sinh {$a} bài, khoảng 30–60 giây mỗi bài
 $string['generated'] = 'Đã sinh {$a->count} bài; {$a->review} bài cần duyệt lại. Bài phải được duyệt thì học sinh mới thấy.';
 $string['duplicateprompt'] = 'Trùng đề với bài khác';
 $string['emptyprompt'] = 'Bài này không có đề (sinh bài bị lỗi). Hãy sửa hoặc loại bài.';
+$string['softfailed'] = 'Không cập nhật được trang. Hãy tải lại trang để xem trạng thái mới nhất.';
+$string['grading'] = 'Đang chấm bài…';
 $string['tasklist'] = 'Bài tập của khóa học';
 $string['notasks'] = 'Chưa có bài nào. Hãy dùng form phía trên.';
 $string['attempts'] = 'Số lượt làm';
@@ -137,3 +139,69 @@ $string['privacy:metadata:task:createdby'] = 'Giáo viên đã sinh bài.';
 $string['privacy:metadata:service'] = 'Câu trả lời được gửi sang dịch vụ gia sư để chấm và cập nhật mô hình người học. Người dùng chỉ được nhận diện bằng bí danh có khóa.';
 $string['privacy:metadata:service:pseudonym'] = 'Bí danh HMAC của id người dùng Moodle.';
 $string['privacy:metadata:service:answer'] = 'Câu trả lời.';
+$string['privacy:metadata:service:message'] = 'Tin nhắn học sinh gửi cho gia sư Socratic.';
+$string['privacy:metadata:turn'] = 'Hội thoại Socratic giữa học sinh và gia sư về một bài.';
+$string['privacy:metadata:turn:userid'] = 'Học sinh.';
+$string['privacy:metadata:turn:content'] = 'Tin nhắn của học sinh hoặc câu trả lời của gia sư.';
+
+// Chế độ và nguồn (trang giáo viên và trang luyện tập).
+$string['mode'] = 'Chế độ';
+$string['mode_help'] = 'Luyện tập: học sinh trả lời, dịch vụ chấm. Socratic: học sinh có thêm gia sư hỏi từng câu một và gợi ý dần từng bước, không đưa đáp án; đáp án cuối vẫn được chấm như chế độ luyện tập.';
+$string['mode_practice'] = 'Luyện tập';
+$string['mode_socratic'] = 'Socratic';
+$string['firstquestion'] = 'Câu hỏi đầu của gia sư';
+$string['citationexcerpts'] = 'Xem {$a} đoạn trích dẫn';
+
+// Gợi ý bài (xếp hạng của Tầng 4 trên các bài đã duyệt).
+$string['recommended'] = 'Gợi ý cho bạn';
+$string['recommendednext'] = 'Bài nên làm tiếp';
+$string['recommended_help'] = 'Các bài chưa làm được dịch vụ xếp đầu theo mức thành thạo hiện tại của bạn: bài nhỉnh hơn trình độ một chút (vùng phát triển gần) và có khả năng làm đúng gần 70% được ưu tiên.';
+$string['norecommendation'] = 'Hiện chưa lấy được gợi ý cá nhân hóa; danh sách bài theo thứ tự được giao.';
+$string['rankreason'] = 'thành thạo {$a->skill} {$a->mastery}, độ khó bài {$a->difficulty} (Δ = {$a->delta}), khả năng làm đúng dự đoán {$a->phat}.';
+$string['rankcoldstart'] = 'Chưa có câu trả lời nào nên mức thành thạo bắt đầu ở 0,5.';
+$string['zpd_in'] = 'Vừa sức';
+$string['zpd_near'] = 'Sát trình độ';
+$string['zpd_stretch'] = 'Thử thách';
+$string['zpd_easy'] = 'Ôn lại';
+$string['zpd_hard'] = 'Còn khó';
+$string['nextwhy'] = 'Bài tiếp theo được chọn cho bạn:';
+
+// Gia sư Socratic.
+$string['tutorpanel'] = 'Gia sư Socratic';
+$string['tutorpanel_help'] = 'Trả lời gia sư từng bước. Sai thì được gợi ý, đúng thì sang câu hỏi tiếp; gia sư không bao giờ đưa đáp án.';
+$string['finalanswer'] = 'Đáp án cuối (được chấm)';
+$string['finalanswer_help'] = 'Chỉ câu trả lời này được chấm và cập nhật mức thành thạo. Bạn nộp lúc nào cũng được, có hỏi gia sư hay không.';
+
+// Trang học sinh: tiến độ, kết quả, lý do bằng lời thường.
+$string['progresssummary'] = 'Bạn đã làm {$a->done}/{$a->total} bài, đúng {$a->correct} bài.';
+$string['alltasks'] = 'Tất cả bài';
+$string['notstarted'] = 'Chưa làm';
+$string['chance'] = 'Khả năng bạn làm đúng: khoảng {$a}';
+$string['rankdetail'] = 'mức thành thạo {$a->skill} của bạn {$a->mastery}, độ khó bài {$a->difficulty}';
+$string['masterychange'] = '{$a->skill}: mức thành thạo từ {$a->before} thành {$a->after}';
+
+// Bộ lọc danh sách bài của giáo viên.
+$string['filter_all'] = 'Tất cả';
+$string['filter_todo'] = 'Chờ duyệt';
+$string['filter_approved'] = 'Đã duyệt';
+$string['filter_rejected'] = 'Đã loại';
+$string['nofiltered'] = 'Không có bài nào ở trạng thái này.';
+$string['tutorname'] = 'Gia sư';
+$string['you'] = 'Bạn';
+$string['tutormessage'] = 'Câu trả lời của bạn cho gia sư';
+$string['tutorrestart'] = 'Bắt đầu hội thoại mới';
+$string['tutorsend'] = 'Gửi';
+$string['tutorsending'] = 'Gia sư đang đọc câu trả lời…';
+$string['tutorfailed'] = 'Gia sư không trả lời được: {$a}';
+$string['tutordone'] = 'Hội thoại đã kết thúc. Hãy nộp đáp án cuối ở bên dưới, hoặc bắt đầu hội thoại mới.';
+$string['tutorstatus_next_step'] = 'Câu hỏi tiếp';
+$string['tutorstatus_hint'] = 'Gợi ý';
+$string['tutorstatus_correct'] = 'Đúng';
+$string['tutorstatus_limit_reached'] = 'Kết thúc hội thoại';
+
+// Tổng quan lớp (trang hồ sơ, giáo viên).
+$string['classoverview'] = 'Tổng quan lớp';
+$string['classoverview_help'] = 'Mức thành thạo của từng học sinh ở các kỹ năng có bài trong khóa, lấy từ dịch vụ. Số mờ là kỹ năng học sinh chưa luyện (trung tính 0,5); ×n là số câu trả lời đã được chấm.';
+$string['classmean'] = 'Trung bình lớp';
+$string['nooverview'] = 'Chưa lấy được tổng quan lớp: {$a}';
+$string['attemptscount'] = '{$a} câu trả lời đã chấm';

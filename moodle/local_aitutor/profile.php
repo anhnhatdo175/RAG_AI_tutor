@@ -12,6 +12,7 @@ require(__DIR__ . '/../../config.php');
 require_once(__DIR__ . '/lib.php');
 
 use local_aitutor\client_exception;
+use local_aitutor\store;
 
 $courseid = required_param('courseid', PARAM_INT);
 $userid = optional_param('userid', 0, PARAM_INT);
@@ -38,15 +39,50 @@ if (!$userid) {
     if (!$learners) {
         echo $OUTPUT->notification(get_string('nolearners', 'local_aitutor'), 'info');
     } else {
+        // Class overview: mastery of every learner on the skills this course has tasks for (POST /profiles).
+        $skills = $DB->get_fieldset_sql(
+            "SELECT DISTINCT skilltag FROM {local_aitutor_task} WHERE courseid = :courseid AND status <> 'rejected'
+           ORDER BY skilltag", ['courseid' => $course->id]);
+        $summaries = [];
+        if ($skills && ($client = local_aitutor_client_or_notify())) {
+            try {
+                $summaries = $client->profiles(array_keys($learners), $skills);
+            } catch (client_exception $e) {
+                \core\notification::warning(get_string('nooverview', 'local_aitutor', $e->getMessage()));
+            }
+        }
+        if ($summaries) {
+            echo $OUTPUT->heading(get_string('classoverview', 'local_aitutor'), 4);
+            echo html_writer::div(get_string('classoverview_help', 'local_aitutor'), 'small text-muted mb-2');
+        }
         $table = new html_table();
-        $table->head = [get_string('fullname'), get_string('attempts', 'local_aitutor'), ''];
+        $table->head = array_merge([get_string('fullname'), get_string('attempts', 'local_aitutor')],
+            $summaries ? array_map('s', $skills) : [], ['']);
+        $sums = array_fill_keys($skills, 0.0);
         foreach ($learners as $learner) {
-            $table->data[] = [
+            $row = [
                 fullname($learner),
                 $DB->count_records('local_aitutor_attempt', ['courseid' => $course->id, 'userid' => $learner->id]),
-                html_writer::link(new moodle_url($url, ['userid' => $learner->id]),
-                    get_string('viewprofile', 'local_aitutor'), ['class' => 'btn btn-secondary btn-sm']),
             ];
+            if ($summaries) {
+                $summary = $summaries[(int)$learner->id] ?? ['mastery' => [], 'attempts_by_skill' => []];
+                foreach ($skills as $skill) {
+                    $value = (float)($summary['mastery'][$skill] ?? 0.5);
+                    $sums[$skill] += $value;
+                    $row[] = local_aitutor_mastery_cell($value, (int)($summary['attempts_by_skill'][$skill] ?? 0));
+                }
+            }
+            $row[] = html_writer::link(new moodle_url($url, ['userid' => $learner->id]),
+                get_string('viewprofile', 'local_aitutor'), ['class' => 'btn btn-secondary btn-sm']);
+            $table->data[] = $row;
+        }
+        if ($summaries) {
+            $mean = [html_writer::tag('strong', get_string('classmean', 'local_aitutor')), ''];
+            foreach ($skills as $skill) {
+                $mean[] = html_writer::tag('strong', format_float($sums[$skill] / count($learners), 2));
+            }
+            $mean[] = '';
+            $table->data[] = $mean;
         }
         echo html_writer::table($table);
     }
@@ -122,6 +158,25 @@ if ($profile) {
     echo html_writer::tag('details',
         html_writer::tag('summary', get_string('allskills', 'local_aitutor', count($mastery))) .
         html_writer::table($all), ['class' => 'mt-3']);
+
+    // What the service would give this learner next (Layer 4 ranking of the open tasks).
+    $recommended = store::recommended_tasks((int)$course->id, $userid, 3);
+    if ($recommended) {
+        echo $OUTPUT->heading(get_string('recommendednext', 'local_aitutor'), 4);
+        $items = '';
+        foreach ($recommended as [$rtask, $ranked]) {
+            $title = s(shorten_text(format_string($rtask->prompt), 100));
+            if (!$canmanage || $userid === (int)$USER->id) {
+                $title = html_writer::link(new moodle_url('/local/aitutor/practice.php',
+                    ['courseid' => $course->id, 'taskid' => $rtask->taskid]), $title);
+            }
+            // The learner reads the reason in plain words; a teacher also gets Δ and the model terms.
+            $why = $canmanage && $userid !== (int)$USER->id ? store::rank_reason($ranked) : store::rank_summary($ranked);
+            $items .= html_writer::tag('li', html_writer::div(store::socratic_badge($rtask->mode ?? 'practice') .
+                $title) . html_writer::div($why, 'small mt-1'), ['class' => 'list-group-item']);
+        }
+        echo html_writer::tag('ol', $items, ['class' => 'list-group list-group-numbered mb-3']);
+    }
 }
 
 // Moodle-side history.

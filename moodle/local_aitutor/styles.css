@@ -1,0 +1,11 @@
+/* local_aitutor: small layout rules the theme utilities do not cover. */
+
+/* Chat turns of the Socratic tutor: no blank line under the last paragraph of a message. */
+.aitutor-turn p:last-child {
+    margin-bottom: 0;
+}
+
+/* The task prompt box: no blank line under its last paragraph either. */
+.aitutor-prompt p:last-child {
+    margin-bottom: 0;
+}

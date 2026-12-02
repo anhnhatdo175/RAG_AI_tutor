@@ -22,6 +22,8 @@ class generate_form extends \moodleform {
         $mform = $this->_form;
         // teacher.php finds the form by this attribute to show the waiting notice.
         $mform->updateAttributes(['data-aitutor' => 'generate']);
+        // Submitted in place, so the page is never left: no "unsaved changes" warning.
+        $mform->disable_form_change_checker();
 
         $mform->addElement('hidden', 'courseid');
         $mform->setType('courseid', PARAM_INT);
@@ -48,6 +50,13 @@ class generate_form extends \moodleform {
         }
         $mform->addElement('select', 'level', get_string('level', 'local_aitutor'), $levels);
         $mform->setDefault('level', 2);
+
+        $mform->addElement('select', 'mode', get_string('mode', 'local_aitutor'), [
+            'practice' => get_string('mode_practice', 'local_aitutor'),
+            'socratic' => get_string('mode_socratic', 'local_aitutor'),
+        ]);
+        $mform->setDefault('mode', 'practice');
+        $mform->addHelpButton('mode', 'mode', 'local_aitutor');
 
         $counts = array_combine(range(1, 10), range(1, 10));
         $mform->addElement('select', 'count', get_string('count', 'local_aitutor'), $counts);
