@@ -8,7 +8,7 @@ import os
 import threading
 import time
 import uuid
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from typing import Any
 
@@ -32,6 +32,9 @@ from lmsrag.service.db import (
     tasks,
     tutor_turns,
 )
+
+
+CITATION_EXCERPT_CHARS = 400
 
 
 class ServiceNotFoundError(LookupError):
@@ -153,8 +156,7 @@ class ServiceEngine:
             raise ServiceNotFoundError("Task was not found")
         return self._row_dict(row)
 
-    @staticmethod
-    def _public_task(row: dict[str, Any]) -> dict[str, Any]:
+    def _public_task(self, row: dict[str, Any]) -> dict[str, Any]:
         generation = row.get("generation") or {}
         generated_task = generation.get("task") or {}
         return {
@@ -169,7 +171,34 @@ class ServiceEngine:
             "supporting_doc_ids": generated_task.get("supporting_doc_ids", []),
             "tutor_turn": generation.get("tutor_turn"),
             "status": row["status"],
+            "mode": row.get("mode") or "practice",
+            "citations": self._task_citations(row["task_id"]),
         }
+
+    def _task_citations(self, task_id: str) -> list[dict[str, Any]]:
+        """Chunks the task cites, with an excerpt for the teacher (no answer key is stored here)."""
+        with self.database.engine.connect() as connection:
+            rows = connection.execute(
+                select(task_citations.c.chunk_id, task_citations.c.doc_id, task_citations.c.source)
+                .where(task_citations.c.task_id == task_id)
+                .order_by(task_citations.c.id)
+            ).fetchall()
+        result = []
+        for chunk_id, doc_id, source in rows:
+            meta = self._chunk_meta_by_id.get(str(chunk_id), {})
+            text = " ".join(str(meta.get("text", "")).split())
+            result.append({
+                "chunk_id": str(chunk_id),
+                "doc_id": str(doc_id),
+                "source": str(source),
+                "topic_label": str(meta["topic_label"]) if meta.get("topic_label") else None,
+                "content_type": str(meta["content_type"]) if meta.get("content_type") else None,
+                "text": text[:CITATION_EXCERPT_CHARS],
+            })
+        return result
+
+    def get_task(self, task_id: str) -> dict[str, Any]:
+        return self._public_task(self._task_row(task_id))
 
     def _chunks_for_doc(self, doc_id: str) -> list[dict[str, str]]:
         recommender = self.pipeline.recommender
@@ -276,6 +305,121 @@ class ServiceEngine:
             latency_ms=total_ms,
         )
         return response
+
+    def rank_tasks(
+        self,
+        user_id: str | int,
+        task_ids: list[str],
+        k: int,
+    ) -> dict[str, Any]:
+        """Order a course's approved tasks for one learner with the Layer 4 hybrid score.
+
+        ``/recommend`` ranks exercise-bank items, which a Moodle learner cannot answer; this ranks
+        the teacher-approved tasks themselves (same mastery, ZPD and CF terms). A task is skipped
+        when it is unknown, not approved, not assigned, or already answered by this learner.
+        """
+        started = time.perf_counter()
+        learner_hash, runtime_id = self.learner_identity(user_id)
+        state = self.state_store.get(runtime_id) or LearnerState(runtime_id)
+        wanted = list(dict.fromkeys(str(task_id) for task_id in task_ids))
+        with self.database.engine.connect() as connection:
+            rows = [
+                self._row_dict(row) for row in connection.execute(
+                    select(tasks).where(tasks.c.task_id.in_(wanted))
+                ).fetchall()
+            ]
+            active = set(connection.execute(
+                select(assignments.c.task_id).where(
+                    assignments.c.task_id.in_(wanted),
+                    assignments.c.status == "active",
+                )
+            ).scalars())
+            answered = set(connection.execute(
+                select(submissions.c.task_id).where(
+                    submissions.c.task_id.in_(wanted),
+                    submissions.c.learner_hash == learner_hash,
+                )
+            ).scalars())
+            cited = connection.execute(
+                select(task_citations.c.task_id, task_citations.c.doc_id)
+                .where(task_citations.c.task_id.in_(wanted))
+                .order_by(task_citations.c.id)
+            ).fetchall()
+        docs_by_task: dict[str, list[str]] = defaultdict(list)
+        for task_id, doc_id in cited:
+            docs_by_task[str(task_id)].append(str(doc_id))
+
+        indexed_docs = self.pipeline.recommender.chunk_ids_by_doc
+        by_skill: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for row in rows:
+            if row["status"] != "approved" or row["task_id"] not in active or row["task_id"] in answered:
+                continue
+            generated_task = (row.get("generation") or {}).get("task") or {}
+            docs = docs_by_task.get(row["task_id"]) or [
+                str(doc) for doc in generated_task.get("supporting_doc_ids", [])
+            ]
+            by_skill[str(row["skill_tag"])].append({
+                "task_id": row["task_id"],
+                "item_id": str(row["item_id"]),
+                "skill_tag": str(row["skill_tag"]),
+                "difficulty": float(row["difficulty"]),
+                "doc_id": next((doc for doc in docs if doc in indexed_docs), None),
+            })
+
+        query_ms = 0.0
+        ranking_ms = 0.0
+        scored: list[dict[str, Any]] = []
+        for skill in sorted(by_skill):
+            stage_started = time.perf_counter()
+            query_vector = self.pipeline.encoder.encode_queries([skill.replace("-", " ")])[0]
+            query_ms += (time.perf_counter() - stage_started) * 1000
+            stage_started = time.perf_counter()
+            scored.extend(self.pipeline.recommender.score_items(
+                user_id=runtime_id,
+                state=state,
+                query_vector=query_vector,
+                target_skill=skill,
+                items=by_skill[skill],
+            ))
+            ranking_ms += (time.perf_counter() - stage_started) * 1000
+        scored.sort(key=lambda item: (-float(item["ranking_score"]), item["task_id"]))
+
+        ranked = [{
+            "task_id": item["task_id"],
+            "skill_tag": item["skill_tag"],
+            "difficulty": float(item["difficulty"]),
+            "score": float(item["ranking_score"]),
+            "reason": {
+                "mastery": float(item["mastery"]),
+                "mastery_source": str(item["mastery_source"]),
+                "delta": float(item["delta"]),
+                "zpd_score": float(item["zpd_score"]),
+                "p_hat": float(item["cf_predicted_success"]),
+                "cf_score": float(item["cf_score"]),
+                "semantic_score": float(item["semantic_score"]),
+                "profile_score": float(item["profile_score"]),
+                "cold_start": state.n == 0,
+            },
+        } for item in scored[:k]]
+        ranked_ids = {item["task_id"] for item in scored}
+        skipped = [task_id for task_id in wanted if task_id not in ranked_ids]
+        self.database.add_decision(
+            decision_id=str(uuid.uuid4()),
+            learner_hash=learner_hash,
+            endpoint="rank_tasks",
+            query=None,
+            retrieved_chunks=[],
+            scores={item["task_id"]: item["score"] for item in ranked},
+            reasons={
+                "candidates": len(wanted),
+                "skipped": len(skipped),
+                **{item["task_id"]: item["reason"] for item in ranked},
+            },
+            model=None,
+            stage_latency_ms={"query_embedding": query_ms, "ranking": ranking_ms},
+            latency_ms=(time.perf_counter() - started) * 1000,
+        )
+        return {"ranked": ranked, "skipped": skipped}
 
     def _resolve_grade(
         self,
@@ -708,23 +852,60 @@ class ServiceEngine:
         )
         return response
 
-    def profile(self, user_id: str | int) -> dict[str, Any]:
-        learner_hash, runtime_id = self.learner_identity(user_id)
-        state = self.state_store.get(runtime_id) or LearnerState(runtime_id)
-        mapped_skills = {
+    def _mapped_skills(self) -> set[str]:
+        return {
             str(item["skill_tag"])
             for item in self.pipeline.recommender.exercise_bank
             if item.get("mapping_status") == "mapped"
         }
-        response = {
+
+    @staticmethod
+    def _state_summary(state: LearnerState, skills: set[str]) -> dict[str, Any]:
+        return {
             "mastery": {
                 skill: float(state.canonical_M.get(skill, 0.5))
-                for skill in sorted(mapped_skills | set(state.canonical_M))
+                for skill in sorted(skills)
             },
             "variance": 0.25 if state.n == 0 else float(state.sigma ** 2),
             "attempts_by_skill": {
                 key: int(value) for key, value in state.canonical_attempts.items()
             },
+            "total_attempts": int(state.n),
+        }
+
+    def profiles(self, user_ids: list[str | int], skills: list[str] | None) -> list[dict[str, Any]]:
+        """Mastery summaries of several learners at once, e.g. a class overview for the teacher.
+
+        ``skills`` restricts the mastery map to those skills (unpractised ones read 0.5, as in
+        ``profile``); without it every mapped or practised skill is returned.
+        """
+        started = time.perf_counter()
+        mapped = self._mapped_skills()
+        result = []
+        for user_id in user_ids:
+            _learner_hash, runtime_id = self.learner_identity(user_id)
+            state = self.state_store.get(runtime_id) or LearnerState(runtime_id)
+            wanted = set(skills) if skills is not None else mapped | set(state.canonical_M)
+            result.append({"user_id": user_id, **self._state_summary(state, wanted)})
+        self.database.add_decision(
+            decision_id=str(uuid.uuid4()),
+            learner_hash=None,
+            endpoint="profiles",
+            query=None,
+            retrieved_chunks=[],
+            scores={},
+            reasons={"learners": len(user_ids), "skills": None if skills is None else len(skills)},
+            model=None,
+            stage_latency_ms={},
+            latency_ms=(time.perf_counter() - started) * 1000,
+        )
+        return result
+
+    def profile(self, user_id: str | int) -> dict[str, Any]:
+        learner_hash, runtime_id = self.learner_identity(user_id)
+        state = self.state_store.get(runtime_id) or LearnerState(runtime_id)
+        response = {
+            **self._state_summary(state, self._mapped_skills() | set(state.canonical_M)),
             "weak_skills": [
                 {"skill_tag": tag, "mastery": float(mastery)}
                 for tag, mastery in state.canonical_W
@@ -733,7 +914,6 @@ class ServiceEngine:
                 {"skill_tag": tag, "mastery": float(mastery)}
                 for tag, mastery in state.canonical_ST
             ],
-            "total_attempts": int(state.n),
         }
         self.database.add_decision(
             decision_id=str(uuid.uuid4()),

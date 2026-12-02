@@ -307,7 +307,13 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8800/recommend `
   -Body '{"user_id":"moodle-user-123","skill_tag":"Unit-Rate","k":5}'
 ```
 
-API hiện có `POST /recommend`, `POST /generate`, `POST /tasks/{task_id}/review`, `POST /submit`, `GET /profile/{user_id}`, `POST /tutor` và `POST /sync`. Bài sinh ra ở trạng thái `draft`; giáo viên phải duyệt trước khi học viên gửi đáp án. `answer_key` chỉ lưu nội bộ và không xuất hiện trong response task. Moodle ID được HMAC-SHA256 bằng `LEARNER_ID_SALT` trước khi lưu; giữ salt ổn định để tra lại đúng learner sau khi service restart. Submit cần `idempotency_key`; replay cùng key và cùng payload trả lại kết quả cũ, không cập nhật mastery lần hai.
+API hiện có `POST /recommend`, `POST /generate`, `GET /tasks/{task_id}`, `POST /tasks/{task_id}/review`, `POST /tasks/rank`, `POST /submit`, `GET /profile/{user_id}`, `POST /profiles`, `POST /tutor` và `POST /sync`. Ba endpoint phục vụ Moodle:
+
+- `POST /tasks/rank` xếp các bài đã duyệt của một khóa cho một học sinh bằng công thức hybrid của Tầng 4. Mỗi bài có lý do kèm theo: mastery, Δ, ZPD, p̂ và CF.
+- `POST /profiles` trả mastery của nhiều học sinh trong một lần gọi.
+- `GET /tasks/{task_id}` trả bài công khai, kèm chế độ và các đoạn được trích dẫn.
+
+Bài sinh ra ở trạng thái `draft`; giáo viên phải duyệt trước khi học viên gửi đáp án. `answer_key` chỉ lưu nội bộ và không xuất hiện trong response task. Moodle ID được HMAC-SHA256 bằng `LEARNER_ID_SALT` trước khi lưu; giữ salt ổn định để tra lại đúng learner sau khi service restart. Submit cần `idempotency_key`; replay cùng key và cùng payload trả lại kết quả cũ, không cập nhật mastery lần hai.
 
 ### Kiểm thử và đo độ trễ
 
