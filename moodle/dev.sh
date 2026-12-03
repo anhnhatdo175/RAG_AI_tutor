@@ -89,10 +89,15 @@ start_service() {
   local url=${1:-$(current_ollama_url)}
   [ -f "$REPO/.env" ] || die "Missing $REPO/.env (copy deploy/.env.example and set the secrets)"
   if [ -n "$url" ]; then export OLLAMA_BASE_URL=$url; fi
-  log "Starting service P3-05 (LLM: ${OLLAMA_BASE_URL:-$(env_value OLLAMA_BASE_URL)})"
-  svc up -d 2>&1 | quiet
+  local models=${SERVICE_MODELS:-$(env_value SERVICE_MODELS)}
+  if [ "${models:-v2}" != v1 ] && [ ! -f "$REPO/lmsrag/artifacts/v2/models/service_v2.json" ]; then
+    die "The v2 service needs lmsrag/artifacts/v2/models/service_v2.json: python -m lmsrag.service.models_v2 build"
+  fi
+  log "Starting service P3-05, models ${models:-v2} (LLM: ${OLLAMA_BASE_URL:-$(env_value OLLAMA_BASE_URL)})"
+  # --build: the image holds the service code, so rebuild it (cached unless lmsrag/ changed)
+  svc up -d --build 2>&1 | quiet
   wait_healthy "$SERVICE_CONTAINER"
-  ok "service healthy at http://localhost:8800"
+  ok "service healthy at http://localhost:8800 ($(curl -fsS -m 5 http://localhost:8800/health 2>/dev/null || echo '?'))"
 }
 
 cmd_llm() {

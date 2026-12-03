@@ -62,9 +62,12 @@ class generate_form extends \moodleform {
         $mform->addElement('select', 'count', get_string('count', 'local_aitutor'), $counts);
         $mform->setDefault('count', 3);
 
-        $mform->addElement('text', 'grade', get_string('grade', 'local_aitutor'), ['size' => 10]);
-        $mform->setType('grade', PARAM_TEXT);
-        $mform->addHelpButton('grade', 'grade', 'local_aitutor');
+        // Only the v1 service reads the grade; teacher.php passes showgrade = false for v2.
+        if ($this->_customdata['showgrade'] ?? true) {
+            $mform->addElement('text', 'grade', get_string('grade', 'local_aitutor'), ['size' => 10]);
+            $mform->setType('grade', PARAM_TEXT);
+            $mform->addHelpButton('grade', 'grade', 'local_aitutor');
+        }
 
         $this->add_action_buttons(false, get_string('generate', 'local_aitutor'));
     }

@@ -137,7 +137,7 @@ if ($profile) {
         }
     }
 
-    // Practised skills first; the full list (every skill starts at 0.5) is collapsed.
+    // Practised skills first; the full list (unpractised skills at their prior) is collapsed.
     $practised = array_intersect_key($mastery, array_filter($counts));
     $table = new html_table();
     $table->head = [get_string('skilltag', 'local_aitutor'), get_string('mastery', 'local_aitutor'),

@@ -311,7 +311,22 @@ class store {
     }
 
     /**
-     * ZPD band of a task for a learner, with the thresholds of zpd_score in the service (Layer 4).
+     * ZPD band of a ranked task. The service names it (v2: from the predicted success p_hat and the ZPD band
+     * [0.5, 0.8]); an older service without that field falls back to the v1 rule on delta.
+     *
+     * @param array $reason the reason of one /tasks/rank row
+     * @return string language string suffix: in, near, stretch, easy, hard
+     */
+    public static function reason_band(array $reason): string {
+        $band = (string)($reason['zpd_band'] ?? '');
+        if (in_array($band, ['in', 'near', 'stretch', 'easy', 'hard'], true)) {
+            return $band;
+        }
+        return self::zpd_band((float)($reason['delta'] ?? 0));
+    }
+
+    /**
+     * ZPD band of the v1 service, with the thresholds of zpd_score in its Layer 4 (Bảng 2.4).
      *
      * @param float $delta task difficulty minus learner mastery
      * @return string language string suffix: in, near, stretch, easy, hard
@@ -338,7 +353,7 @@ class store {
     public static function rank_reason(array $ranked): string {
         $reason = $ranked['reason'] ?? [];
         $delta = (float)($reason['delta'] ?? 0);
-        $band = self::zpd_band($delta);
+        $band = self::reason_band($reason);
         $colours = ['in' => 'success', 'near' => 'primary', 'stretch' => 'warning', 'easy' => 'secondary',
             'hard' => 'danger'];
         $text = get_string('rankreason', 'local_aitutor', (object)[
@@ -364,7 +379,7 @@ class store {
      */
     public static function rank_summary(array $ranked): string {
         $reason = $ranked['reason'] ?? [];
-        $band = self::zpd_band((float)($reason['delta'] ?? 0));
+        $band = self::reason_band($reason);
         $colours = ['in' => 'success', 'near' => 'primary', 'stretch' => 'warning', 'easy' => 'secondary',
             'hard' => 'danger'];
         $chance = get_string('chance', 'local_aitutor', round(100 * (float)($reason['p_hat'] ?? 0)) . '%');

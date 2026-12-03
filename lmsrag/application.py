@@ -44,6 +44,48 @@ class NoLearningContentError(RuntimeError):
     """Raised when the current filters leave no grounded lesson or exercise."""
 
 
+def split_generation(
+    generation: dict[str, Any],
+    selected: dict[str, Any],
+    *,
+    allow_new_task_generation: bool,
+    user_id: int,
+) -> tuple[str, dict[str, Any], dict[str, Any]]:
+    """Item id, the public generation and the internal issued task of a successful generation.
+
+    The public generation never carries the answer key or the generator's private working; the issued task
+    keeps the key for grading. ``selected`` is the reference exercise the generation was grounded on.
+    """
+    generated_task = generation["task"]
+    if allow_new_task_generation:
+        item_id = f"GEN-{uuid.uuid4()}"
+        answer_key = generated_task.pop("answer_key")
+        generated_task["item_id"] = item_id
+        public_generation = copy.deepcopy(generation)
+        public_generation["task"]["item_id"] = item_id
+        public_generation["task"].pop("answer_key", None)
+        public_generation.pop("private_working", None)  # the generator's own solution: private like the key
+    else:
+        item_id = str(selected["item_id"])
+        if generated_task["item_id"] != item_id:
+            raise ValueError("Generated task does not match the selected exercise")
+        answer_key = selected["gold_answer"]
+        public_generation = generation
+
+    issued_task = {
+        **generated_task,
+        "item_id": item_id,
+        "skill_tag": generated_task["skill_tag"],
+        "difficulty": generated_task["difficulty"],
+        "response_type": generated_task.get("response_type", "exact"),
+        "answer_key": answer_key,
+        "reference_item_id": str(selected["item_id"]),
+        "user_id": user_id,
+        "status": "issued",
+    }
+    return item_id, public_generation, issued_task
+
+
 def _serialized(method):
     """Run a store method under the store lock (one thread uses the connection at a time)."""
     @functools.wraps(method)
@@ -148,6 +190,15 @@ class _IssuedTaskStore:
 
 class LearningPipeline:
     """Connect retrieval, recommendation, generation, grading, and live state."""
+
+    # What the REST service reads about the models it serves (lmsrag.service.models_v2 has the v2 pipeline).
+    models_version = "v1"
+    uses_grade = True  # the v1 exercise bank has school grades; /generate can restrict to one
+
+    @staticmethod
+    def skill_prior(skill_tag: str) -> float:
+        """Mastery of a skill the learner has not practised: v1 starts every skill at the neutral 0.5."""
+        return 0.5
 
     def __init__(
         self,
@@ -419,33 +470,9 @@ class LearningPipeline:
                 generation,
                 stage_latency_ms=stage_latency_ms,
             )
-        generated_task = generation["task"]
-        if allow_new_task_generation:
-            item_id = f"GEN-{uuid.uuid4()}"
-            answer_key = generated_task.pop("answer_key")
-            generated_task["item_id"] = item_id
-            public_generation = copy.deepcopy(generation)
-            public_generation["task"]["item_id"] = item_id
-            public_generation["task"].pop("answer_key", None)
-            public_generation.pop("private_working", None)  # the generator's own solution: private like the key
-        else:
-            item_id = str(selected["item_id"])
-            if generated_task["item_id"] != item_id:
-                raise ValueError("Generated task does not match the selected exercise")
-            answer_key = selected["gold_answer"]
-            public_generation = generation
-
-        issued_task = {
-            **generated_task,
-            "item_id": item_id,
-            "skill_tag": generated_task["skill_tag"],
-            "difficulty": generated_task["difficulty"],
-            "response_type": generated_task.get("response_type", "exact"),
-            "answer_key": answer_key,
-            "reference_item_id": str(selected["item_id"]),
-            "user_id": user_id,
-            "status": "issued",
-        }
+        item_id, public_generation, issued_task = split_generation(
+            generation, selected, allow_new_task_generation=allow_new_task_generation, user_id=user_id,
+        )
         if not issue_task:
             return LearningActivity(
                 None,

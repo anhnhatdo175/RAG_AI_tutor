@@ -117,7 +117,7 @@ $string['backtolist'] = 'Quay lại danh sách bài';
 $string['nolearners'] = 'Khóa học chưa có học sinh.';
 $string['viewprofile'] = 'Xem hồ sơ';
 $string['totalattempts'] = 'Số câu trả lời đã được dịch vụ chấm: {$a}';
-$string['coldstart'] = 'Chưa có câu trả lời nào: mọi kỹ năng bắt đầu ở mức thành thạo 0,5.';
+$string['coldstart'] = 'Chưa có câu trả lời nào: mỗi kỹ năng bắt đầu ở mức thành thạo trung bình của kỹ năng đó (0,5 nếu dịch vụ không có số liệu).';
 $string['weakskills'] = 'Kỹ năng yếu';
 $string['strongskills'] = 'Kỹ năng mạnh';
 $string['mastery'] = 'Mức thành thạo';
@@ -158,7 +158,7 @@ $string['recommendednext'] = 'Bài nên làm tiếp';
 $string['recommended_help'] = 'Các bài chưa làm được dịch vụ xếp đầu theo mức thành thạo hiện tại của bạn: bài nhỉnh hơn trình độ một chút (vùng phát triển gần) và có khả năng làm đúng gần 70% được ưu tiên.';
 $string['norecommendation'] = 'Hiện chưa lấy được gợi ý cá nhân hóa; danh sách bài theo thứ tự được giao.';
 $string['rankreason'] = 'thành thạo {$a->skill} {$a->mastery}, độ khó bài {$a->difficulty} (Δ = {$a->delta}), khả năng làm đúng dự đoán {$a->phat}.';
-$string['rankcoldstart'] = 'Chưa có câu trả lời nào nên mức thành thạo bắt đầu ở 0,5.';
+$string['rankcoldstart'] = 'Chưa có câu trả lời nào nên mức thành thạo bắt đầu ở mức trung bình của kỹ năng.';
 $string['zpd_in'] = 'Vừa sức';
 $string['zpd_near'] = 'Sát trình độ';
 $string['zpd_stretch'] = 'Thử thách';
@@ -201,7 +201,7 @@ $string['tutorstatus_limit_reached'] = 'Kết thúc hội thoại';
 
 // Tổng quan lớp (trang hồ sơ, giáo viên).
 $string['classoverview'] = 'Tổng quan lớp';
-$string['classoverview_help'] = 'Mức thành thạo của từng học sinh ở các kỹ năng có bài trong khóa, lấy từ dịch vụ. Số mờ là kỹ năng học sinh chưa luyện (trung tính 0,5); ×n là số câu trả lời đã được chấm.';
+$string['classoverview_help'] = 'Mức thành thạo của từng học sinh ở các kỹ năng có bài trong khóa, lấy từ dịch vụ. Số mờ là kỹ năng học sinh chưa luyện (mức trung bình của kỹ năng); ×n là số câu trả lời đã được chấm.';
 $string['classmean'] = 'Trung bình lớp';
 $string['nooverview'] = 'Chưa lấy được tổng quan lớp: {$a}';
 $string['attemptscount'] = '{$a} câu trả lời đã chấm';

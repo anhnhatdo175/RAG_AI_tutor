@@ -97,6 +97,13 @@ class FakeRecommender:
 
 
 class FakePipeline:
+    models_version = "v1"
+    uses_grade = True
+
+    @staticmethod
+    def skill_prior(skill_tag: str) -> float:
+        return 0.5
+
     def __init__(self, state_store: DatabaseStateStore) -> None:
         self.state_store = state_store
         self.feedback = FeedbackLoop(state_store)
@@ -188,6 +195,7 @@ def test_health_recommendation_and_bearer_auth(service) -> None:
     health = client.get("/health")
     unauthorized = client.post("/recommend", json={"user_id": "moodle-user"})
     assert health.status_code == 200
+    assert health.json() == {"status": "ok", "models": "v1"}
     assert unauthorized.status_code == 401
     assert_no_answer_key(health)
     assert_no_answer_key(unauthorized)
@@ -202,6 +210,8 @@ def test_health_recommendation_and_bearer_auth(service) -> None:
     assert recommendation["item_id"] == "bank-item-1"
     assert recommendation["citations"] == [{"chunk_id": "chunk-1", "source": "test-source"}]
     assert recommendation["reason"]["cold_start"] is True
+    # v1 names the band from delta = 0.6 - 0.5 (Bảng 2.4: [0.05, 0.30] is in the zone)
+    assert recommendation["reason"]["zpd_band"] == "in"
     assert_no_answer_key(response)
     assert decision_count(database, "health") == 1
     assert decision_count(database, "recommend") == 1

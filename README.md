@@ -287,7 +287,9 @@ Có thể truyền `--query`, `--subject`, hoặc `--grade`; mặc định query
 
 ## Moodle REST service (P3-05)
 
-Service FastAPI nằm trong `lmsrag.service`. PostgreSQL được dùng khi deploy; SQLite được hỗ trợ cho kiểm thử. Schema SQL ban đầu ở `sql/001_init.sql`. Service cần artifacts Layer 1–2 và dữ liệu ASSISTments để nạp recommender, vì vậy hãy build artifacts như phần hướng dẫn trên trước khi khởi động.
+Service FastAPI nằm trong `lmsrag.service`. PostgreSQL được dùng khi deploy; SQLite được hỗ trợ cho kiểm thử. Schema SQL ban đầu ở `sql/001_init.sql`.
+
+Từ 03/12/2026 service mặc định chạy **mô hình v2** (`SERVICE_MODELS=v2`), tức các mô hình đã chốt ở tag `final-config`; mã ở `lmsrag/service/models_v2.py`. Nội dung là corpus v2 và ngân hàng bài v2. Truy xuất dùng `adaptive_ltr` (P2-05/P2-06, `models/b3_ltr.txt`, `template_order`). Mastery là EMA alpha 0,1, bắt đầu từ mức trung bình của kỹ năng trên Junyi (P2-03). Bài được xếp theo |p̂ − 0,7|, với p̂ hiệu chỉnh theo bài (P2-03 `+item`) và vùng ZPD [0,5; 0,8] (P2-04). Khi sinh bài, mô hình nhận top 5 của `adaptive_ltr`, bỏ tài liệu của chính bài gốc, như điều kiện C3. Tham số được đóng băng vào `lmsrag/artifacts/v2/models/service_v2.json` kèm mã băm của mọi đầu vào. Service không khởi động nếu corpus, ngân hàng bài hoặc mô hình LTR đã khác lúc dựng file này; khi đó dựng lại bằng `python -m lmsrag.service.models_v2 build`. Đặt `SERVICE_MODELS=v1` để chạy pipeline cũ; pipeline này cần artifacts Layer 1–2 và dữ liệu ASSISTments. `/health` trả `{"status": "ok", "models": "v2"}`. Vì corpus v2 không có khối lớp, `/generate` bỏ qua `grade`; trang giáo viên của plugin hỏi `/health` và ẩn ô Grade khi service chạy v2.
 
 ### Chạy bằng Docker Compose
 
@@ -310,7 +312,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8800/recommend `
 
 API hiện có `POST /recommend`, `POST /generate`, `GET /tasks/{task_id}`, `POST /tasks/{task_id}/review`, `POST /tasks/rank`, `POST /submit`, `GET /profile/{user_id}`, `POST /profiles`, `POST /tutor` và `POST /sync`. Ba endpoint phục vụ Moodle:
 
-- `POST /tasks/rank` xếp các bài đã duyệt của một khóa cho một học sinh bằng công thức hybrid của Tầng 4. Mỗi bài có lý do kèm theo: mastery, Δ, ZPD, p̂ và CF.
+- `POST /tasks/rank` xếp các bài đã duyệt của một khóa cho một học sinh bằng bộ xếp bài của Tầng 4. Mỗi bài có lý do kèm theo: mastery, Δ, p̂, điểm ZPD và nhãn `zpd_band`. Với v2, CF, điểm ngữ nghĩa và điểm hồ sơ là `null`.
 - `POST /profiles` trả mastery của nhiều học sinh trong một lần gọi.
 - `GET /tasks/{task_id}` trả bài công khai, kèm chế độ và các đoạn được trích dẫn.
 

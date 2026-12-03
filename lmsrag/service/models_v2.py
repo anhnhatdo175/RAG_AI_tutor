@@ -1,0 +1,579 @@
+"""Serving models v2 (``final-config``) for the Moodle REST service.
+
+The service started (P3-05) on the v1 pipeline: an LSA index of 3,117 chunks, the v1 exercise bank and the hybrid
+score of Layer 4. Since the switch it serves the models the report evaluates, frozen after Mốc B:
+
+====================  ===========================================================================================
+content               corpus v2 (P1-04): worked examples and hint steps; exercise bank v2 (Khan, GSM8K)
+retrieval (Layer 3)   ``adaptive_ltr`` (P2-05, P2-06): LightGBM ``models/b3_ltr.txt`` on ``ltr.Featurizer``,
+                      ordered by ``ltr.template_order``; candidates = the worked examples of the skill
+mastery (Layer 1, 6)  EMA started at the skill prior, the P2-03 choice on Junyi (the log whose exercises are the
+                      corpus' Khan templates). The per-skill alphas of ``ema_skill`` belong to Junyi exercises, so
+                      the canonical skills of the service use its global alpha
+p_hat, ZPD (Layer 4)  item-aware calibrated EMA ``p_hat(u, i)`` (P2-03 ``+item``) and the ZPD band of P2-04;
+                      tasks are ordered by ``|p_hat - 0.7|``, the ZPD task selection of condition C3 (P3-03)
+generation (Layer 5)  the same ``LLMGenerator``; its documents are the top 5 of ``adaptive_ltr`` without the
+                      reference exercise's own document, and each cites one chunk (condition C3)
+====================  ===========================================================================================
+
+``python -m lmsrag.service.models_v2 build`` writes ``<v2>/models/service_v2.json`` from the P2-03 and P2-04 tables
+and the Junyi history (skill priors, template popularity), with a hash of every input. The service refuses to start
+when the corpus, the bank or the LTR model no longer match that file. ``SERVICE_MODELS=v1`` keeps the old pipeline.
+
+    python -m lmsrag.service.models_v2 build
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import time
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, Callable, Iterable
+
+import numpy as np
+import pandas as pd
+
+from lmsrag import config
+from lmsrag.application import LearningActivity, NoLearningContentError, split_generation
+from lmsrag.layer1_data.learner_state import LearnerState
+from lmsrag.layer5_generation import GenerationContext, LLMGenerator
+from lmsrag.layer6_feedback import FeedbackLoop
+
+SERVING_FILE = "service_v2.json"
+CHOICES_TABLE = "b1_variants_choices_junyi2015.json"
+ZPD_TABLE = "b2_zpd_choice_junyi2015.json"
+ZPD_TARGET = 0.7          # lmsrag.mastery.zpd.TARGET, the middle of the band
+NEUTRAL_PRIOR = 0.5       # a skill without Junyi history (the fallback of ltr.training_queries)
+DOCUMENTS = 5             # generation documents, as in condition C3
+DIFFICULTY_WINDOW = 0.10  # a reference exercise lies this close to the teacher's difficulty (as in v1)
+SUBJECT = "Mathematics"
+GRADE = "all"             # corpus v2 has no school grade
+E_CLIP = (0.02, 0.98)
+
+
+def v2_dir() -> Path:
+    return Path(os.getenv("SERVICE_V2_DIR", str(config.ART / "v2")))
+
+
+def _sha16(path: Path) -> str:
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()[:16]
+
+
+def _logit(p: float) -> float:
+    p = min(max(float(p), 1e-4), 1 - 1e-4)
+    return math.log(p / (1 - p))
+
+
+def _sigmoid(z: float) -> float:
+    return 1.0 / (1.0 + math.exp(-z))
+
+
+def _finite(value: Any) -> bool:
+    return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
+
+
+def expected_correct(p_correct_hist: Any, difficulty: float) -> float:
+    """``e_i``: history success rate of the exercise's template, else ``1 - difficulty`` (rule of ltr and C3)."""
+    e = float(p_correct_hist) if _finite(p_correct_hist) else 1.0 - float(difficulty)
+    return min(max(e, E_CLIP[0]), E_CLIP[1])
+
+
+def calibrated_p_hat(mastery: float, attempts: int, expected: float, coef: Iterable[float]) -> float:
+    """P2-03 ``+item``: logistic on [logit M, logit e_i, log1p n, se], se = sqrt(M (1 - M) / (n + 1))."""
+    c0, c_m, c_e, c_n, c_se = (float(value) for value in coef)
+    se = math.sqrt(mastery * (1 - mastery) / (attempts + 1))
+    return _sigmoid(c0 + c_m * _logit(mastery) + c_e * _logit(expected) + c_n * math.log1p(attempts) + c_se * se)
+
+
+def zpd_fit(p_hat: float, target: float = ZPD_TARGET) -> float:
+    """1 at ``p_hat == target``, 0 at the farthest end of [0, 1]."""
+    return 1.0 - abs(p_hat - target) / max(target, 1.0 - target)
+
+
+def zpd_band(p_hat: float, lo: float, hi: float) -> str:
+    """Label of a predicted success for the plugin. ``in`` is the P2-04 band; the outer cut points only name how far
+    outside it a task lies (above the band: ``near`` then ``easy``; below: ``stretch`` then ``hard``)."""
+    if lo <= p_hat <= hi:
+        return "in"
+    if p_hat > hi:
+        return "near" if p_hat <= hi + 0.10 else "easy"
+    return "stretch" if p_hat >= lo - 0.15 else "hard"
+
+
+def ltr_query_mastery(expected: float, target: float = ZPD_TARGET) -> float:
+    """Mastery at which ``adaptive_ltr``'s own p_hat, sigmoid(logit M + logit e), meets ``target`` on an exercise of
+    success rate ``e``: the learner for whom the teacher's chosen difficulty is in the zone."""
+    m = _sigmoid(_logit(target) - _logit(expected))
+    return min(max(m, E_CLIP[0]), E_CLIP[1])
+
+
+# ---------------------------------------------------------------- frozen parameters
+@dataclass(frozen=True)
+class ServingParams:
+    alpha: float
+    coef: tuple[float, ...]
+    lo: float
+    hi: float
+    target: float
+    priors: dict[str, float]
+    popularity: dict[str, int]
+    data_seed: int
+    files: dict[str, str]
+    built_at: str
+
+    @classmethod
+    def load(cls, path: Path) -> "ServingParams":
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+        if raw.get("version") != "v2":
+            raise ValueError(f"{path} is not a v2 serving file")
+        return cls(
+            alpha=float(raw["mastery"]["alpha"]),
+            coef=tuple(float(value) for value in raw["mastery"]["item_coef"]),
+            lo=float(raw["zpd"]["lo"]),
+            hi=float(raw["zpd"]["hi"]),
+            target=float(raw["zpd"]["target"]),
+            priors={str(key): float(value) for key, value in raw["skill_prior"].items()},
+            popularity={str(key): int(value) for key, value in raw["template_popularity"].items()},
+            data_seed=int(raw["data_seed"]),
+            files=dict(raw["files"]),
+            built_at=str(raw["built_at"]),
+        )
+
+    def prior(self, skill_tag: str) -> float:
+        return self.priors.get(str(skill_tag), NEUTRAL_PRIOR)
+
+
+def build(out_dir: Path | None = None, tables: Path | None = None, data_config: Path | None = None) -> Path:
+    """Write ``<out_dir>/models/service_v2.json`` (see the module docstring)."""
+    from lmsrag.datasets.build import load_config
+
+    out_dir = Path(out_dir or v2_dir())
+    tables = Path(tables or config.REPO / "reports" / "tables")
+    data_config = Path(data_config or config.REPO / "configs" / "data.yaml")
+    choices_path, zpd_path = tables / CHOICES_TABLE, tables / ZPD_TABLE
+    junyi_path = out_dir / "interactions_junyi2015.parquet"
+    inputs = {
+        "corpus": out_dir / "corpus_chunks.jsonl",
+        "bank": out_dir / "exercise_bank_v2.jsonl",
+        "ltr_model": out_dir / "models" / "b3_ltr.txt",
+    }
+    missing = [str(path) for path in [choices_path, zpd_path, junyi_path, *inputs.values()] if not path.is_file()]
+    if missing:
+        raise FileNotFoundError("missing inputs of the v2 serving file: " + ", ".join(missing))
+
+    choices = json.loads(choices_path.read_text(encoding="utf-8"))
+    best = choices["best_raw"]
+    if best == "ema_skill":
+        alpha = float(choices["ema_skill"]["fallback_alpha"])
+    elif "alpha" in choices.get(best, {}):
+        alpha = float(choices[best]["alpha"])
+    else:
+        raise ValueError(f"the service serves fixed-alpha EMA variants, not {best!r}")
+    zpd = json.loads(zpd_path.read_text(encoding="utf-8"))
+    if zpd.get("p_hat_model") != f"{best}+item":
+        raise ValueError(f"the ZPD band was chosen for {zpd.get('p_hat_model')!r}, not {best}+item")
+
+    junyi = pd.read_parquet(junyi_path, columns=["split", "skill_tag", "khan_slug", "correct"])
+    history = junyi[junyi["split"] == "history"]
+    canonical = history[history["skill_tag"].notna() & ~history["skill_tag"].astype(str).str.startswith("junyi:")]
+    priors = canonical.groupby("skill_tag")["correct"].mean()
+    popularity = history["khan_slug"].dropna().value_counts()
+
+    payload = {
+        "version": "v2",
+        "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "data_seed": int(load_config(data_config)["data_seed"]),
+        "mastery": {
+            "rule": f"EMA started at the skill prior; alpha of {best} on junyi2015 (global alpha for canonical skills)",
+            "alpha": alpha,
+            "item_coef": [float(value) for value in choices["item_coef(intercept,logitM,logit_e,log1p_n,se)"]],
+            "item_coef_order": ["intercept", "logit_M", "logit_e", "log1p_n", "se"],
+        },
+        "zpd": {"lo": float(zpd["lo"]), "hi": float(zpd["hi"]), "target": ZPD_TARGET, "p_hat_model": zpd["p_hat_model"]},
+        "skill_prior": {str(key): round(float(value), 4) for key, value in priors.sort_index().items()},
+        "template_popularity": {str(key): int(value) for key, value in popularity.sort_index().items()},
+        "files": {name: _sha16(path) for name, path in inputs.items()},
+        "sources": {
+            CHOICES_TABLE: _sha16(choices_path),
+            ZPD_TABLE: _sha16(zpd_path),
+            "interactions_junyi2015.parquet": _sha16(junyi_path),
+        },
+    }
+    target = out_dir / "models" / SERVING_FILE
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(payload, indent=1, ensure_ascii=False), encoding="utf-8")
+    return target
+
+
+# ---------------------------------------------------------------- content
+def _read_jsonl(path: Path) -> list[dict[str, Any]]:
+    with Path(path).open(encoding="utf-8") as handle:
+        return [json.loads(line) for line in handle if line.strip()]
+
+
+class V2Content:
+    """Corpus v2 chunks and the exercise bank in the shapes the service engine reads."""
+
+    def __init__(self, chunks: list[dict[str, Any]], bank: list[dict[str, Any]]):
+        self.frame = pd.DataFrame(chunks)
+        self.frame["chunk_id"] = self.frame["chunk_id"].astype(str)
+        self.worked = (self.frame[self.frame["content_type"] == "worked_example"]
+                       .sort_values("chunk_id").reset_index(drop=True))
+        # Engine view: every chunk, JSON-safe (nulls stay None).
+        self.meta = [{**chunk, "chunk_id": str(chunk["chunk_id"]), "doc_id": str(chunk["doc_id"])} for chunk in chunks]
+        # Keys are document ids (every chunk of the document: where a bank exercise comes from) and chunk ids
+        # (that chunk alone: a generated task cites the single chunks it was given, as in condition C3).
+        self.chunk_ids_by_doc: dict[str, list[int]] = {}
+        for index, chunk in enumerate(self.meta):
+            self.chunk_ids_by_doc.setdefault(chunk["doc_id"], []).append(index)
+            self.chunk_ids_by_doc[chunk["chunk_id"]] = [index]
+        self.meta_by_chunk = {chunk["chunk_id"]: chunk for chunk in self.meta}
+        # One bank entry per (exercise, skill tag), like Corpus.bank_of in the LLM evaluation.
+        self.bank = [
+            {
+                "item_id": str(item["chunk_id"]),
+                "doc_id": str(item["doc_id"]),
+                "subject": SUBJECT,
+                "grade": GRADE,
+                "skill_tag": str(tag),
+                "mapping_status": "mapped",
+                "difficulty": float(item["difficulty"]),
+                "difficulty_level": int(item["difficulty_level"]),
+                "p_correct_hist": item.get("p_correct_hist") if _finite(item.get("p_correct_hist")) else None,
+                "statement": str(item.get("text", "")),
+                "response_type": "numeric" if str(item.get("answer_type", "")) == "number" else "exact",
+                "gold_answer": item.get("answer"),
+                "source": str(item.get("source", "")),
+            }
+            for item in bank
+            for tag in (item.get("skill_tags") or [item["skill_tag"]])
+        ]
+
+    @classmethod
+    def load(cls, corpus_path: Path, bank_path: Path) -> "V2Content":
+        return cls(_read_jsonl(corpus_path), _read_jsonl(bank_path))
+
+
+# ---------------------------------------------------------------- Layer 3
+class LtrRetriever:
+    """``adaptive_ltr`` over the worked examples of one skill, as in ``llm_eval.retrieval_runs``."""
+
+    def __init__(self, content: V2Content, popularity: dict[str, int], scorer: Any, seed: int):
+        from lmsrag.retrieval import ltr
+
+        self._ltr = ltr
+        self.worked = content.worked
+        self.featurizer = ltr.Featurizer(content.frame, self.worked, None, seed, popularity=pd.Series(popularity))
+        self.scorer = scorer  # a LightGBM Booster (anything with predict)
+        self._tags = self.worked["skill_tags"].map(set)
+        self._ids = self.worked["chunk_id"].astype(str).to_numpy()
+        self._docs = self.worked["doc_id"].astype(str).to_numpy()
+        self._templates = self.worked["khan_slug"].to_numpy()
+        self._candidates: dict[str, np.ndarray] = {}
+
+    def candidates(self, skill_tag: str) -> np.ndarray:
+        if skill_tag not in self._candidates:
+            self._candidates[skill_tag] = np.flatnonzero(self._tags.map(lambda tags: skill_tag in tags).to_numpy())
+        return self._candidates[skill_tag]
+
+    @staticmethod
+    def query(skill_tag: str, mastery: float, level: int) -> str:
+        from lmsrag.labels.gold_queries import TEMPLATE
+
+        return TEMPLATE.format(mastery=round(float(mastery), 2), skill=skill_tag.replace("-", " "), level=int(level))
+
+    def retrieve(self, skill_tag: str, mastery: float, level: int, *, exclude_doc_ids: Iterable[str] = (),
+                 k: int = DOCUMENTS) -> list[tuple[str, float]]:
+        """``(chunk_id, score)`` of the ``k`` best worked examples, ``template_order`` first, excluded documents
+        dropped after ranking (as C3 drops the reference exercise from its run)."""
+        idx = self.candidates(skill_tag)
+        if not len(idx):
+            return []
+        features = self.featurizer(self.query(skill_tag, mastery, level), float(mastery), int(level), idx)
+        scores = np.asarray(self.scorer.predict(features), dtype="float64")
+        order = self._ltr.template_order(scores, self._ids[idx], self._templates[idx])
+        excluded = {str(doc) for doc in exclude_doc_ids}
+        hits = []
+        for j in order:
+            if self._docs[idx[j]] in excluded:
+                continue
+            hits.append((str(self._ids[idx[j]]), float(scores[j])))
+            if len(hits) == k:
+                break
+        return hits
+
+
+# ---------------------------------------------------------------- Layer 4
+class V2Recommender:
+    """Orders bank exercises and course tasks by the calibrated p_hat's distance from the ZPD target."""
+
+    def __init__(self, content: V2Content, params: ServingParams):
+        self.store = SimpleNamespace(meta=content.meta)
+        self.chunk_ids_by_doc = content.chunk_ids_by_doc
+        self.exercise_bank = content.bank
+        self.params = params
+
+    def mastery(self, state: LearnerState, skill_tag: str) -> tuple[float, int, str]:
+        attempts = int(state.canonical_attempts.get(skill_tag, 0))
+        if skill_tag in state.canonical_M:
+            return float(state.canonical_M[skill_tag]), attempts, "canonical_skill_ema"
+        return self.params.prior(skill_tag), attempts, "skill_prior"
+
+    def _score(self, state: LearnerState, skill_tag: str, difficulty: float, expected: float) -> dict[str, Any]:
+        mastery, attempts, source = self.mastery(state, skill_tag)
+        p_hat = calibrated_p_hat(mastery, attempts, expected, self.params.coef)
+        fit = zpd_fit(p_hat, self.params.target)
+        return {
+            "mastery": mastery,
+            "mastery_source": source,
+            "attempts": attempts,
+            "delta": float(difficulty) - mastery,
+            "expected_correct": expected,
+            "cf_predicted_success": p_hat,  # the engine's name for p_hat
+            "zpd_score": fit,
+            "zpd_band": zpd_band(p_hat, self.params.lo, self.params.hi),
+            "cf_score": None,
+            "semantic_score": None,
+            "profile_score": None,
+            "ranking_score": fit,
+        }
+
+    def recommend(self, *, user_id: int, state: LearnerState, query_vector: Any, target_subject: str,
+                  target_grade: str, target_skill: str, top_k: int) -> list[dict[str, Any]]:
+        """Unseen bank exercises of the skill, closest predicted success to the target first. ``query_vector`` is
+        unused: v2 ranks by the learner model alone (C3 picks its reference task the same way)."""
+        seen = set(map(str, state.seen))
+        rows = [
+            {**item, **self._score(state, target_skill, item["difficulty"],
+                                   expected_correct(item.get("p_correct_hist"), item["difficulty"]))}
+            for item in self.exercise_bank
+            if item["skill_tag"] == target_skill and item["subject"] == target_subject
+            and str(item["grade"]) == str(target_grade) and item["item_id"] not in seen
+        ]
+        rows.sort(key=lambda row: (-row["ranking_score"], row["item_id"]))
+        return rows[:top_k]
+
+    def score_items(self, *, user_id: int, state: LearnerState, query_vector: Any, target_skill: str,
+                    items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Course tasks of one skill. A generated task has no answer history, so ``e_i = 1 - difficulty``."""
+        rows = [
+            {**item, **self._score(state, target_skill, item["difficulty"],
+                                   expected_correct(None, item["difficulty"]))}
+            for item in items
+        ]
+        rows.sort(key=lambda row: (-row["ranking_score"], str(row.get("task_id", row.get("item_id", "")))))
+        return rows
+
+
+# ---------------------------------------------------------------- Layer 6
+class PriorFeedbackLoop(FeedbackLoop):
+    """Layer 6 with the v2 mastery rule: a skill's first answer moves the EMA from the skill prior, not 0.5."""
+
+    def __init__(self, state_store: Any, *, prior: Callable[[str], float], alpha: float):
+        super().__init__(state_store, alpha=alpha)
+        self.prior_of = prior
+
+    def submit(self, *, prior: float | None = None, **kwargs: Any) -> dict[str, Any]:
+        if prior is None:
+            task = kwargs.get("task")
+            skill = task.get("skill_tag") if isinstance(task, dict) else None
+            prior = self.prior_of(str(skill)) if isinstance(skill, str) else NEUTRAL_PRIOR
+        return super().submit(prior=prior, **kwargs)
+
+
+# ---------------------------------------------------------------- pipeline
+class V2Pipeline:
+    """What ``ServiceEngine`` needs from a pipeline, on the v2 models."""
+
+    models_version = "v2"
+    uses_grade = False  # corpus v2 has no school grade; /generate ignores the grade
+
+    def __init__(self, *, state_store: Any, content: V2Content, params: ServingParams, retriever: LtrRetriever,
+                 generator: LLMGenerator | None = None):
+        self.state_store = state_store
+        self.content = content
+        self.params = params
+        self.retriever = retriever
+        self.recommender = V2Recommender(content, params)
+        self.encoder = None  # adaptive_ltr featurises the query text itself; the v2 ranker needs no query vector
+        self.generator = generator or LLMGenerator()
+        self.feedback = PriorFeedbackLoop(state_store, prior=params.prior, alpha=params.alpha)
+
+    def skill_prior(self, skill_tag: str) -> float:
+        return self.params.prior(skill_tag)
+
+    @classmethod
+    def from_artifacts(cls, *, state_store: Any, directory: Path | None = None,
+                       generator: LLMGenerator | None = None) -> "V2Pipeline":
+        directory = Path(directory or v2_dir())
+        paths = {
+            "corpus": directory / "corpus_chunks.jsonl",
+            "bank": directory / "exercise_bank_v2.jsonl",
+            "ltr_model": directory / "models" / "b3_ltr.txt",
+            "serving": directory / "models" / SERVING_FILE,
+        }
+        missing = [str(path) for path in paths.values() if not path.is_file()]
+        if missing:
+            raise FileNotFoundError(
+                "Missing v2 serving artifacts: " + ", ".join(missing)
+                + " (corpus: python -m lmsrag.corpus.build_corpus; model: python -m lmsrag.retrieval.ltr;"
+                " serving file: python -m lmsrag.service.models_v2 build)"
+            )
+        params = ServingParams.load(paths["serving"])
+        changed = [name for name in ("corpus", "bank", "ltr_model") if _sha16(paths[name]) != params.files.get(name)]
+        if changed:
+            raise RuntimeError(
+                f"{', '.join(changed)} changed since {SERVING_FILE} was built; "
+                "rebuild it with python -m lmsrag.service.models_v2 build"
+            )
+        import lightgbm as lgb
+
+        content = V2Content.load(paths["corpus"], paths["bank"])
+        booster = lgb.Booster(model_file=str(paths["ltr_model"]))
+        retriever = LtrRetriever(content, params.popularity, booster, params.data_seed)
+        return cls(state_store=state_store, content=content, params=params, retriever=retriever, generator=generator)
+
+    def _document(self, chunk_id: str, score: float, skill_tag: str, subject: str, grade: str) -> dict[str, Any]:
+        chunk = self.content.meta_by_chunk[chunk_id]
+        return {
+            "doc_id": chunk_id,  # one citation names one chunk (condition C3)
+            "source_doc_id": chunk["doc_id"],
+            "chunk_id": chunk_id,
+            "source": chunk.get("source"),
+            "skill_tag": skill_tag,  # retrieved for this skill (one of its skill_tags)
+            "subject": subject,
+            "grade": grade,
+            "content_type": chunk.get("content_type"),
+            "difficulty": chunk.get("difficulty"),
+            "difficulty_level": chunk.get("difficulty_level"),
+            "text": chunk.get("text", ""),
+            "ltr_score": round(score, 6),
+        }
+
+    def prepare_activity(
+        self,
+        *,
+        user_id: int,
+        query: str,
+        target_subject: str,
+        target_grade: str,
+        target_skill: str,
+        mode: str = "practice",
+        language: str = "vi",
+        allow_new_task_generation: bool = True,
+        target_difficulty: float | None = None,
+        issue_task: bool = False,
+        exclude_item_ids: set[str] | frozenset[str] | None = None,
+    ) -> LearningActivity:
+        """A task for teacher review. ``query`` is unused: ``adaptive_ltr`` asks in the gold-query form, built from
+        the skill, a mastery and the reference exercise's level."""
+        if issue_task:
+            raise ValueError("the v2 service pipeline prepares tasks for teacher review only (issue_task=False)")
+        if not isinstance(allow_new_task_generation, bool):
+            raise ValueError("allow_new_task_generation must be a boolean")
+        if target_difficulty is not None and (not _finite(target_difficulty) or not 0 <= target_difficulty <= 1):
+            raise ValueError("target_difficulty must be finite and in [0, 1]")
+        state = self.state_store.get(user_id) or LearnerState(user_id=user_id)
+        stage_latency_ms: dict[str, float] = {}
+
+        started = time.perf_counter()
+        if target_difficulty is None:
+            bank = self.recommender.recommend(
+                user_id=user_id, state=state, query_vector=None, target_subject=target_subject,
+                target_grade=target_grade, target_skill=target_skill, top_k=len(self.recommender.exercise_bank),
+            )
+        else:
+            seen = set(map(str, state.seen))
+            bank = [
+                item for item in self.recommender.exercise_bank
+                if item["skill_tag"] == target_skill and item["item_id"] not in seen
+                and abs(item["difficulty"] - float(target_difficulty)) <= DIFFICULTY_WINDOW
+            ]
+            bank.sort(key=lambda item: (abs(item["difficulty"] - float(target_difficulty)), item["item_id"]))
+        if exclude_item_ids:
+            # Several tasks generated in one batch must not reuse the same source exercise.
+            bank = [item for item in bank if item["item_id"] not in exclude_item_ids] or bank
+        stage_latency_ms["recommendation"] = (time.perf_counter() - started) * 1000
+        if not bank:
+            raise NoLearningContentError("No unused exercise of corpus v2 matches the skill and difficulty.")
+        selected = bank[0]
+        if not allow_new_task_generation and not selected.get("gold_answer"):
+            raise ValueError(f"Exercise {selected['item_id']!r} has no answer key and cannot be auto-graded.")
+
+        expected = expected_correct(selected.get("p_correct_hist"), selected["difficulty"])
+        if target_difficulty is None:
+            mastery = self.recommender.mastery(state, target_skill)[0]
+        else:
+            mastery = ltr_query_mastery(expected, self.params.target)
+        started = time.perf_counter()
+        hits = self.retriever.retrieve(
+            target_skill, mastery, int(selected["difficulty_level"]),
+            exclude_doc_ids={selected["doc_id"]} if allow_new_task_generation else (),
+        )
+        stage_latency_ms["retrieval"] = (time.perf_counter() - started) * 1000
+        documents = [self._document(chunk_id, score, target_skill, target_subject, target_grade)
+                     for chunk_id, score in hits]
+        if not documents:
+            raise NoLearningContentError("No worked example of the skill remains to ground a new exercise.")
+
+        candidate_fields = ("item_id", "doc_id", "skill_tag", "mapping_status", "subject", "grade", "difficulty",
+                            "statement", "response_type")
+        context = GenerationContext.from_sources(
+            retrieved_docs=documents,
+            candidate_tasks=[{field: selected[field] for field in candidate_fields}],
+            learner_state=state,
+            constraints={
+                "mode": mode,
+                "target_skill": target_skill,
+                "target_subject": target_subject,
+                "target_grade": target_grade,
+                "target_difficulty": float(selected["difficulty"]),
+                "language": language,
+                "allow_new_task_generation": allow_new_task_generation,
+            },
+            top_k=DOCUMENTS,
+            top_n=1,
+        )
+        started = time.perf_counter()
+        generation = self.generator.generate(context)
+        stage_latency_ms["generation"] = (time.perf_counter() - started) * 1000
+        if generation["status"] == "insufficient_context":
+            return LearningActivity(None, None, generation, stage_latency_ms=stage_latency_ms)
+        item_id, public_generation, issued_task = split_generation(
+            generation, selected, allow_new_task_generation=allow_new_task_generation, user_id=user_id,
+        )
+        return LearningActivity(None, item_id, public_generation, internal_task=issued_task,
+                                stage_latency_ms=stage_latency_ms)
+
+    def close(self) -> None:
+        self.state_store.close()
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest="command", required=True)
+    b = sub.add_parser("build", help="write <v2>/models/service_v2.json")
+    b.add_argument("--out-dir", type=Path, default=None)
+    b.add_argument("--tables", type=Path, default=None)
+    b.add_argument("--data-config", type=Path, default=None)
+    args = ap.parse_args(argv)
+    started = time.perf_counter()
+    path = build(args.out_dir, args.tables, args.data_config)
+    params = ServingParams.load(path)
+    print(f"{path}: alpha {params.alpha}, ZPD [{params.lo}, {params.hi}], {len(params.priors)} skill priors, "
+          f"{len(params.popularity)} templates - {time.perf_counter() - started:.0f} s")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
