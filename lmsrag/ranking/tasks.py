@@ -140,7 +140,13 @@ def user_factors(item_f: np.ndarray, X: sparse.csr_matrix, reg: float = 0.05) ->
 
 
 # ---------------------------------------------------------------- evaluation
-def metrics_for(ranked: dict, ph: Phase, phat_fn, k: int = K) -> dict[str, float]:
+def ndcg_at(hits: list[float], n_targets: int, k: int) -> float:
+    dcg = sum(h / np.log2(r + 2) for r, h in enumerate(hits[:k]))
+    return dcg / sum(1 / np.log2(r + 2) for r in range(min(n_targets, k)))
+
+
+def metrics_for(ranked: dict, ph: Phase, phat_fn, k: int = K, per_user: list | None = None) -> dict[str, float]:
+    """Mean metrics over the learners with targets; ``per_user`` (if given) also gets NDCG@5 and @K per learner."""
     rec, ndcg, mrr, gap, cover, newrec = [], [], [], [], [], []
     for u, items in ranked.items():
         t = ph.targets.get(u)
@@ -149,9 +155,9 @@ def metrics_for(ranked: dict, ph: Phase, phat_fn, k: int = K) -> dict[str, float
         top = list(items[:k])
         hits = [1.0 if i in t else 0.0 for i in top]
         rec.append(sum(hits) / len(t))
-        dcg = sum(h / np.log2(r + 2) for r, h in enumerate(hits))
-        idcg = sum(1 / np.log2(r + 2) for r in range(min(len(t), k)))
-        ndcg.append(dcg / idcg)
+        ndcg.append(ndcg_at(hits, len(t), k))
+        if per_user is not None:
+            per_user.append({"user_id": u, "ndcg@5": ndcg_at(hits, len(t), 5), f"ndcg@{k}": ndcg[-1]})
         mrr.append(next((1 / (r + 1) for r, h in enumerate(hits) if h), 0.0))
         gap.append(float(np.mean(np.abs(phat_fn(u, np.array(top)) - TARGET))))
         cover.append(len(set(ph.item_skill[top])))
@@ -286,13 +292,21 @@ def fit_ltr(data, seed: int):
     return m
 
 
-def build(df: pd.DataFrame, cfg_mastery: dict, seed: int, cold: bool = False):
+def catalog(df: pd.DataFrame):
+    """The log with string skills, the item index, each item's skill (name and index) and the skill index."""
     df = df.copy()
     df["source_skill"] = df["source_skill"].astype(str)
     item_index = pd.Index(np.sort(df["item_id"].unique()))
     item_skill_name = df.drop_duplicates("item_id").set_index("item_id")["source_skill"].reindex(item_index).to_numpy()
     skills = pd.Index(np.sort(df["source_skill"].unique()))
-    item_skill = skills.get_indexer(item_skill_name)
+    return df, item_index, item_skill_name, skills, skills.get_indexer(item_skill_name)
+
+
+def build(df: pd.DataFrame, cfg_mastery: dict, seed: int, cold: bool = False, cold_ks: tuple[int, ...] = (0, 1, 2, 4),
+          per_user: list | None = None):
+    """Val phase (LTR and lambda), then the test phase. ``per_user`` (if given) gets one row per (setting, model,
+    seed, learner) with NDCG@5 and NDCG@10, for the learner bootstrap of H4/H5 (``task_bootstrap``)."""
+    df, item_index, item_skill_name, skills, item_skill = catalog(df)
     t0 = time.time()
     rows = []
 
@@ -332,8 +346,11 @@ def build(df: pd.DataFrame, cfg_mastery: dict, seed: int, cold: bool = False):
             for m, rk in r.items():
                 if s != SEEDS[0] and m in ("most_popular", "itemknn", "cb_zpd"):
                     continue  # deterministic: one seed is enough
+                users = [] if per_user is not None else None
                 out.append({"setting": setting, "model": m, "seed": s,
-                            **metrics_for(rk, ph, lambda u, it, sc=sc: sc.phat(ph.uidx[u], it))})
+                            **metrics_for(rk, ph, lambda u, it, sc=sc: sc.phat(ph.uidx[u], it), per_user=users)})
+                if users is not None:
+                    per_user.extend(dict(row, setting=setting, model=m, seed=s) for row in users)
         return out
 
     ph_t = make(("history", "validation"), "test")
@@ -341,7 +358,7 @@ def build(df: pd.DataFrame, cfg_mastery: dict, seed: int, cold: bool = False):
     if cold:
         users = np.sort(df.loc[df["split"] == "test", "user_id"].unique())
         cu = np.random.default_rng(seed).choice(users, size=max(1, len(users) // 5), replace=False)
-        for k in (0, 1, 2, 4):
+        for k in cold_ks:
             ph_c = make(("history",), "test", users=np.sort(cu), cold_spec={"users": set(cu), "k": k})
             rows += [dict(r, setting=f"cold_k{k}") for r in evaluate(ph_c, f"cold_k{k}")]
     res = pd.DataFrame(rows)
