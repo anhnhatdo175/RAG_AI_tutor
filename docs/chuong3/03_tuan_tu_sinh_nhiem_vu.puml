@@ -1,0 +1,63 @@
+@startuml 03_tuan_tu_sinh_nhiem_vu
+' Mục 3.2: sinh nhiệm vụ (POST /generate) rồi giáo viên duyệt (POST /tasks/{id}/review).
+!include _style.iuml
+autonumber
+hide footbox
+
+actor "Giáo viên" as GV
+box "Moodle" #White
+  participant "teacher.php" as TP
+  participant "client.php" as CL
+end box
+box "Dịch vụ REST (FastAPI)" #White
+  participant "app.py" as API
+  participant "ServiceEngine" as ENG
+  participant "V2Pipeline" as PIPE
+  participant "LtrRetriever" as RET
+  participant "LLMGenerator" as GEN
+  database "PostgreSQL" as DB
+end box
+participant "Ollama\n(Kaggle, qwen3:8b)" as LLM
+
+GV -> TP : chọn kỹ năng, mức khó, số bài, chế độ
+TP -> CL : generate(teacher, course, skill, difficulty, count, mode)
+CL -> API : POST /generate\nAuthorization: Bearer
+API -> ENG : generate(...)
+ENG -> ENG : băm id giáo viên, khóa (HMAC)
+loop count lần
+  ENG -> PIPE : prepare_activity(target_skill, target_difficulty,\nexclude_item_ids)
+  PIPE -> PIPE : chọn bài gốc chưa dùng,\nđộ khó gần mục tiêu nhất
+  PIPE -> RET : retrieve(skill, mastery, level,\nexclude_doc_ids = {bài gốc})
+  RET --> PIPE : top-5 chunk (template_order)
+  PIPE -> GEN : generate(GenerationContext)
+  loop tối đa 3 lần nếu JSON sai schema
+    GEN -> LLM : prompt + JSON schema
+    LLM --> GEN : JSON
+    GEN -> GEN : kiểm tra schema, safety,\nkhông lộ đáp án
+  end
+  GEN --> PIPE : generation (status ok / needs_review)
+  PIPE --> ENG : LearningActivity (+ answer_key nội bộ)
+  ENG -> DB : INSERT tasks (draft hoặc needs_review),\ntask_citations, assignments
+  ENG -> DB : INSERT decision_log (retrieval, generation ms)
+end
+ENG --> API : danh sách task công khai (không có answer_key)
+API --> CL : 200 JSON
+CL --> TP : lưu local_aitutor_task
+TP --> GV : danh sách bài Draft
+
+== Duyệt bài ==
+GV -> TP : duyệt / sửa / từ chối
+TP -> CL : review(task_id, action, edit)
+CL -> API : POST /tasks/{id}/review
+API -> ENG : review(...)
+alt approve (đã có đáp án)
+  ENG -> DB : tasks.status = approved,\nassignments.status = active
+else edit
+  ENG -> DB : cập nhật đề, đáp án; status = draft
+else reject
+  ENG -> DB : status = rejected
+end
+ENG --> CL : task sau duyệt
+CL --> TP : cập nhật trạng thái
+TP --> GV : bài Approved, học sinh thấy được
+@enduml

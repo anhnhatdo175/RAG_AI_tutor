@@ -1,0 +1,19 @@
+@startuml 11_trang_thai_nhiem_vu
+' Mục 3.2–3.3: vòng đời của một nhiệm vụ sinh ra (bảng tasks; giáo viên duyệt trước khi giao).
+!include _style.iuml
+
+[*] --> Draft : /generate, JSON hợp lệ
+[*] --> NeedsReview : /generate, JSON sai schema sau 3 lần\nhoặc thiếu tài liệu
+state "draft" as Draft
+state "needs_review" as NeedsReview
+state "approved" as Approved : assignments.status = active\nhọc sinh thấy và nộp được
+state "rejected" as Rejected
+
+Draft --> Approved : review: approve\n[có answer_key]
+Draft --> Draft : review: edit\n(sửa đề, đáp án)
+NeedsReview --> Draft : review: edit
+Draft --> Rejected : review: reject
+NeedsReview --> Rejected : review: reject
+Approved --> [*]
+Rejected --> [*]
+@enduml

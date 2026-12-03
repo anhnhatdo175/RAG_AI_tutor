@@ -1,0 +1,100 @@
+@startuml 09_luoc_do_csdl
+' Mục 3.3: lược đồ CSDL của dịch vụ (sql/001_init.sql, 10 bảng). id người dùng Moodle chỉ lưu dạng HMAC.
+!include _style.iuml
+
+entity learners {
+  * learner_hash : VARCHAR(64) <<PK>>
+  --
+  created_at : TIMESTAMPTZ
+}
+entity mastery_state {
+  * learner_hash : VARCHAR(64) <<PK, FK>>
+  --
+  state_json : JSON
+  version : INTEGER
+  updated_at : TIMESTAMPTZ
+}
+entity tasks {
+  * task_id : VARCHAR(64) <<PK>>
+  --
+  item_id, skill_tag
+  difficulty : DOUBLE
+  prompt : TEXT
+  response_type
+  answer_key : TEXT (không trả ra API)
+  hints, generation : JSON
+  mode : practice | socratic
+  status : draft | needs_review | approved | rejected
+  created_by_hash, created_at, updated_at
+}
+entity task_citations {
+  * id : BIGSERIAL <<PK>>
+  --
+  task_id <<FK>>
+  chunk_id, source, doc_id
+  UNIQUE (task_id, chunk_id)
+}
+entity assignments {
+  * id : BIGSERIAL <<PK>>
+  --
+  task_id <<FK>>
+  teacher_hash, course_hash
+  status : draft | active | rejected
+  UNIQUE (task_id, course_hash)
+}
+entity submissions {
+  * id : BIGSERIAL <<PK>>
+  --
+  task_id <<FK>>
+  learner_hash <<FK>>
+  idempotency_key, request_hash
+  answer : JSON
+  status, score, feedback
+  mastery_before, mastery_after : JSON
+  UNIQUE (learner_hash, idempotency_key)
+}
+entity applied_feedback_events {
+  * learner_hash <<PK, FK>>
+  * event_id <<PK>>
+  --
+  event_fingerprint, task_id
+  applied_at
+  UNIQUE (learner_hash, task_id)
+}
+entity tutor_turns {
+  * id : BIGSERIAL <<PK>>
+  --
+  session_id
+  learner_hash <<FK>>
+  task_id <<FK>>
+  turn_index, role, content
+  score, response : JSON
+}
+entity decision_log {
+  * decision_id : VARCHAR(64) <<PK>>
+  --
+  learner_hash <<FK, có thể null>>
+  endpoint, query, model
+  retrieved_chunks, scores, reasons : JSON
+  stage_latency_ms : JSON
+  latency_ms : DOUBLE
+}
+entity chunks {
+  * chunk_id : VARCHAR(300) <<PK>>
+  --
+  doc_id, source, skill_tag
+  text : TEXT
+  metadata : JSON
+}
+
+learners ||--|| mastery_state
+learners ||--o{ submissions
+learners ||--o{ applied_feedback_events
+learners ||--o{ tutor_turns
+learners |o--o{ decision_log
+tasks ||--o{ task_citations
+tasks ||--o{ assignments
+tasks ||--o{ submissions
+tasks ||--o{ tutor_turns
+task_citations }o..|| chunks : chunk_id
+@enduml

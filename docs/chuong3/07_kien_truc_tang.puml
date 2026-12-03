@@ -1,0 +1,53 @@
+@startuml 07_kien_truc_tang
+' Mục 3.3: ánh xạ 6 tầng của Chương 2 sang mô-đun của dịch vụ (cấu hình final-config, phiên bản v2).
+!include _style.iuml
+top to bottom direction
+
+package "Moodle: plugin local_aitutor" {
+  component "teacher.php\n(sinh, duyệt bài)" as T
+  component "practice.php\n(làm bài, Socratic)" as P
+  component "profile.php\n(hồ sơ năng lực)" as PR
+  component "task\\sync_attempts\n(cron 15 phút)" as SY
+  component "classes\\client.php\n(REST client)" as CLI
+}
+
+package "Dịch vụ lmsrag.service" {
+  component "app.py\n(FastAPI, xác thực Bearer)" as APP
+  component "engine.py: ServiceEngine\n(giả danh id, idempotency,\ndecision_log)" as ENG
+}
+
+package "Tầng 1–2: dữ liệu và kho tri thức (offline)" {
+  component "corpus v2 + ngân hàng bài v2\n(lmsrag.corpus, layer1_data)" as L12
+}
+package "Tầng 3: truy xuất" {
+  component "LtrRetriever\n(adaptive_ltr, LightGBM LambdaMART,\ntemplate_order)" as L3
+}
+package "Tầng 4: hồ sơ và xếp hạng" {
+  component "V2Recommender\n(EMA α = 0,1, p̂ hiệu chỉnh,\nZPD [0,5; 0,8], mục tiêu 0,7)" as L4
+}
+package "Tầng 5: sinh nội dung" {
+  component "LLMGenerator\n(prompt, JSON schema, 3 lần thử)" as L5
+  component "SocraticTutor\n(máy trạng thái, gợi ý theo cấp)" as L5S
+}
+package "Tầng 6: phản hồi" {
+  component "PriorFeedbackLoop\n(chấm theo answer_key,\ncập nhật mastery)" as L6
+}
+database "PostgreSQL" as DB
+
+T --> CLI
+P --> CLI
+PR --> CLI
+SY --> CLI
+CLI --> APP : REST
+APP --> ENG
+ENG --> L3 : /generate
+ENG --> L4 : /recommend, /tasks/rank, /profiles
+ENG --> L5 : /generate
+ENG --> L5S : /tutor
+ENG --> L6 : /submit, /sync
+L3 --> L12
+L4 --> L12
+L5 --> L3 : top-5 chunk
+ENG --> DB
+L6 --> DB
+@enduml

@@ -1,0 +1,102 @@
+@startuml 08_lop_thiet_ke
+' Mục 3.3: lớp pha thiết kế của dịch vụ (tên lớp và phương thức như trong mã).
+!include _style.iuml
+
+class ServiceEngine {
+  - database: ServiceDatabase
+  - pipeline: V2Pipeline
+  - socratic_tutor: SocraticTutor
+  + from_artifacts(): ServiceEngine
+  + learner_identity(external_id): (hash, runtime_id)
+  + recommend(user_id, skill_tag, k)
+  + rank_tasks(user_id, task_ids, k)
+  + generate(teacher_id, course_id, skill_tag, difficulty, count, mode)
+  + review(task_id, action, edit)
+  + get_task(task_id)
+  + submit(user_id, task_id, answer, idempotency_key, rt_ms)
+  + tutor(user_id, task_id, session_id, message)
+  + profile(user_id) / profiles(user_ids, skills)
+  + sync(events)
+}
+class V2Pipeline {
+  + models_version = "v2"
+  + uses_grade = False
+  - content: V2Content
+  - params: ServingParams
+  + from_artifacts(state_store): V2Pipeline
+  + prepare_activity(target_skill, target_difficulty, mode, ...): LearningActivity
+}
+class V2Content {
+  + frame, worked: DataFrame
+  + load(corpus_path, bank_path)
+}
+class ServingParams {
+  + alpha = 0,1
+  + lo = 0,5 ; hi = 0,8 ; target = 0,7
+  + coef (hiệu chỉnh p̂ theo bài)
+  + priors, popularity
+  + prior(skill_tag): float
+  + load(path): ServingParams
+}
+class LtrRetriever {
+  - featurizer: ltr.Featurizer
+  - scorer: LightGBM Booster
+  + candidates(skill_tag)
+  + retrieve(skill_tag, mastery, level, exclude_doc_ids, k = 5)
+}
+class V2Recommender {
+  + exercise_bank: list
+  + mastery(state, skill_tag)
+  + recommend(user_id, state, target_skill, top_k)
+  + score_items(user_id, state, target_skill, items)
+}
+class LLMGenerator {
+  + generate(context: GenerationContext): dict
+  - _build_prompt(context)
+  - _validate_response(...)
+}
+class GenerationContext {
+  + retrieved_docs
+  + candidate_tasks
+  + learner_state
+  + constraints
+}
+class SocraticTutor {
+  + start(generation, max_steps = 4): SocraticSession
+  + submit(session, score): dict
+}
+class SocraticSession {
+  question, follow_up_questions
+  turn_index, hint_level, attempts
+  complete
+}
+class FeedbackLoop {
+  + grader(task, answer): GradingResult
+  + submit(user_id, event_id, task, response, rt_ms)
+}
+class PriorFeedbackLoop
+class DatabaseStateStore {
+  + get(user_id): LearnerState
+  + apply_canonical_event(...)
+}
+class ServiceDatabase {
+  + engine: SQLAlchemy Engine
+  + add_decision(...)
+}
+
+ServiceEngine *-- V2Pipeline
+ServiceEngine *-- SocraticTutor
+ServiceEngine --> ServiceDatabase
+V2Pipeline *-- V2Content
+V2Pipeline *-- ServingParams
+V2Pipeline *-- LtrRetriever
+V2Pipeline *-- V2Recommender
+V2Pipeline *-- LLMGenerator
+V2Pipeline *-- PriorFeedbackLoop
+V2Pipeline --> DatabaseStateStore
+LLMGenerator ..> GenerationContext
+SocraticTutor ..> SocraticSession
+FeedbackLoop <|-- PriorFeedbackLoop
+PriorFeedbackLoop --> DatabaseStateStore
+DatabaseStateStore --> ServiceDatabase
+@enduml

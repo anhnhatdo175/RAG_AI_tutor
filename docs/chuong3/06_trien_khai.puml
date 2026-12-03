@@ -1,0 +1,34 @@
+@startuml 06_trien_khai
+' Mục 3.3: sơ đồ triển khai của bản demo (Docker Desktop trên một máy, LLM trên Kaggle).
+!include _style.iuml
+
+actor "Trình duyệt\n(giáo viên, học sinh)" as BR
+
+node "Máy demo (Docker Desktop)" {
+  node "moodle-docker" {
+    node "webserver\n(php-apache 8.3, Moodle 5.3)" as WEB {
+      artifact "plugin local_aitutor" as PLG
+    }
+    database "PostgreSQL\n(CSDL Moodle)" as MDB
+  }
+  node "deploy (docker compose)" {
+    node "service\n(FastAPI + uvicorn, Python 3.11)\ncổng 8800 → 8000" as SVC {
+      artifact "lmsrag.service\n(app, engine, models_v2)" as CODE
+      artifact "artifacts v2 (chỉ đọc):\ncorpus_chunks.jsonl (14.931 chunk)\nexercise_bank_v2.jsonl (3.956 bài)\nb3_ltr.txt, service_v2.json" as ART
+    }
+    database "PostgreSQL 16\n(rag_ai_tutor: 10 bảng)" as SDB
+  }
+}
+
+cloud "Kaggle (GPU T4)" {
+  node "Ollama\nqwen3:8b" as OLL
+}
+cloud "cloudflared\n(trycloudflare)" as TUN
+
+BR --> WEB : HTTP
+WEB --> MDB : SQL
+PLG --> SVC : REST JSON, Bearer token\nhttp://host.docker.internal:8800
+SVC --> SDB : SQLAlchemy / psycopg
+SVC --> TUN : OLLAMA_BASE_URL (HTTPS)
+TUN --> OLL : /api/generate
+@enduml

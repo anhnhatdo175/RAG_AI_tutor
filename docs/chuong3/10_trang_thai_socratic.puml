@@ -1,0 +1,18 @@
+@startuml 10_trang_thai_socratic
+' Mục 3.3: máy trạng thái Socratic (lmsrag/layer5_generation/socratic.py, max_steps = 4).
+!include _style.iuml
+
+[*] --> DangHoi : start(generation)\nmode = socratic, status = ok
+state "Đang hỏi bước k" as DangHoi : câu hỏi hiện tại\nattempts < max_steps
+state "Gợi ý" as GoiY : gợi ý cấp hint_level\n(không chứa đáp án)
+state "Đúng, kết thúc" as Dung : status = correct
+state "Hết lượt" as HetLuot : status = limit_reached
+
+DangHoi --> DangHoi : đúng, còn câu hỏi tiếp\n[attempts < 4] / next_step
+DangHoi --> Dung : đúng, hết câu hỏi
+DangHoi --> GoiY : sai [attempts < 4] / hint
+GoiY --> DangHoi : học sinh trả lời lại
+DangHoi --> HetLuot : attempts = 4
+Dung --> [*]
+HetLuot --> [*]
+@enduml
