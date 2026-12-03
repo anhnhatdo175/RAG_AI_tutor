@@ -108,7 +108,7 @@ function local_aitutor_mastery_cell(float $mastery, int $attempts): string {
     if ($colour === 'warning') {
         $text = 'text-dark';
     }
-    // An unpractised skill reads the neutral 0.5 of the service: shown faded.
+    // An unpractised skill reads the service's starting mastery (the skill prior): shown faded.
     $style = $attempts > 0 ? '' : 'opacity: 0.45';
     return html_writer::span(format_float($mastery, 2), "badge bg-{$colour} {$text}", ['style' => $style,
         'title' => get_string('attemptscount', 'local_aitutor', $attempts)]) .

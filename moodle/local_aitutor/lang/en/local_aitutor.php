@@ -117,7 +117,7 @@ $string['backtolist'] = 'Back to the task list';
 $string['nolearners'] = 'No learner in this course.';
 $string['viewprofile'] = 'View profile';
 $string['totalattempts'] = 'Answers graded by the service: {$a}';
-$string['coldstart'] = 'No answer yet: every skill starts at mastery 0.5.';
+$string['coldstart'] = 'No answer yet: every skill starts at its average mastery (0.5 where the service has none).';
 $string['weakskills'] = 'Weak skills';
 $string['strongskills'] = 'Strong skills';
 $string['mastery'] = 'Mastery';
@@ -158,7 +158,7 @@ $string['recommendednext'] = 'Recommended next tasks';
 $string['recommended_help'] = 'The open tasks the service ranks first for your current mastery: tasks a little above your level (zone of proximal development) and with a likely success near 70% come first.';
 $string['norecommendation'] = 'Personal recommendations are not available right now; the tasks are listed in the order they were given.';
 $string['rankreason'] = 'mastery of {$a->skill} {$a->mastery}, task difficulty {$a->difficulty} (Δ = {$a->delta}), predicted chance of success {$a->phat}.';
-$string['rankcoldstart'] = 'No answer yet, so mastery starts at 0.5.';
+$string['rankcoldstart'] = 'No answer yet, so mastery starts at the average of the skill.';
 $string['zpd_in'] = 'Right level';
 $string['zpd_near'] = 'Close to your level';
 $string['zpd_stretch'] = 'A stretch';
@@ -201,7 +201,7 @@ $string['tutorstatus_limit_reached'] = 'End of the dialogue';
 
 // Class overview (profile page, teachers).
 $string['classoverview'] = 'Class overview';
-$string['classoverview_help'] = 'Mastery of each learner on the skills of this course\'s tasks, from the service. Faded values are skills a learner has not practised yet (neutral 0.5); ×n is the number of graded answers.';
+$string['classoverview_help'] = 'Mastery of each learner on the skills of this course\'s tasks, from the service. Faded values are skills a learner has not practised yet (the average of the skill); ×n is the number of graded answers.';
 $string['classmean'] = 'Class mean';
 $string['nooverview'] = 'The class overview is not available: {$a}';
 $string['attemptscount'] = '{$a} graded answer(s)';

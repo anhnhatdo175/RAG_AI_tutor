@@ -66,14 +66,20 @@ def ema_mastery(rows: pd.DataFrame, alpha: float, prior: float) -> float:
 
 
 class Featurizer:
-    def __init__(self, chunks: pd.DataFrame, worked: pd.DataFrame, history: pd.DataFrame, seed: int):
+    """Features of (query, chunk) pairs. ``popularity`` (history answers per ``khan_slug``) can stand in for
+    ``history``: the service keeps those counts in a small file instead of loading the Junyi log."""
+
+    def __init__(self, chunks: pd.DataFrame, worked: pd.DataFrame, history: pd.DataFrame | None, seed: int,
+                 popularity: pd.Series | None = None):
         self.w = worked.reset_index(drop=True)
         stop = P.english_stop_words()
         self.stop = stop
         self.bm = P.BM25([P.tokenize(t, stop) for t in self.w["text"]])
         self.lsa = LsaEmbedder(dim=256, seed=seed).fit(chunks["text"].tolist())
         self.v = self.lsa.encode(self.w["text"].tolist())
-        pop = history["khan_slug"].dropna().value_counts()
+        if popularity is None and history is None:
+            raise ValueError("Featurizer needs the history rows or the template popularity")
+        pop = popularity if popularity is not None else history["khan_slug"].dropna().value_counts()
         self.log_pop = np.log1p(self.w["khan_slug"].map(pop).fillna(0).to_numpy(dtype=float))
         e = pd.to_numeric(self.w.get("p_correct_hist"), errors="coerce").to_numpy(dtype=float)
         self.e = np.clip(np.where(np.isnan(e), 1 - self.w["difficulty"].to_numpy(dtype=float), e), 0.02, 0.98)

@@ -67,10 +67,26 @@ class client {
     /**
      * GET /health (no token).
      *
+     * @param int|null $timeout seconds, instead of the timeout setting
      * @return array
      */
-    public function health(): array {
-        return $this->request('GET', '/health', null, false);
+    public function health(?int $timeout = null): array {
+        return $this->request('GET', '/health', null, false, $timeout);
+    }
+
+    /**
+     * Whether /generate uses the grade field: the v1 service does, the v2 service (final-config models,
+     * whose corpus has no grade band) ignores it. True when the service cannot be asked, so the field
+     * is hidden only when the service says it is not used.
+     *
+     * @return bool
+     */
+    public function uses_grade(): bool {
+        try {
+            return ($this->health(5)['models'] ?? 'v1') === 'v1';
+        } catch (client_exception $e) {
+            return true;
+        }
     }
 
     /**

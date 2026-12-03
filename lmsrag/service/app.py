@@ -177,7 +177,7 @@ def create_app(
             latency_ms=elapsed_ms,
         )
         request.state.decision_recorded = True
-        return HealthResponse(status="ok")
+        return HealthResponse(status="ok", models=active_engine.models_version)
 
     @app.post(
         "/recommend",

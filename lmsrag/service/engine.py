@@ -37,6 +37,22 @@ from lmsrag.service.db import (
 CITATION_EXCERPT_CHARS = 400
 
 
+def delta_zpd_band(delta: float) -> str:
+    """Band of the v1 rule (Bảng 2.4): Δ = difficulty - mastery in [0.05, 0.30] is in the zone. The v2 ranker
+    names its band from p_hat instead (``models_v2.zpd_band``)."""
+    if 0.05 <= delta <= 0.30:
+        return "in"
+    if -0.10 <= delta < 0.05:
+        return "near"
+    if 0.30 < delta <= 0.50:
+        return "stretch"
+    return "easy" if delta < -0.10 else "hard"
+
+
+def _optional_float(value: Any) -> float | None:
+    return None if value is None else float(value)
+
+
 class ServiceNotFoundError(LookupError):
     """A requested task or assignment does not exist."""
 
@@ -90,16 +106,41 @@ class ServiceEngine:
         database: ServiceDatabase,
         learner_id_salt: str,
     ) -> "ServiceEngine":
+        """Serve the models named by ``SERVICE_MODELS``: ``v2`` (default, ``lmsrag.service.models_v2``) or ``v1``."""
+        models = os.getenv("SERVICE_MODELS", "v2").strip().lower()
         state_store = DatabaseStateStore(database)
-        pipeline = LearningPipeline.from_artifacts(
-            state_store=state_store,
-            initialize_state_snapshot=False,
-            task_database=os.getenv(
-                "SERVICE_TASK_DATABASE",
-                str(config.ART / "service_issued_tasks.sqlite"),
-            ),
-        )
+        if models == "v2":
+            from lmsrag.service.models_v2 import V2Pipeline
+
+            pipeline = V2Pipeline.from_artifacts(state_store=state_store)
+        elif models == "v1":
+            pipeline = LearningPipeline.from_artifacts(
+                state_store=state_store,
+                initialize_state_snapshot=False,
+                task_database=os.getenv(
+                    "SERVICE_TASK_DATABASE",
+                    str(config.ART / "service_issued_tasks.sqlite"),
+                ),
+            )
+        else:
+            raise ValueError("SERVICE_MODELS must be v1 or v2")
         return cls(database, pipeline, learner_id_salt)
+
+    @property
+    def models_version(self) -> str:
+        return str(self.pipeline.models_version)
+
+    def _query_vector(self, text: str) -> Any:
+        """Query vector for the Layer 4 ranker; v2 ranks without one (its pipeline has no encoder)."""
+        if self.pipeline.encoder is None:
+            return None
+        return self.pipeline.encoder.encode_queries([text])[0]
+
+    def _mastery(self, state: LearnerState, skill_tag: str) -> float:
+        """Current mastery of a skill; an unpractised skill reads the pipeline's prior (v1: 0.5)."""
+        if skill_tag in state.canonical_M:
+            return float(state.canonical_M[skill_tag])
+        return float(self.pipeline.skill_prior(skill_tag))
 
     def close(self) -> None:
         self.pipeline.close()
@@ -235,10 +276,8 @@ class ServiceEngine:
         ranking_ms = 0.0
         ranked: list[tuple[float, dict[str, Any], list[dict[str, str]]]] = []
         for subject, grade, skill in groups:
-            query = skill.replace("-", " ")
             stage_started = time.perf_counter()
-            vectors = self.pipeline.encoder.encode_queries([query])
-            query_vector = vectors[0]
+            query_vector = self._query_vector(skill.replace("-", " "))
             query_ms += (time.perf_counter() - stage_started) * 1000
 
             stage_started = time.perf_counter()
@@ -257,11 +296,17 @@ class ServiceEngine:
                 ranked.append((float(item["ranking_score"]), item, citations))
 
         ranked.sort(key=lambda result: result[0], reverse=True)
+        # An exercise with several skill tags can come back under each skill: keep its best place.
+        unique: dict[str, tuple[float, dict[str, Any], list[dict[str, str]]]] = {}
+        for result in ranked:
+            unique.setdefault(str(result[1]["item_id"]), result)
+        ranked = list(unique.values())
         response = []
         cited_chunks: list[dict[str, str]] = []
         scores: dict[str, Any] = {}
-        reasons: dict[str, Any] = {}
+        reasons: dict[str, Any] = {"models": self.models_version}
         for score, item, citations in ranked[:k]:
+            band = item.get("zpd_band") or delta_zpd_band(float(item["difficulty"]) - float(item["mastery"]))
             response.append({
                 "item_id": str(item["item_id"]),
                 "skill_tag": str(item["skill_tag"]),
@@ -273,7 +318,8 @@ class ServiceEngine:
                     "mastery": float(item["mastery"]),
                     "p_hat": float(item["cf_predicted_success"]),
                     "zpd_score": float(item["zpd_score"]),
-                    "cf_score": float(item["cf_score"]),
+                    "zpd_band": band,
+                    "cf_score": _optional_float(item.get("cf_score")),
                     "cold_start": state.n == 0,
                 },
                 "citations": citations,
@@ -284,7 +330,8 @@ class ServiceEngine:
                 "mastery": item["mastery"],
                 "p_hat": item["cf_predicted_success"],
                 "zpd_score": item["zpd_score"],
-                "cf_score": item["cf_score"],
+                "zpd_band": band,
+                "cf_score": item.get("cf_score"),
                 "mastery_source": item["mastery_source"],
             }
 
@@ -371,7 +418,7 @@ class ServiceEngine:
         scored: list[dict[str, Any]] = []
         for skill in sorted(by_skill):
             stage_started = time.perf_counter()
-            query_vector = self.pipeline.encoder.encode_queries([skill.replace("-", " ")])[0]
+            query_vector = self._query_vector(skill.replace("-", " "))
             query_ms += (time.perf_counter() - stage_started) * 1000
             stage_started = time.perf_counter()
             scored.extend(self.pipeline.recommender.score_items(
@@ -394,10 +441,11 @@ class ServiceEngine:
                 "mastery_source": str(item["mastery_source"]),
                 "delta": float(item["delta"]),
                 "zpd_score": float(item["zpd_score"]),
+                "zpd_band": item.get("zpd_band") or delta_zpd_band(float(item["delta"])),
                 "p_hat": float(item["cf_predicted_success"]),
-                "cf_score": float(item["cf_score"]),
-                "semantic_score": float(item["semantic_score"]),
-                "profile_score": float(item["profile_score"]),
+                "cf_score": _optional_float(item.get("cf_score")),
+                "semantic_score": _optional_float(item.get("semantic_score")),
+                "profile_score": _optional_float(item.get("profile_score")),
                 "cold_start": state.n == 0,
             },
         } for item in scored[:k]]
@@ -411,6 +459,7 @@ class ServiceEngine:
             retrieved_chunks=[],
             scores={item["task_id"]: item["score"] for item in ranked},
             reasons={
+                "models": self.models_version,
                 "candidates": len(wanted),
                 "skipped": len(skipped),
                 **{item["task_id"]: item["reason"] for item in ranked},
@@ -429,6 +478,8 @@ class ServiceEngine:
         difficulty: float,
         requested_grade: str | None,
     ) -> str:
+        if not self.pipeline.uses_grade:
+            requested_grade = None  # v2: the corpus has no school grade
         candidates = [
             item for item in self.pipeline.recommender.exercise_bank
             if item.get("mapping_status") == "mapped"
@@ -567,6 +618,7 @@ class ServiceEngine:
                 retrieved_chunks=citations,
                 scores={},
                 reasons={
+                    "models": self.models_version,
                     "status": status,
                     "failure": failure,
                     "target_difficulty": difficulty,
@@ -762,7 +814,7 @@ class ServiceEngine:
 
         state_before = self.state_store.get(runtime_id) or LearnerState(runtime_id)
         mastery_before = {
-            task_row["skill_tag"]: float(state_before.canonical_M.get(task_row["skill_tag"], 0.5))
+            task_row["skill_tag"]: self._mastery(state_before, task_row["skill_tag"])
         }
         issued_task = {
             "item_id": task_row["item_id"],
@@ -802,9 +854,7 @@ class ServiceEngine:
             feedback_ms = (time.perf_counter() - feedback_started) * 1000
             state_after = result["state"]
             mastery_after = {
-                task_row["skill_tag"]: float(
-                    state_after.canonical_M.get(task_row["skill_tag"], 0.5)
-                )
+                task_row["skill_tag"]: self._mastery(state_after, task_row["skill_tag"])
             }
             score = float(result["score"])
             response = {
@@ -859,11 +909,10 @@ class ServiceEngine:
             if item.get("mapping_status") == "mapped"
         }
 
-    @staticmethod
-    def _state_summary(state: LearnerState, skills: set[str]) -> dict[str, Any]:
+    def _state_summary(self, state: LearnerState, skills: set[str]) -> dict[str, Any]:
         return {
             "mastery": {
-                skill: float(state.canonical_M.get(skill, 0.5))
+                skill: self._mastery(state, skill)
                 for skill in sorted(skills)
             },
             "variance": 0.25 if state.n == 0 else float(state.sigma ** 2),
@@ -876,7 +925,7 @@ class ServiceEngine:
     def profiles(self, user_ids: list[str | int], skills: list[str] | None) -> list[dict[str, Any]]:
         """Mastery summaries of several learners at once, e.g. a class overview for the teacher.
 
-        ``skills`` restricts the mastery map to those skills (unpractised ones read 0.5, as in
+        ``skills`` restricts the mastery map to those skills (unpractised ones read the skill prior, as in
         ``profile``); without it every mapped or practised skill is returned.
         """
         started = time.perf_counter()

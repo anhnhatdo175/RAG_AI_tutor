@@ -1,0 +1,33 @@
+{
+  "sheet": "socratic",
+  "split": "eval",
+  "items": 60,
+  "rubric": "v1",
+  "data_seed": 2026,
+  "raters": [
+    "nguoi1",
+    "nguoi2"
+  ],
+  "per_condition": {
+    "C1": 20,
+    "C2": 20,
+    "C3": 20
+  },
+  "sources": {
+    "C1_seed0.jsonl": "d7e0f6528cd26984",
+    "C1_seed1.jsonl": "a485dbd062fe2e41",
+    "C1_seed2.jsonl": "59e61e2e71508ada",
+    "C1_seed3.jsonl": "ba4030d8c2e135e2",
+    "C1_seed4.jsonl": "6843790db6224db7",
+    "C2_seed0.jsonl": "4ce68f598ec86c41",
+    "C2_seed1.jsonl": "1cd62a21b7a78ac2",
+    "C2_seed2.jsonl": "55940d6421b30ca7",
+    "C2_seed3.jsonl": "8162278bb686f2c5",
+    "C2_seed4.jsonl": "3e18d41a9a11f1b8",
+    "C3_seed0.jsonl": "23e0a1c032bee261",
+    "C3_seed1.jsonl": "5298c4d9eb9296dc",
+    "C3_seed2.jsonl": "5515645c949f84e1",
+    "C3_seed3.jsonl": "5a1fdef3ed62f52d",
+    "C3_seed4.jsonl": "3ad8fd800cef9227"
+  }
+}

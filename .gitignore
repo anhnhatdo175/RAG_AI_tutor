@@ -28,3 +28,7 @@ Thumbs.db
 !output/.gitkeep
 
 adaptiverag\skill_builder_data.csv
+
+# P3-04 eval rater sheets hold the eval problems and answer keys: kept out of the public repo (SHA-256 in d_socratic_BIEN_BAN.md)
+lmsrag/data/labels/d_difficulty_eval_nguoi*.csv
+lmsrag/data/labels/d_socratic_eval_nguoi*.csv

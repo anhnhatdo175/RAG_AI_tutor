@@ -18,11 +18,15 @@ class RecommendRequest(APIModel):
     k: int = Field(default=5, ge=1, le=50)
 
 
+ZpdBand = Literal["in", "near", "stretch", "easy", "hard"]
+
+
 class RecommendationReason(APIModel):
     mastery: float
     p_hat: float
     zpd_score: float
-    cf_score: float
+    zpd_band: ZpdBand
+    cf_score: float | None = None
     cold_start: bool
 
 
@@ -99,14 +103,16 @@ class RankTasksRequest(APIModel):
 
 
 class TaskRankReason(APIModel):
+    """Why a task got its place. v2 orders by p_hat alone, so its CF, semantic and profile terms are null."""
     mastery: float
     mastery_source: str
     delta: float
     zpd_score: float
+    zpd_band: ZpdBand
     p_hat: float
-    cf_score: float
-    semantic_score: float
-    profile_score: float
+    cf_score: float | None = None
+    semantic_score: float | None = None
+    profile_score: float | None = None
     cold_start: bool
 
 
@@ -244,3 +250,4 @@ class SyncResponse(APIModel):
 
 class HealthResponse(APIModel):
     status: Literal["ok"]
+    models: str  # "v2" (final-config models) or "v1" (SERVICE_MODELS=v1)

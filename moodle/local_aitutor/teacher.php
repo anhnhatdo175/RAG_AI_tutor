@@ -91,13 +91,15 @@ if ($action === 'edit' && $taskid !== '') {
 }
 
 // Generate tasks.
-$generateform = new generate_form(new moodle_url('/local/aitutor/teacher.php'));
+$generateform = new generate_form(new moodle_url('/local/aitutor/teacher.php'), [
+    'showgrade' => !$client || $client->uses_grade(),
+]);
 $generateform->set_data(['courseid' => $course->id]);
 if (($data = $generateform->get_data()) && $client) {
     core_php_time_limit::raise(900);
     try {
         $tasks = $client->generate((int)$USER->id, (int)$course->id, trim((string)$data->skilltag),
-            store::difficulty_for_level((int)$data->level), (int)$data->count, trim((string)$data->grade),
+            store::difficulty_for_level((int)$data->level), (int)$data->count, trim((string)($data->grade ?? '')),
             (string)($data->mode ?? 'practice'));
         $review = 0;
         foreach ($tasks as $task) {
