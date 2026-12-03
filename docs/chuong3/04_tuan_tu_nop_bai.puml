@@ -1,0 +1,60 @@
+@startuml 04_tuan_tu_nop_bai
+' Mục 3.2: học sinh xem bài được gợi ý, nộp bài, dịch vụ chấm và cập nhật mastery.
+!include _style.iuml
+autonumber
+hide footbox
+
+actor "Học sinh" as HS
+box "Moodle" #White
+  participant "practice.php" as PP
+  participant "client.php" as CL
+end box
+box "Dịch vụ REST (FastAPI)" #White
+  participant "ServiceEngine" as ENG
+  participant "V2Recommender" as REC
+  participant "PriorFeedbackLoop" as FB
+  database "PostgreSQL" as DB
+end box
+
+HS -> PP : mở trang luyện tập
+PP -> CL : rank_tasks(user, task_ids đã duyệt, k)
+CL -> ENG : POST /tasks/rank
+ENG -> DB : đọc mastery_state
+ENG -> REC : score_items: p̂ hiệu chỉnh, |p̂ − 0,7|, vùng ZPD [0,5; 0,8]
+REC --> ENG : thứ tự bài + lý do (mastery, p̂, nhãn ZPD)
+ENG --> PP : bài xếp hạng kèm lý do
+PP --> HS : danh sách bài và lý do giao bài
+
+HS -> PP : mở một bài
+PP -> CL : get_task(task_id)
+CL -> ENG : GET /tasks/{id}
+ENG --> PP : đề, gợi ý, chunk trích dẫn (không có đáp án)
+HS -> PP : nhập đáp án
+PP -> CL : submit(user, task, answer, idempotency_key, rt_ms)
+CL -> ENG : POST /submit
+
+ENG -> DB : task đã approved và giao cho khóa active?
+alt chưa duyệt / chưa giao
+  ENG --> CL : 409 Conflict
+else hợp lệ
+  ENG -> DB : INSERT submissions ... ON CONFLICT DO NOTHING
+  alt cùng khóa idempotency, đã xử lý
+    ENG --> CL : trả lại kết quả cũ\n(không cập nhật mastery lần hai)
+  else cùng khóa, khác nội dung
+    ENG --> CL : 409 Conflict
+  else lượt mới
+    ENG -> FB : grader(task, answer) so với answer_key
+    alt cần giáo viên xem
+      ENG --> CL : needs_review, mastery giữ nguyên
+    else chấm được
+      FB -> FB : EMA α = 0,1 (khởi đầu từ prior Junyi)
+      FB -> DB : UPDATE mastery_state,\nINSERT applied_feedback_events
+      ENG -> DB : UPDATE submissions (score, mastery trước/sau)
+      ENG -> DB : INSERT decision_log (grading, feedback ms)
+      ENG --> CL : graded, đúng/sai, mastery trước → sau
+    end
+  end
+end
+CL --> PP : kết quả
+PP --> HS : đúng/sai, phản hồi, mastery mới
+@enduml

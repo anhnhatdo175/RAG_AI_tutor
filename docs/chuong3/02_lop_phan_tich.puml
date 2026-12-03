@@ -1,0 +1,68 @@
+@startuml 02_lop_phan_tich
+' Mục 3.2: lớp thực thể pha phân tích (khái niệm nghiệp vụ, chưa gắn công nghệ).
+!include _style.iuml
+
+class "Người học" as Learner {
+  mã giả danh (HMAC)
+  ngày tạo
+}
+class "Hồ sơ năng lực" as Mastery {
+  mastery theo kỹ năng
+  số lượt theo kỹ năng
+  phiên bản
+}
+class "Kỹ năng" as Skill {
+  mã kỹ năng
+  mastery khởi đầu (prior Junyi)
+}
+class "Bài trong ngân hàng" as Exercise {
+  mã bài
+  độ khó, mức
+  tỷ lệ đúng lịch sử
+}
+class "Tài liệu chuẩn (chunk)" as Chunk {
+  mã chunk, mã tài liệu
+  nguồn (GSM8K, MATH, Khan)
+  nội dung bài giải mẫu
+}
+class "Nhiệm vụ" as Task {
+  đề bài, gợi ý
+  đáp án (chỉ lưu ở dịch vụ)
+  độ khó mục tiêu
+  chế độ: luyện tập / Socratic
+  trạng thái
+}
+class "Giao bài cho khóa" as Assignment {
+  khóa học (giả danh)
+  giáo viên (giả danh)
+  trạng thái
+}
+class "Lượt nộp" as Submission {
+  khóa idempotency
+  đáp án, điểm
+  mastery trước / sau
+}
+class "Lượt hội thoại Socratic" as Turn {
+  phiên, thứ tự lượt
+  vai: học sinh / trợ giảng
+  nội dung
+}
+class "Nhật ký quyết định" as Decision {
+  endpoint
+  tài liệu, điểm, lý do
+  độ trễ từng tầng
+}
+
+Learner "1" -- "1" Mastery : có
+Mastery "*" -- "*" Skill : theo
+Exercise "*" -- "1..*" Skill : gắn
+Chunk "*" -- "1..*" Skill : gắn
+Task "*" -- "1" Exercise : sinh từ bài gốc
+Task "*" -- "1..5" Chunk : trích dẫn
+Task "1" -- "*" Assignment : giao cho
+Learner "1" -- "*" Submission : nộp
+Submission "*" -- "1" Task : cho
+Learner "1" -- "*" Turn : hỏi đáp
+Turn "*" -- "1" Task : về
+Decision "*" -- "0..1" Learner : ghi cho
+@enduml

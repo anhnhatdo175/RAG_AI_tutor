@@ -1,0 +1,45 @@
+@startuml 01_use_case
+' Mục 3.1: biểu đồ use case tổng quát của trợ giảng AI tích hợp Moodle.
+!include _style.iuml
+left to right direction
+
+actor "Học sinh" as HS
+actor "Giáo viên" as GV
+actor "Quản trị" as QT
+actor "Dịch vụ LLM\n(Ollama, qwen3:8b)" as LLM <<hệ ngoài>>
+actor "Cron Moodle" as CRON <<hệ ngoài>>
+
+rectangle "Trợ giảng AI trong Moodle (plugin local_aitutor + dịch vụ REST)" {
+  usecase "Cấu hình kết nối dịch vụ\n(URL, token, chuỗi băm id)" as UC_CFG
+  usecase "Phân quyền manage / practice" as UC_CAP
+  usecase "Sinh nhiệm vụ theo ràng buộc\n(kỹ năng, mức khó, số bài, chế độ)" as UC_GEN
+  usecase "Duyệt, sửa hoặc từ chối nhiệm vụ" as UC_REV
+  usecase "Xem tổng quan năng lực lớp" as UC_CLASS
+  usecase "Xem danh sách bài được gợi ý" as UC_LIST
+  usecase "Làm bài và nộp đáp án" as UC_SUB
+  usecase "Xem kết quả và mastery mới" as UC_RES
+  usecase "Hội thoại Socratic" as UC_SOC
+  usecase "Xem hồ sơ năng lực" as UC_PROF
+  usecase "Đồng bộ lượt làm quiz (/sync)" as UC_SYNC
+  usecase "Truy xuất tài liệu chuẩn\n(adaptive_ltr)" as UC_RAG
+  usecase "Chấm bài và cập nhật mastery" as UC_GRADE
+}
+
+QT --> UC_CFG
+QT --> UC_CAP
+GV --> UC_GEN
+GV --> UC_REV
+GV --> UC_CLASS
+HS --> UC_LIST
+HS --> UC_SUB
+HS --> UC_SOC
+HS --> UC_PROF
+UC_SUB ..> UC_RES : <<include>>
+UC_SUB ..> UC_GRADE : <<include>>
+UC_SOC ..> UC_GRADE : <<include>>
+UC_GEN ..> UC_RAG : <<include>>
+UC_GEN --> LLM
+UC_SOC ..> UC_LIST : <<extend>>
+CRON --> UC_SYNC
+UC_SYNC ..> UC_GRADE : <<include>>
+@enduml

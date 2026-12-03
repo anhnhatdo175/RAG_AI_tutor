@@ -1,0 +1,50 @@
+@startuml 05_tuan_tu_socratic
+' Mục 3.2: một lượt hội thoại Socratic (POST /tutor).
+!include _style.iuml
+autonumber
+hide footbox
+
+actor "Học sinh" as HS
+box "Moodle" #White
+  participant "practice.php\n(tutor_form)" as PP
+  participant "client.php" as CL
+end box
+box "Dịch vụ REST (FastAPI)" #White
+  participant "ServiceEngine" as ENG
+  participant "SocraticTutor" as SOC
+  participant "Grader" as GR
+  database "PostgreSQL" as DB
+end box
+
+HS -> PP : gửi câu trả lời cho bước hiện tại
+PP -> CL : tutor(user, task, session, message)
+CL -> ENG : POST /tutor
+ENG -> DB : task approved và mode = socratic?
+alt không phải bài Socratic đã duyệt
+  ENG --> CL : 409 Conflict
+else hợp lệ
+  ENG -> DB : đọc các lượt cũ của phiên (tutor_turns)
+  ENG -> SOC : start(generation) rồi phát lại các lượt cũ
+  alt phiên đã kết thúc
+    ENG --> CL : 409 Conflict
+  else còn lượt
+    ENG -> GR : chấm câu trả lời so với answer_key
+    GR --> ENG : điểm 0 hoặc 1
+    ENG -> SOC : submit(session, score)
+    alt đúng, còn câu hỏi tiếp
+      SOC --> ENG : next_step + câu hỏi kế tiếp
+    else đúng, hết câu hỏi
+      SOC --> ENG : correct, kết thúc
+    else sai, còn lượt
+      SOC --> ENG : hint (gợi ý theo cấp, không lộ đáp án)
+    else đạt giới hạn 4 lượt
+      SOC --> ENG : limit_reached, kết thúc
+    end
+    ENG -> DB : INSERT tutor_turns (học sinh, trợ giảng)
+    ENG -> DB : INSERT decision_log
+    ENG --> CL : phản hồi của trợ giảng
+  end
+end
+CL --> PP : lưu local_aitutor_turn
+PP --> HS : câu hỏi tiếp / gợi ý / kết thúc
+@enduml

@@ -1,0 +1,42 @@
+' Shared look for the Chương 3 diagrams: black on white, Times New Roman, like the report.
+!pragma layout smetana
+skinparam backgroundColor white
+skinparam defaultFontName "Times New Roman"
+skinparam defaultFontSize 13
+skinparam shadowing false
+skinparam roundCorner 6
+skinparam ArrowColor black
+skinparam ArrowFontSize 11
+skinparam ActorBorderColor black
+skinparam ActorBackgroundColor white
+skinparam UsecaseBorderColor black
+skinparam UsecaseBackgroundColor white
+skinparam RectangleBorderColor black
+skinparam RectangleBackgroundColor white
+skinparam PackageBorderColor black
+skinparam PackageBackgroundColor white
+skinparam ClassBorderColor black
+skinparam ClassBackgroundColor white
+skinparam ClassHeaderBackgroundColor #F2F2F2
+skinparam ComponentBorderColor black
+skinparam ComponentBackgroundColor white
+skinparam NodeBorderColor black
+skinparam NodeBackgroundColor white
+skinparam DatabaseBorderColor black
+skinparam DatabaseBackgroundColor white
+skinparam ArtifactBorderColor black
+skinparam ArtifactBackgroundColor white
+skinparam StateBorderColor black
+skinparam StateBackgroundColor white
+skinparam NoteBorderColor black
+skinparam NoteBackgroundColor #F7F7F7
+skinparam SequenceLifeLineBorderColor black
+skinparam ParticipantBorderColor black
+skinparam ParticipantBackgroundColor white
+skinparam SequenceGroupBorderColor black
+skinparam SequenceGroupBackgroundColor #F2F2F2
+skinparam SequenceBoxBorderColor #888888
+skinparam SequenceBoxBackgroundColor white
+skinparam EntityBorderColor black
+skinparam EntityBackgroundColor white
+hide circle
