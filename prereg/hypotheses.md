@@ -4,6 +4,70 @@
 
 - Gold set đóng băng: `lmsrag/data/gold/gold_v1.csv`, SHA-256 `78c60f1d4119b6c7031572579b7d491b7cb6b876698b00f65e76b1c0577050a6` (tag `gold-v1`).
 
+## H1–H6 — Truy xuất, dự đoán, xếp hạng, mô phỏng
+
+**Thời điểm ghi (đọc trước khi dùng mục này).** Bảng giả thuyết dưới đây chép nguyên văn từ thẻ P2-10 của tài liệu
+"Kế hoạch v2 – Trợ giảng AI cho LMS" của nhóm, lập ngày 16–17/11/2026. Bảng chỉ được đưa vào repo ngày 03/12/2026,
+khi các bảng kết quả test đã có: `b3_gold_bootstrap.csv` (H1, H2), `c4_prediction_bootstrap_*.csv` (H3) và
+`b4_task_ranking_junyi2015.csv` (trung bình của H4, H5) từ 27/11; `c5_closed_loop_vs_fixed.csv` (H6) từ lần chạy
+world final ngày 02/12. Vì vậy mục này không có tag `prereg`, và không được coi là ghi trước trong repo. Bằng chứng
+ghi trước duy nhất là tài liệu kế hoạch; cần đối chiếu lịch sử phiên bản của tài liệu đó để xác nhận bảng không đổi
+sau ngày lập.
+
+| Mã | Giả thuyết | Dữ liệu, chỉ số | Tiêu chí kết luận | Họ Holm |
+| --- | --- | --- | --- | --- |
+| H1 | Adaptive RAG mới hơn Traditional RAG | Gold set, NDCG@5 | CI 95% của chênh lệch (bootstrap theo truy vấn) không chứa 0 sau hiệu chỉnh | truy xuất |
+| H2 | Adaptive RAG mới hơn Adaptive RAG cũ | Gold set, NDCG@5 | như trên | truy xuất |
+| H3a–c | EMA v2 hơn baseline tốt nhất trong BKT, PFA, AFM | Từng bộ log, AUC | CI theo người học không chứa 0 | dự đoán |
+| H4 | Hybrid mới hơn CF tốt nhất | Junyi test, NDCG@5 | CI theo người học không chứa 0 | xếp hạng |
+| H5 | Hybrid mới hơn CF tốt nhất với người học mới | Junyi test, k ≤ 2, NDCG@5 | như trên | xếp hạng |
+| H6 | Chính sách đề xuất trúng ZPD nhiều hơn chính sách độ khó cố định | Mô phỏng, từng quy tắc học | CI theo học sinh không chứa 0 | mô phỏng |
+
+Ghi thêm theo kế hoạch: mã SHA-256 của gold set ở mục trên; các YAML ở tag `final-config` (commit `7a81300`):
+
+| Tệp | SHA-256 |
+| --- | --- |
+| `configs/data.yaml` | `8139fca08d8c288faebf0918665106c98a1e0836491b44b8a749e23b06f39c6c` |
+| `configs/llm_eval.yaml` | `fee63bd8d07ea1e2f8068733b65eca74470d30457bb7be13b7a51f7e2b4575fb` |
+| `configs/sim.yaml` | `2c8557e03107e627a2efedb1448ed0ffff0196279ddcde0364fd9e6fa20d8540` |
+
+Mọi so sánh khác trong các bảng chỉ là mô tả, không dùng để kết luận.
+
+### Cách đọc từng giả thuyết trên bảng kết quả
+
+| Mã | Bảng | So sánh dùng để kết luận | Khác với kế hoạch |
+| --- | --- | --- | --- |
+| H1 | `b3_gold_bootstrap.csv`, `view = runs` | `adaptive_ltr` − `bge_ce`, NDCG@5 (`bge_ce` là Traditional RAG theo `lmsrag/retrieval/pool_runs.py`) | Holm của bảng gộp 10 so sánh (2 chỉ số × 5 cặp) thay vì chỉ H1, H2, nên chặt hơn |
+| H2 | như H1 | `adaptive_ltr` − `adaptive_old`, NDCG@5 | như H1 |
+| H3a–c | `c4_prediction_bootstrap_<bộ log>.csv` (ASSISTments 2009, 2012, Junyi) | `ema_skill+item` − từng mô hình `bkt`, `pfa`, `afm`, AUC | "Hơn baseline tốt nhất" đọc là hơn cả ba, nên không phải chọn baseline. Holm gộp mọi so sánh trong bảng của từng bộ log |
+| H4 | `b4_h4h5_bootstrap_junyi2015.csv`, dòng `H4` | `hybrid_ltr` − CF tốt nhất, NDCG@5, mọi học sinh test | Cách kiểm định chốt ngày 03/12, xem mục dưới |
+| H5 | như H4, dòng `H5` | như H4, học sinh cold-start, k ∈ {0, 1, 2} | như H4 |
+| H6 | `c5_closed_loop_vs_fixed.csv` | `proposed` − `fixed`, `zpd_hit_rate`, từng quy tắc học `flat`, `info`, `zpd` | Bảng chỉ có p bootstrap; Holm qua ba quy tắc tính khi báo cáo |
+
+### H4, H5: cách kiểm định, chốt ngày 03/12/2026 trước khi chạy lại test
+
+Lần chạy P2-06 (`python -m lmsrag.ranking.tasks --dataset junyi2015 --cold --sample-users 4000`) chỉ ghi trung bình
+trên test, chưa có khoảng tin cậy theo người học mà H4, H5 yêu cầu. Người viết mục này đã xem các trung bình đó.
+Các quy tắc dưới đây không dùng thêm số nào trên test, và mã ở `lmsrag/ranking/task_bootstrap.py`.
+
+1. **CF tốt nhất** chọn trên validation, bằng NDCG@10 (chỉ số mọi lựa chọn trên validation của P2-06 đã dùng).
+   Bước `select` chấm ItemKNN, ALS, BPR trên pha validation của `tasks.py` (huấn luyện trên `history`, ALS và BPR
+   với `data_seed`); LightGCN lấy NDCG@10 validation tốt nhất trong lượt chọn số epoch của chính nó
+   (`b4_lightgcn_choices_junyi2015.json`). Kết quả (`b4_h4h5_cf_choice_junyi2015.json`): ALS 0,23624, ItemKNN 0,23407,
+   LightGCN 0,19751, BPR 0,17058. CF tốt nhất là **ALS**.
+2. **Hybrid** là `hybrid_ltr`. Trên Junyi, λ đa dạng hóa chọn trên validation bằng 0, nên `hybrid_ltr_div` trùng nó.
+3. **Chạy lại test một lần** với đúng cấu hình P2-06 (cùng mẫu 4.000 người học, cùng LTR, λ và 5 seed) để giữ NDCG
+   của từng học sinh. Trung bình NDCG@10 theo mô hình phải khớp `b4_task_ranking_junyi2015.csv`; nếu không khớp thì
+   báo lại, không dùng kết quả.
+4. **H4:** với mỗi học sinh test, lấy trung bình 5 seed của NDCG@5 cho từng mô hình, rồi lấy hiệu `hybrid_ltr` − ALS.
+5. **H5:** học sinh cold-start là 20% học sinh test mà `tasks.py` rút bằng `data_seed`, chỉ giữ k sự kiện history
+   đầu. Với mỗi học sinh, lấy trung bình hiệu NDCG@5 (đã lấy trung bình seed) qua các k ∈ {0, 1, 2} mà học sinh có
+   bài mục tiêu.
+6. **Kiểm định:** 1.000 lần lấy mẫu lại học sinh có hoàn lại (`data_seed`), p hai phía
+   `min(1, 2 min(P(d ≤ 0), P(d ≥ 0)))`, Holm qua H4 và H5. Đạt khi hiệu dương và p Holm dưới 0,05, tức CI không chứa
+   0 sau hiệu chỉnh. Từng k riêng và
+   NDCG@10 ghi thêm trong cùng bảng như mô tả, không vào Holm.
+
 ## H7 — Đánh giá thành phần LLM
 
 Phương án Người 3 chọn ngày 29/11/2026, trước lần chạy `eval`. Kiểm định cả ba giả thuyết theo thiết kế P3-03 và dùng LLM-judge cho H7c, theo kết quả đối chiếu grounding trên `dev`.

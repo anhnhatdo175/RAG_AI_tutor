@@ -1,0 +1,15 @@
+{
+  "dataset": "junyi2015",
+  "phase": "validation",
+  "metric": "ndcg@10",
+  "val_ndcg@10": {
+    "itemknn": 0.23407,
+    "als": 0.23624,
+    "bpr": 0.17058,
+    "lightgcn": 0.19751
+  },
+  "best_cf": "als",
+  "n_learners": 2995,
+  "seed": 2026,
+  "sample_users": 4000
+}
