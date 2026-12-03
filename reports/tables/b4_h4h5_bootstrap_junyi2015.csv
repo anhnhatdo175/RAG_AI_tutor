@@ -1,0 +1,11 @@
+hypothesis,family,setting,metric,system,baseline,mean_a,mean_b,diff,ci_low,ci_high,p,cohen_dz,wins,ties,losses,n_learners,p_holm,significant_holm_0.05
+H4,xếp hạng,all,ndcg@5,hybrid_ltr,als,0.2675,0.17162,0.09588,0.08536,0.10722,0.0,0.32003,1107,1251,561,2919,0.0,True
+H5,xếp hạng,cold_k0+cold_k1+cold_k2,ndcg@5,hybrid_ltr,als,0.12282,0.06921,0.05361,0.04531,0.06249,0.0,0.42393,274,449,77,800,0.0,True
+mô tả,,cold_k0,ndcg@5,hybrid_ltr,als,0.12615,0.00137,0.12478,0.11014,0.1412,0.0,0.53684,237,559,4,800,,False
+mô tả,,cold_k1,ndcg@5,hybrid_ltr,als,0.12288,0.10737,0.01551,0.00739,0.02312,0.0,0.139,143,542,93,778,,False
+mô tả,,cold_k2,ndcg@5,hybrid_ltr,als,0.11763,0.10369,0.01394,0.00573,0.02127,0.0,0.1289,126,560,86,772,,False
+mô tả,,all,ndcg@10,hybrid_ltr,als,0.29234,0.20967,0.08268,0.07345,0.09215,0.0,0.33092,1275,941,703,2919,,False
+mô tả,,cold_k0,ndcg@10,hybrid_ltr,als,0.14214,0.00209,0.14005,0.125,0.15587,0.0,0.62476,325,470,5,800,,False
+mô tả,,cold_k1,ndcg@10,hybrid_ltr,als,0.14408,0.11914,0.02494,0.01744,0.03166,0.0,0.24752,239,409,130,778,,False
+mô tả,,cold_k2,ndcg@10,hybrid_ltr,als,0.13996,0.11934,0.02062,0.0131,0.02828,0.0,0.19661,226,417,129,772,,False
+mô tả,,cold_k0+cold_k1+cold_k2,ndcg@10,hybrid_ltr,als,0.14273,0.07833,0.0644,0.05565,0.07335,0.0,0.50445,373,327,100,800,,False
