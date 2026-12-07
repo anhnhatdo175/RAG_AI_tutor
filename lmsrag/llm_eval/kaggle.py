@@ -2,6 +2,10 @@
 
     python -m lmsrag.llm_eval.kaggle pack D:\\llm_eval_bundle.zip      # upload as a private Kaggle Dataset
     python -m lmsrag.llm_eval.kaggle unpack D:\\llm_runs.zip           # zip written by notebooks/kaggle/llm_eval.ipynb
+    python -m lmsrag.llm_eval.kaggle pack D:\\bundle.zip --config llm_eval_adaptive_old   # another run config
+
+With ``--config`` the bundle carries that config under the name ``configs/llm_eval.yaml`` (the name the notebook and
+``run.py`` read), and ``unpack`` writes into that config's ``runs_dir``.
 
 ``pack`` takes the Python package (no artifacts), ``configs/``, the request set, corpus v2 (``corpus_chunks.jsonl``,
 ``exercise_bank_v2.jsonl``) and the retrieval runs already made. The P2-06 retrieval model and the Junyi interactions
@@ -23,10 +27,10 @@ OUTPUT_NAME = re.compile(r"(C[1-3]_seed\d+(\.(solve|judge|models))?\.jsonl|retri
                          r"|retrieval_manifest\.json)")
 
 
-def bundle_files(data_config: str = "configs/data.yaml") -> list[Path]:
+def bundle_files(data_config: str = "configs/data.yaml", config: str = "llm_eval") -> list[Path]:
     cfg = load_config(REPO / data_config)
     out_root = REPO / cfg["output_dir"]
-    run_cfg = load_run_config()
+    run_cfg = load_run_config(config)
     files = [p for p in (REPO / "lmsrag").rglob("*.py") if "artifacts" not in p.parts and "__pycache__" not in p.parts]
     files += [p for p in (REPO / "configs").rglob("*") if p.is_file()]
     files += [REPO / "requirements.txt", run_cfg["requests"]]
@@ -42,18 +46,20 @@ def bundle_files(data_config: str = "configs/data.yaml") -> list[Path]:
     return files + needed + [p for p in optional if p.is_file()]
 
 
-def pack(dest: Path, data_config: str = "configs/data.yaml") -> list[str]:
+def pack(dest: Path, data_config: str = "configs/data.yaml", config: str = "llm_eval") -> list[str]:
     names = []
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
-        for path in bundle_files(data_config):
+        for path in bundle_files(data_config, config):
             name = path.relative_to(REPO).as_posix()
-            z.write(path, name)
+            if config != "llm_eval" and name == "configs/llm_eval.yaml":
+                continue  # replaced by the chosen run config below
+            z.write(path, "configs/llm_eval.yaml" if name == f"configs/{config}.yaml" else name)
             names.append(name)
     return names
 
 
-def unpack(src: Path) -> list[str]:
-    runs_dir = load_run_config()["runs_dir"]
+def unpack(src: Path, config: str = "llm_eval") -> list[str]:
+    runs_dir = load_run_config(config)["runs_dir"]
     rel_dir = runs_dir.resolve().relative_to(REPO.resolve()).as_posix()
     written = []
     with zipfile.ZipFile(src) as z:
@@ -75,8 +81,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("action", choices=["pack", "unpack"])
     ap.add_argument("path", type=Path)
     ap.add_argument("--data-config", default="configs/data.yaml")
+    ap.add_argument("--config", default="llm_eval", help="run config in configs/ (default llm_eval)")
     args = ap.parse_args(argv)
-    names = pack(args.path, args.data_config) if args.action == "pack" else unpack(args.path)
+    names = (pack(args.path, args.data_config, args.config) if args.action == "pack"
+             else unpack(args.path, args.config))
     print("\n".join(names))
     print(f"{len(names)} files")
     return 0

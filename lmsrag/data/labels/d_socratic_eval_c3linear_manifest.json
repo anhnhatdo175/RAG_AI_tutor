@@ -1,0 +1,21 @@
+{
+  "sheet": "socratic",
+  "split": "eval_c3linear",
+  "items": 20,
+  "rubric": "v1",
+  "data_seed": 2026,
+  "raters": [
+    "nguoi1",
+    "nguoi2"
+  ],
+  "per_condition": {
+    "C3": 20
+  },
+  "sources": {
+    "C3_seed0.jsonl": "e976ae6d5f67ed63",
+    "C3_seed1.jsonl": "a40e1d61a841b23f",
+    "C3_seed2.jsonl": "5988e035247cf4c5",
+    "C3_seed3.jsonl": "5bcb5dc0020dbee1",
+    "C3_seed4.jsonl": "b9feae5cf9ffe697"
+  }
+}
