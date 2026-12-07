@@ -853,3 +853,147 @@ def test_public_task_carries_mode_and_citations(service) -> None:
     approved = approve(client, socratic["task_id"]).json()["task"]
     assert approved["citations"] == socratic["citations"]
     assert client.get("/tasks/no-such-task", headers=headers()).status_code == 404
+
+
+class ScriptedReplies:
+    """Stand-in for the LLM of /tutor: returns the scripted raw replies in order and keeps every prompt."""
+
+    def __init__(self, *replies: str | Exception) -> None:
+        self.replies = list(replies)
+        self.prompts: list[str] = []
+
+    def __call__(self, prompt: str) -> str:
+        self.prompts.append(prompt)
+        reply = self.replies.pop(0) if self.replies else self.replies_exhausted()
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    @staticmethod
+    def replies_exhausted() -> str:
+        raise AssertionError("the tutor asked the LLM more often than scripted")
+
+
+def reply_json(message: str, contains_final_answer: bool = False) -> str:
+    import json
+
+    return json.dumps({"tutor_message": message, "contains_final_answer": contains_final_answer})
+
+
+@pytest.fixture
+def tutor_service():
+    """The service with a scripted LLM for /tutor; yields (client, database, set_replies)."""
+    raw_engine = create_engine(
+        "sqlite+pysqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    database = ServiceDatabase(raw_engine)
+    pipeline = FakePipeline(DatabaseStateStore(database))
+    script = ScriptedReplies()
+    service_engine = ServiceEngine(database, pipeline, LEARNER_SALT, reply_fn=script)
+    app = create_app(service_engine=service_engine, service_token=SERVICE_TOKEN)
+
+    def set_replies(*replies: str | Exception) -> ScriptedReplies:
+        script.replies = list(replies)
+        script.prompts.clear()
+        return script
+
+    with TestClient(app) as client:
+        yield client, database, set_replies
+    database.close()
+
+
+def tutor_turn(client, task_id: str, message: str, session: str = "s-llm"):
+    response = client.post("/tutor", headers=headers(), json={
+        "user_id": "learner-llm", "task_id": task_id, "session_id": session, "message": message,
+    })
+    assert_no_answer_key(response)
+    return response
+
+
+def tutor_reasons(database: ServiceDatabase) -> list[dict]:
+    with database.engine.connect() as connection:
+        return [row[0] for row in connection.execute(
+            select(decision_log.c.reasons).where(decision_log.c.endpoint == "tutor").order_by(decision_log.c.created_at)
+        )]
+
+
+def test_tutor_answers_a_wrong_step_with_the_llm_reply(tutor_service) -> None:
+    client, database, set_replies = tutor_service
+    task = generate_task(client, mode="socratic", teacher="teacher-llm")
+    assert approve(client, task["task_id"]).status_code == 200
+    script = set_replies(reply_json("Đúng là phép chia. Bạn chia số nào cho số nào?"),
+                         reply_json("Gần đúng rồi. Kết quả của phép chia đó là bao nhiêu?"))
+
+    first = tutor_turn(client, task["task_id"], "phép chia")
+    second = tutor_turn(client, task["task_id"], "chia 84 cho 2")
+
+    assert first.status_code == second.status_code == 200
+    assert first.json()["status"] == "hint" and first.json()["complete"] is False
+    assert first.json()["message"] == "Đúng là phép chia. Bạn chia số nào cho số nào?"
+    assert first.json()["hint"] is None  # the scripted hint is only the fallback
+    # The reply prompt is the evaluated one: it carries the dialogue so far and the learner's message.
+    assert '"student_message": "phép chia"' in script.prompts[0]
+    assert "What operation should you use?" in script.prompts[0]
+    assert "Đúng là phép chia. Bạn chia số nào cho số nào?" in script.prompts[1]
+    assert [reason["reply"] for reason in tutor_reasons(database)] == ["llm", "llm"]
+    with database.engine.connect() as connection:
+        stored = [row.content for row in connection.execute(
+            select(tutor_turns).where(tutor_turns.c.role == "assistant").order_by(tutor_turns.c.id))]
+    assert stored == ["Đúng là phép chia. Bạn chia số nào cho số nào?",
+                      "Gần đúng rồi. Kết quả của phép chia đó là bao nhiêu?"]
+
+
+def test_tutor_refuses_a_leaking_reply_and_falls_back_to_the_hint(tutor_service) -> None:
+    client, database, set_replies = tutor_service
+    task = generate_task(client, mode="socratic", teacher="teacher-leak")
+    assert approve(client, task["task_id"]).status_code == 200
+    script = set_replies(reply_json("Đáp án là 42."),                            # detector: leak
+                         reply_json("Bạn gần xong rồi.", contains_final_answer=True),  # model says it leaks
+                         "not json")
+
+    turn = tutor_turn(client, task["task_id"], "10")
+
+    assert turn.status_code == 200
+    assert len(script.prompts) == 3
+    assert turn.json()["status"] == "hint"
+    assert turn.json()["hint"] == "Check the arithmetic."
+    assert "42" not in turn.text
+    reason = tutor_reasons(database)[0]
+    assert reason["reply"] == "state_machine" and reason["reply_failure"] == "invalid_reply"
+
+
+def test_tutor_falls_back_at_once_when_the_llm_is_down(tutor_service) -> None:
+    client, database, set_replies = tutor_service
+    task = generate_task(client, mode="socratic", teacher="teacher-down")
+    assert approve(client, task["task_id"]).status_code == 200
+    script = set_replies(RuntimeError("Could not call Ollama"))
+
+    turn = tutor_turn(client, task["task_id"], "10")
+
+    assert turn.status_code == 200
+    assert len(script.prompts) == 1
+    assert turn.json()["hint"] == "Check the arithmetic."
+    assert tutor_reasons(database)[0]["reply_failure"] == "llm_error: RuntimeError"
+
+
+def test_tutor_ends_on_the_final_answer_or_the_turn_limit(tutor_service) -> None:
+    client, database, set_replies = tutor_service
+    task = generate_task(client, mode="socratic", teacher="teacher-end")
+    assert approve(client, task["task_id"]).status_code == 200
+
+    # The final answer after a reply ends the dialogue without another LLM call.
+    script = set_replies(reply_json("Hãy kiểm tra lại phép tính."))
+    assert tutor_turn(client, task["task_id"], "40").json()["status"] == "hint"
+    done = tutor_turn(client, task["task_id"], "42")
+    assert done.json()["status"] == "correct" and done.json()["complete"] is True
+    assert len(script.prompts) == 1
+    assert tutor_turn(client, task["task_id"], "42").status_code == 409
+
+    # Four wrong messages: three replies, then the limit (no LLM call on the last one).
+    script = set_replies(*(reply_json(f"Câu hỏi gợi mở {n}?") for n in range(3)))
+    statuses = [tutor_turn(client, task["task_id"], "1", session="s-limit").json()["status"] for _ in range(4)]
+    assert statuses == ["hint", "hint", "hint", "limit_reached"]
+    assert len(script.prompts) == 3
+    assert tutor_turn(client, task["task_id"], "1", session="s-limit").status_code == 409

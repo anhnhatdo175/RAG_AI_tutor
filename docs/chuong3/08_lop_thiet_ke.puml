@@ -38,10 +38,11 @@ class ServingParams {
   + prior(skill_tag): float
   + load(path): ServingParams
 }
-class LtrRetriever {
-  - featurizer: ltr.Featurizer
-  - scorer: LightGBM Booster
+class AdaptiveOldRetriever {
+  - vectors: BGE (service_v2_bge.npz)
+  - encoder: BGE ; reranker: cross-encoder
   + candidates(skill_tag)
+  + query_mastery(level, expected)
   + retrieve(skill_tag, mastery, level, exclude_doc_ids, k = 5)
 }
 class V2Recommender {
@@ -89,7 +90,7 @@ ServiceEngine *-- SocraticTutor
 ServiceEngine --> ServiceDatabase
 V2Pipeline *-- V2Content
 V2Pipeline *-- ServingParams
-V2Pipeline *-- LtrRetriever
+V2Pipeline *-- AdaptiveOldRetriever
 V2Pipeline *-- V2Recommender
 V2Pipeline *-- LLMGenerator
 V2Pipeline *-- PriorFeedbackLoop

@@ -13,7 +13,7 @@ box "Dịch vụ REST (FastAPI)" #White
   participant "app.py" as API
   participant "ServiceEngine" as ENG
   participant "V2Pipeline" as PIPE
-  participant "LtrRetriever" as RET
+  participant "AdaptiveOldRetriever" as RET
   participant "LLMGenerator" as GEN
   database "PostgreSQL" as DB
 end box
@@ -28,7 +28,7 @@ loop count lần
   ENG -> PIPE : prepare_activity(target_skill, target_difficulty,\nexclude_item_ids)
   PIPE -> PIPE : chọn bài gốc chưa dùng,\nđộ khó gần mục tiêu nhất
   PIPE -> RET : retrieve(skill, mastery, level,\nexclude_doc_ids = {bài gốc})
-  RET --> PIPE : top-5 chunk (template_order)
+  RET --> PIPE : top-5 chunk (BGE top-50, cross-encoder,\n0,35·ngữ nghĩa + 0,65·hồ sơ × ZPD)
   PIPE -> GEN : generate(GenerationContext)
   loop tối đa 3 lần nếu JSON sai schema
     GEN -> LLM : prompt + JSON schema

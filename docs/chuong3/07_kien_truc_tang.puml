@@ -20,7 +20,7 @@ package "Tầng 1–2: dữ liệu và kho tri thức (offline)" {
   component "corpus v2 + ngân hàng bài v2\n(lmsrag.corpus, layer1_data)" as L12
 }
 package "Tầng 3: truy xuất" {
-  component "LtrRetriever\n(adaptive_ltr, LightGBM LambdaMART,\ntemplate_order)" as L3
+  component "AdaptiveOldRetriever\n(adaptive_old: BGE + cross-encoder,\n0,35·ngữ nghĩa + 0,65·hồ sơ × ZPD, không CF)" as L3
 }
 package "Tầng 4: hồ sơ và xếp hạng" {
   component "V2Recommender\n(EMA α = 0,1, p̂ hiệu chỉnh,\nZPD [0,5; 0,8], mục tiêu 0,7)" as L4

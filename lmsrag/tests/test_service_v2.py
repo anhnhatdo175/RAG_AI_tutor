@@ -61,6 +61,35 @@ class LevelScorer:
         return -np.asarray(features)[:, 2]
 
 
+VOCAB = WORDS + ("student", "mastery", "unit", "level", "problem", "answer")
+
+
+class WordEncoder:
+    """Stands in for BGE: L2-normalised counts of a small vocabulary."""
+
+    @staticmethod
+    def encode(texts: list[str]) -> np.ndarray:
+        rows = np.array([[text.lower().count(word) for word in VOCAB] for text in texts], dtype="float32") + 0.01
+        return rows / np.linalg.norm(rows, axis=1, keepdims=True)
+
+    def encode_queries(self, texts: list[str]) -> np.ndarray:
+        return self.encode(texts)
+
+
+class OverlapReranker:
+    """Stands in for the cross-encoder: shared vocabulary words between query and document."""
+
+    @staticmethod
+    def score(query: str, documents: list[str]) -> list[float]:
+        q = {word for word in VOCAB if word in query.lower()}
+        return [float(sum(word in doc.lower() for word in q)) + 0.001 * len(doc) for doc in documents]
+
+
+def adaptive_old_retriever(content: M.V2Content) -> M.AdaptiveOldRetriever:
+    vectors = WordEncoder.encode(content.worked["text"].tolist())
+    return M.AdaptiveOldRetriever(content, vectors, WordEncoder(), OverlapReranker())
+
+
 class FakeGenerator:
     def __init__(self) -> None:
         self.contexts = []
@@ -104,11 +133,14 @@ class NoStates:
         return None
 
 
-def v2_pipeline(state_store=None) -> M.V2Pipeline:
+def v2_pipeline(state_store=None, retrieval: str = "adaptive_old") -> M.V2Pipeline:
     state_store = state_store if state_store is not None else NoStates()
     content = M.V2Content(*corpus_records())
     serving = params()
-    retriever = M.LtrRetriever(content, serving.popularity, LevelScorer(), serving.data_seed)
+    if retrieval == "adaptive_ltr":
+        retriever = M.LtrRetriever(content, serving.popularity, LevelScorer(), serving.data_seed)
+    else:
+        retriever = adaptive_old_retriever(content)
     return M.V2Pipeline(state_store=state_store, content=content, params=serving, retriever=retriever,
                         generator=FakeGenerator())
 
@@ -116,6 +148,11 @@ def v2_pipeline(state_store=None) -> M.V2Pipeline:
 @pytest.fixture(scope="module")
 def pipeline() -> M.V2Pipeline:
     return v2_pipeline()
+
+
+@pytest.fixture(scope="module")
+def ltr_pipeline() -> M.V2Pipeline:
+    return v2_pipeline(retrieval="adaptive_ltr")
 
 
 # ---------------------------------------------------------------- formulas
@@ -150,16 +187,58 @@ def test_content_shapes_for_the_engine(pipeline) -> None:
         ("Mathematics", "all", "mapped")}
 
 
-def test_retriever_orders_templates_first_and_drops_excluded_documents(pipeline) -> None:
-    hits = pipeline.retriever.retrieve("Unit-Rate", 0.5, 2, k=6)
+def test_ltr_retriever_orders_templates_first_and_drops_excluded_documents(ltr_pipeline) -> None:
+    retriever = ltr_pipeline.retriever
+    hits = retriever.retrieve("Unit-Rate", 0.5, 2, k=6)
     chunks = [chunk for chunk, _ in hits]
     templates = [chunk.split(":")[1] for chunk in chunks]
     assert len(set(templates[:4])) == 4  # one chunk per template before any second one
     assert all(chunk.endswith("#0") for chunk in chunks)  # worked examples only
-    excluded = pipeline.retriever.retrieve("Unit-Rate", 0.5, 2, exclude_doc_ids={chunks[0].split("#")[0]}, k=6)
+    excluded = retriever.retrieve("Unit-Rate", 0.5, 2, exclude_doc_ids={chunks[0].split("#")[0]}, k=6)
     assert chunks[0] not in [chunk for chunk, _ in excluded]
-    assert pipeline.retriever.retrieve("No-Such-Skill", 0.5, 2) == []
-    assert "mastery 0.5 on Unit Rate" in pipeline.retriever.query("Unit-Rate", 0.5, 2)
+    assert retriever.retrieve("No-Such-Skill", 0.5, 2) == []
+    assert "mastery 0.5 on Unit Rate" in retriever.query("Unit-Rate", 0.5, 2)
+
+
+def test_adaptive_old_retriever_is_the_gold_formula_without_cf(pipeline) -> None:
+    from lmsrag.layer3_retrieval.query import QueryRewriter
+    from lmsrag.layer4_recommender.recommender import zpd_score
+    from lmsrag.retrieval.pool_runs import adaptive_old_scores
+
+    retriever = pipeline.retriever
+    assert isinstance(retriever, M.AdaptiveOldRetriever)
+    worked = pipeline.content.worked
+    unit = worked[worked["skill_tags"].map(lambda tags: "Unit-Rate" in tags)]
+    for mastery in (0.2, 0.5, 0.8):
+        hits = retriever.retrieve("Unit-Rate", mastery, 3, k=len(unit))
+        # recomputed by hand: every candidate (fewer than 50), CE min-max, BGE centroid profile, old ZPD, no CF
+        text = QueryRewriter().rewrite(retriever.query("Unit-Rate", mastery, 3))
+        ce = np.asarray(OverlapReranker.score(text, unit["text"].tolist()))
+        vectors = WordEncoder.encode(unit["text"].tolist())
+        centroid = vectors.mean(0) / np.linalg.norm(vectors.mean(0))
+        want = adaptive_old_scores(ce, vectors @ centroid, unit["difficulty"].to_numpy(), mastery)
+        cos = np.clip((vectors @ centroid + 1) / 2, 0, 1)
+        sem = (ce - ce.min()) / (ce.max() - ce.min())
+        zpd = np.array([zpd_score(d - mastery) for d in unit["difficulty"]])
+        assert want == pytest.approx(0.35 * sem + 0.65 * cos * zpd)  # beta 0.65, no CF term
+        order = sorted(range(len(unit)), key=lambda j: (-want[j], unit["chunk_id"].iat[j]))
+        assert [chunk for chunk, _ in hits] == unit["chunk_id"].iloc[order].tolist()
+        assert [score for _, score in hits] == pytest.approx(want[order])
+    first = retriever.retrieve("Unit-Rate", 0.5, 3)[0][0]
+    excluded = retriever.retrieve("Unit-Rate", 0.5, 3, exclude_doc_ids={first.split("#")[0]})
+    assert first not in [chunk for chunk, _ in excluded] and len(excluded) == M.DOCUMENTS
+    assert retriever.retrieve("No-Such-Skill", 0.5, 2) == []
+    # a teacher's request reads like the gold query whose rule maps its mastery to the level
+    from lmsrag.labels.rubric import target_level
+    assert all(target_level(retriever.query_mastery(level, 0.5)) == level for level in (2, 3, 4, 5))
+
+
+def test_adaptive_old_follows_the_learner_level(pipeline) -> None:
+    """The ZPD term moves the top documents with mastery (what adaptive_ltr did not do on gold)."""
+    levels = pipeline.content.worked.set_index("chunk_id")["difficulty_level"]
+    mean_level = {m: np.mean([levels[c] for c, _ in pipeline.retriever.retrieve("Unit-Rate", m, 3, k=3)])
+                  for m in (0.1, 0.7)}
+    assert mean_level[0.7] > mean_level[0.1]
 
 
 def test_recommend_orders_unseen_exercises_by_distance_to_the_target(pipeline) -> None:
@@ -196,7 +275,7 @@ def test_score_items_reads_one_minus_difficulty_and_practised_mastery(pipeline) 
 
 
 # ---------------------------------------------------------------- Layer 5, Layer 6
-def test_prepare_activity_grounds_on_ltr_documents_without_the_reference(pipeline) -> None:
+def test_prepare_activity_grounds_on_retrieved_documents_without_the_reference(pipeline) -> None:
     generator = pipeline.generator
     generator.contexts.clear()
     activity = pipeline.prepare_activity(
@@ -340,21 +419,33 @@ def test_build_writes_the_serving_file_and_the_service_refuses_changed_inputs(tm
         "correct": [1, 0, 1, 1, 0, 0],
     }).to_parquet(v2 / "interactions_junyi2015.parquet")
 
-    path = M.build(v2, tables, config.REPO / "configs" / "data.yaml")
+    path = M.build(v2, tables, config.REPO / "configs" / "data.yaml", encoder=WordEncoder())
     frozen = json.loads(path.read_text(encoding="utf-8"))
     assert frozen["skill_prior"] == {"Mean": 1.0, "Unit-Rate": 0.5}  # canonical history rows only
     assert frozen["template_popularity"] == {"t0": 2, "t1": 1, "t2": 1}  # history rows only
     assert frozen["mastery"]["alpha"] == 0.1 and frozen["zpd"] == {
         "lo": 0.5, "hi": 0.8, "target": 0.7, "p_hat_model": "ema_skill+item"}
+    assert frozen["retrieval"]["default"] == "adaptive_old" and frozen["retrieval"]["cf"] == "none"
+    assert set(frozen["files"]) == {"corpus", "bank", "ltr_model", "bge_vectors"}
+    with np.load(v2 / "models" / M.VECTORS_FILE) as data:
+        assert list(data["chunk_ids"]) == sorted(c["chunk_id"] for c in chunks if c["content_type"] == "worked_example")
 
-    loaded = M.V2Pipeline.from_artifacts(state_store=None, directory=v2, generator=FakeGenerator())
-    assert isinstance(loaded.retriever.scorer, lgb.Booster)
-    assert loaded.retriever.retrieve("Unit-Rate", 0.5, 2)  # the real booster scores the features
+    loaded = M.V2Pipeline.from_artifacts(state_store=None, directory=v2, generator=FakeGenerator(),
+                                         models=(WordEncoder(), OverlapReranker()))
+    assert isinstance(loaded.retriever, M.AdaptiveOldRetriever)
+    assert loaded.retriever.retrieve("Unit-Rate", 0.5, 2)
+    ltr = M.V2Pipeline.from_artifacts(state_store=None, directory=v2, generator=FakeGenerator(),
+                                      retrieval="adaptive_ltr")
+    assert isinstance(ltr.retriever.scorer, lgb.Booster)
+    assert ltr.retriever.retrieve("Unit-Rate", 0.5, 2)  # the real booster scores the features
+    with pytest.raises(ValueError, match="SERVICE_RETRIEVAL"):
+        M.V2Pipeline.from_artifacts(state_store=None, directory=v2, retrieval="bm25")
 
     with (v2 / "corpus_chunks.jsonl").open("a", encoding="utf-8") as handle:
         handle.write("\n")
     with pytest.raises(RuntimeError, match="corpus changed"):
-        M.V2Pipeline.from_artifacts(state_store=None, directory=v2, generator=FakeGenerator())
+        M.V2Pipeline.from_artifacts(state_store=None, directory=v2, generator=FakeGenerator(),
+                                    models=(WordEncoder(), OverlapReranker()))
     monkeypatch.setenv("SERVICE_MODELS", "v3")
     with pytest.raises(ValueError, match="SERVICE_MODELS"):
         ServiceEngine.from_artifacts(memory_database(), LEARNER_SALT)
@@ -371,7 +462,7 @@ REQUESTS = config.REPO / "lmsrag" / "data" / "llm_eval" / "requests_v1.jsonl"
 def test_real_artifacts_reproduce_the_c3_retrieval_run() -> None:
     pd = pytest.importorskip("pandas")
     pytest.importorskip("lightgbm")
-    loaded = M.V2Pipeline.from_artifacts(state_store=None, generator=FakeGenerator())
+    loaded = M.V2Pipeline.from_artifacts(state_store=None, generator=FakeGenerator(), retrieval="adaptive_ltr")
     run = pd.read_csv(C3_RUN, dtype={"query_id": str, "chunk_id": str})
     requests = [json.loads(line) for line in REQUESTS.read_text(encoding="utf-8").splitlines() if line.strip()]
     for request in requests[:: max(1, len(requests) // 40)]:
@@ -379,3 +470,22 @@ def test_real_artifacts_reproduce_the_c3_retrieval_run() -> None:
         got = loaded.retriever.retrieve(request["skill_tag"], float(request["mastery"]), int(request["target_level"]),
                                         k=len(want))
         assert [chunk for chunk, _ in got] == want, request["request_id"]
+
+
+GOLD_RUN = REAL / "pool_runs" / "adaptive_old.csv"
+GOLD_QUERIES = config.REPO / "lmsrag" / "data" / "gold" / "queries_v1.csv"
+
+
+@pytest.mark.skipif(not ((REAL / "models" / M.VECTORS_FILE).is_file() and GOLD_RUN.is_file()),
+                    reason="needs corpus v2, the BGE vectors of service_v2 and the gold run of adaptive_old")
+def test_real_artifacts_reproduce_the_gold_adaptive_old_run() -> None:
+    """The served retriever is the system scored on gold-v1 (its top 10 for a sample of gold queries)."""
+    pd = pytest.importorskip("pandas")
+    pytest.importorskip("sentence_transformers")
+    loaded = M.V2Pipeline.from_artifacts(state_store=None, generator=FakeGenerator(), retrieval="adaptive_old")
+    run = pd.read_csv(GOLD_RUN, dtype={"query_id": str, "chunk_id": str})
+    queries = pd.read_csv(GOLD_QUERIES, dtype={"query_id": str})
+    for q in queries.iloc[::9].itertuples():
+        want = run[run["query_id"] == q.query_id].sort_values("rank")["chunk_id"].tolist()
+        got = loaded.retriever.retrieve(q.skill_tag, float(q.mastery), int(q.target_level), k=len(want))
+        assert [chunk for chunk, _ in got] == want, q.query_id

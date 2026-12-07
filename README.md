@@ -255,6 +255,8 @@ python -m lmsrag.llm_eval.human_eval sheets --sheet socratic --split eval     # 
 
 ## Chạy luồng học terminal Layer 1–6
 
+Luồng terminal (`LearningPipeline`, `python -m lmsrag.app`) là nguyên mẫu trên mô hình v1: sinh bài riêng cho từng học sinh, không qua bước giáo viên duyệt. Bản triển khai và được đánh giá là dịch vụ v2 ở mục sau. Để chạy hai vòng của dịch vụ v2 trên Kaggle, xem mục [Chạy dịch vụ v2 trên Kaggle](#chạy-dịch-vụ-v2-trên-kaggle).
+
 Build dữ liệu và index một lần (Layer 1–2):
 
 ```powershell
@@ -289,7 +291,7 @@ Có thể truyền `--query`, `--subject`, hoặc `--grade`; mặc định query
 
 Service FastAPI nằm trong `lmsrag.service`. PostgreSQL được dùng khi deploy; SQLite được hỗ trợ cho kiểm thử. Schema SQL ban đầu ở `sql/001_init.sql`.
 
-Từ 03/12/2026 service mặc định chạy **mô hình v2** (`SERVICE_MODELS=v2`), tức các mô hình đã chốt ở tag `final-config`; mã ở `lmsrag/service/models_v2.py`. Nội dung là corpus v2 và ngân hàng bài v2. Truy xuất dùng `adaptive_ltr` (P2-05/P2-06, `models/b3_ltr.txt`, `template_order`). Mastery là EMA alpha 0,1, bắt đầu từ mức trung bình của kỹ năng trên Junyi (P2-03). Bài được xếp theo |p̂ − 0,7|, với p̂ hiệu chỉnh theo bài (P2-03 `+item`) và vùng ZPD [0,5; 0,8] (P2-04). Khi sinh bài, mô hình nhận top 5 của `adaptive_ltr`, bỏ tài liệu của chính bài gốc, như điều kiện C3. Tham số được đóng băng vào `lmsrag/artifacts/v2/models/service_v2.json` kèm mã băm của mọi đầu vào. Service không khởi động nếu corpus, ngân hàng bài hoặc mô hình LTR đã khác lúc dựng file này; khi đó dựng lại bằng `python -m lmsrag.service.models_v2 build`. Đặt `SERVICE_MODELS=v1` để chạy pipeline cũ; pipeline này cần artifacts Layer 1–2 và dữ liệu ASSISTments. `/health` trả `{"status": "ok", "models": "v2"}`. Vì corpus v2 không có khối lớp, `/generate` bỏ qua `grade`; trang giáo viên của plugin hỏi `/health` và ẩn ô Grade khi service chạy v2.
+Từ 03/12/2026 service mặc định chạy **mô hình v2** (`SERVICE_MODELS=v2`), tức các mô hình đã chốt ở tag `final-config`; mã ở `lmsrag/service/models_v2.py`. Nội dung là corpus v2 và ngân hàng bài v2. Từ 07/12/2026 truy xuất mặc định là `adaptive_old` không có CF (cấu hình khuyến nghị trong `reports/FINAL_CONFIG.md`): BGE lấy 50 bài giải mẫu của kỹ năng, cross-encoder chấm lại, rồi điểm 0,35·ngữ nghĩa + 0,65·hồ sơ × ZPD, đúng như hệ đã chấm trên tập vàng (trùng top 10 ở 180/180 truy vấn). Vector BGE của bài giải mẫu nằm trong `models/service_v2_bge.npz`; container tải BGE và cross-encoder vào `HF_HOME` ở lần khởi động đầu. Đặt `SERVICE_RETRIEVAL=adaptive_ltr` để quay về bộ xếp hạng của tag `final-config` (P2-05/P2-06, `models/b3_ltr.txt`, `template_order`), là truy xuất mà điều kiện C3 đã dùng. Mastery là EMA alpha 0,1, bắt đầu từ mức trung bình của kỹ năng trên Junyi (P2-03). Bài được xếp theo |p̂ − 0,7|, với p̂ hiệu chỉnh theo bài (P2-03 `+item`) và vùng ZPD [0,5; 0,8] (P2-04). Khi sinh bài, mô hình nhận top 5 của bộ truy xuất, bỏ tài liệu của chính bài gốc, như điều kiện C3. Tham số được đóng băng vào `lmsrag/artifacts/v2/models/service_v2.json` kèm mã băm của mọi đầu vào. Service không khởi động nếu corpus, ngân hàng bài, mô hình LTR hoặc vector BGE đã khác lúc dựng file này; khi đó dựng lại bằng `python -m lmsrag.service.models_v2 build`. Đặt `SERVICE_MODELS=v1` để chạy pipeline cũ; pipeline này cần artifacts Layer 1–2 và dữ liệu ASSISTments. `/health` trả `{"status": "ok", "models": "v2"}`. Vì corpus v2 không có khối lớp, `/generate` bỏ qua `grade`; trang giáo viên của plugin hỏi `/health` và ẩn ô Grade khi service chạy v2.
 
 ### Chạy bằng Docker Compose
 
@@ -316,7 +318,20 @@ API hiện có `POST /recommend`, `POST /generate`, `GET /tasks/{task_id}`, `POS
 - `POST /profiles` trả mastery của nhiều học sinh trong một lần gọi.
 - `GET /tasks/{task_id}` trả bài công khai, kèm chế độ và các đoạn được trích dẫn.
 
+`POST /tutor` chấm mỗi tin nhắn của hội thoại Socratic bằng đáp án ở máy chủ. Đúng đáp án cuối thì kết thúc phiên. Chưa đúng thì LLM trả lời bằng prompt đã đánh giá ở P3-03 (`build_reply_prompt`). Câu trả lời bị loại và hỏi lại, tối đa 3 lần, nếu sai lược đồ, nếu mô hình tự báo có đáp án, hoặc nếu bộ phát hiện lộ đáp án của P3-03 tìm thấy đáp án. Khi đó, hoặc khi không gọi được LLM, gợi ý soạn sẵn của bài được dùng thay. Một phiên tối đa 4 lượt. `decision_log.reasons.reply` ghi nguồn trả lời (`llm` hoặc `state_machine`) và lý do dùng gợi ý soạn sẵn.
+
 Bài sinh ra ở trạng thái `draft`; giáo viên phải duyệt trước khi học viên gửi đáp án. `answer_key` chỉ lưu nội bộ và không xuất hiện trong response task. Moodle ID được HMAC-SHA256 bằng `LEARNER_ID_SALT` trước khi lưu; giữ salt ổn định để tra lại đúng learner sau khi service restart. Submit cần `idempotency_key`; replay cùng key và cùng payload trả lại kết quả cũ, không cập nhật mastery lần hai.
+
+### Chạy dịch vụ v2 trên Kaggle
+
+`notebooks/kaggle_tutor_pipeline_v2.ipynb` chạy `ServiceEngine` + `V2Pipeline` trong notebook, lưu vào SQLite, với `qwen3:8b` qua Ollama trên GPU T4. Notebook chạy vòng giáo viên (sinh bài, duyệt), vòng học (xếp hạng, nộp bài, xếp lại) và một hội thoại Socratic, rồi ghi `decision_log.csv`. Notebook cần 4 tệp mô hình v2 làm dataset đầu vào:
+
+```powershell
+Compress-Archive -Force -DestinationPath D:\lmsrag_v2_serving.zip -Path `
+  lmsrag\artifacts\v2\corpus_chunks.jsonl, lmsrag\artifacts\v2\exercise_bank_v2.jsonl, `
+  lmsrag\artifacts\v2\models\b3_ltr.txt, lmsrag\artifacts\v2\models\service_v2.json, `
+  lmsrag\artifacts\v2\models\service_v2_bge.npz
+```
 
 ### Kiểm thử và đo độ trễ
 
