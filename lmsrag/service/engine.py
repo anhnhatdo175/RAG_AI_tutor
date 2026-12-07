@@ -10,7 +10,7 @@ import time
 import uuid
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 
 from sqlalchemy import insert, select, update
 
@@ -18,7 +18,7 @@ from lmsrag import config
 from lmsrag.application import LearningPipeline, NoLearningContentError
 from lmsrag.layer1_data.learner_state import LearnerState
 from lmsrag.layer5_generation.generator import GenerationValidationError
-from lmsrag.layer5_generation.socratic import SocraticTutor
+from lmsrag.layer5_generation.socratic import REPLY_SCHEMA, SocraticTutor, build_reply_prompt, parse_reply
 from lmsrag.layer6_feedback.feedback import GradingResult
 from lmsrag.service.db import (
     DatabaseStateStore,
@@ -35,6 +35,18 @@ from lmsrag.service.db import (
 
 
 CITATION_EXCERPT_CHARS = 400
+REPLY_ATTEMPTS = 3        # as llm_eval.run: a reply that does not parse or leaks the answer is asked again
+TUTOR_LANGUAGE = "vi"     # /generate writes the tasks in Vietnamese
+
+ReplyFn = Callable[[str], str]
+
+
+def ollama_reply(prompt: str) -> str:
+    """Raw JSON of one Socratic reply from the configured LLM backend (``REPLY_SCHEMA``)."""
+    from lmsrag.llm_client import generate_answer
+
+    raw, _seconds = generate_answer(prompt, json_mode=True, json_schema=REPLY_SCHEMA)
+    return raw
 
 
 def delta_zpd_band(delta: float) -> str:
@@ -67,11 +79,14 @@ class ServiceEngine:
         database: ServiceDatabase,
         pipeline: LearningPipeline,
         learner_id_salt: str,
+        *,
+        reply_fn: ReplyFn | None = None,
     ):
         if not isinstance(learner_id_salt, str) or len(learner_id_salt) < 32:
             raise ValueError("LEARNER_ID_SALT must contain at least 32 characters")
         self.database = database
         self.pipeline = pipeline
+        self.reply_fn: ReplyFn = reply_fn or ollama_reply
         self.state_store = pipeline.state_store
         self.learner_id_salt = learner_id_salt.encode("utf-8")
         self.socratic_tutor = SocraticTutor()
@@ -986,6 +1001,7 @@ class ServiceEngine:
         session_id: str,
         message: str,
     ) -> dict[str, Any]:
+        started = time.perf_counter()
         learner_hash, runtime_id = self.learner_identity(user_id)
         session_hash = self.hash_external_id("session", session_id)
         row = self._task_row(task_id)
@@ -1004,13 +1020,19 @@ class ServiceEngine:
                 )
                 .order_by(tutor_turns.c.id)
             ).fetchall()
+        # Replay the session: the state machine keeps the turn limit and the hint ladder (the fallback reply);
+        # ``dialogue`` is the conversation as the learner saw it, for the LLM reply prompt.
         session = self.socratic_tutor.start(generation)
+        dialogue: list[dict[str, str]] = [{"role": "assistant", "content": session.question}]
         for event in events:
             event = self._row_dict(event)
             if event["role"] == "student":
                 if session.complete:
                     raise ServiceConflictError("Socratic session is already complete")
                 self.socratic_tutor.submit(session, float(event["score"] or 0.0))
+            elif isinstance(event.get("response"), dict) and event["response"].get("complete"):
+                session.complete = True
+            dialogue.append({"role": str(event["role"]), "content": str(event["content"] or "")})
         if session.complete:
             raise ServiceConflictError("Socratic session is already complete")
 
@@ -1028,7 +1050,34 @@ class ServiceEngine:
         if grading.status != "graded" or grading.score is None:
             raise ServiceConflictError("Task answer requires teacher review")
         submitted_turn_index = session.turn_index
-        outcome = self.socratic_tutor.submit(session, float(grading.score))
+        score = float(grading.score)
+        reply_source = "state_machine"
+        reply_failure: str | None = None
+        reply_ms = 0.0
+        if score >= 1.0:
+            # The message is the final answer: the dialogue ends, whatever step it had reached.
+            session.complete = True
+            outcome = {
+                "status": "correct",
+                "complete": True,
+                "message": "Đúng rồi. Hãy giải thích ngắn gọn vì sao cách làm này hợp lý.",
+            }
+        else:
+            outcome = self.socratic_tutor.submit(session, score)
+            if outcome["status"] == "hint":
+                # Not the final answer yet: the tutor answers this message (the reply evaluated in P3-03),
+                # and the scripted hint stays as the fallback when the LLM is down or its reply is refused.
+                reply_started = time.perf_counter()
+                reply, reply_failure = self._socratic_reply(row, dialogue, message)
+                reply_ms = (time.perf_counter() - reply_started) * 1000
+                if reply is not None:
+                    reply_source = "llm"
+                    outcome = {
+                        "status": "hint",
+                        "complete": False,
+                        "message": reply,
+                        "turn_index": outcome["turn_index"],
+                    }
         now = self._now()
         assistant_text = (
             outcome.get("hint")
@@ -1044,7 +1093,7 @@ class ServiceEngine:
                 turn_index=submitted_turn_index,
                 role="student",
                 content=message,
-                score=float(grading.score),
+                score=score,
                 response=None,
                 created_at=now,
             ))
@@ -1065,17 +1114,70 @@ class ServiceEngine:
             endpoint="tutor",
             query=None,
             retrieved_chunks=[],
-            scores={"score": float(grading.score)},
-            reasons={"task_id": task_id, "status": outcome["status"]},
-            model=config.GENERATION_MODEL,
-            stage_latency_ms={},
-            latency_ms=0.0,
+            scores={"score": score},
+            reasons={
+                "task_id": task_id,
+                "status": outcome["status"],
+                "reply": reply_source,
+                "reply_failure": reply_failure,
+            },
+            model=config.GENERATION_MODEL if reply_source == "llm" else None,
+            stage_latency_ms={"reply": reply_ms} if reply_ms else {},
+            latency_ms=(time.perf_counter() - started) * 1000,
         )
         return {
             "session_id": session_id,
             "turn_index": session.turn_index,
             **outcome,
         }
+
+    def _socratic_reply(
+        self,
+        row: dict[str, Any],
+        dialogue: list[dict[str, str]],
+        message: str,
+    ) -> tuple[str | None, str | None]:
+        """One LLM reply to a learner message, or ``(None, reason)`` to fall back to the scripted hint.
+
+        Same prompt and schema as the P3-03 evaluation (``llm_eval.run.socratic_dialogue``). A reply is refused
+        when it does not parse, when the model says it states the final answer, or when the evaluation's leak
+        detector finds the answer in it before the learner has given it.
+        """
+        from lmsrag.llm_eval.text_metrics import socratic_answer_leakage
+
+        task = {"prompt": row["prompt"], "skill_tag": row["skill_tag"], "hints": list(row.get("hints") or [])}
+        docs = [
+            {"doc_id": citation["chunk_id"],
+             "text": str(self._chunk_meta_by_id.get(citation["chunk_id"], {}).get("text", ""))}
+            for citation in self._task_citations(str(row["task_id"]))
+        ]
+        prompt = build_reply_prompt(task, row["answer_key"], dialogue, message, docs, language=TUTOR_LANGUAGE)
+        failure = "no_attempt"
+        for _ in range(REPLY_ATTEMPTS):
+            try:
+                raw = self.reply_fn(prompt)
+            except Exception as exc:  # LLM unreachable: the scripted hint answers at once
+                return None, f"llm_error: {type(exc).__name__}"
+            try:
+                reply = parse_reply(raw)
+            except ValueError:
+                failure = "invalid_reply"
+                continue
+            if reply["contains_final_answer"]:
+                failure = "self_reported_answer"
+                continue
+            events = [*dialogue, {"role": "student", "content": message},
+                      {"role": "assistant", "content": reply["tutor_message"]}]
+            try:
+                leak = socratic_answer_leakage(events, row["answer_key"], given=str(row["prompt"]))
+                leaked = leak["leaked"] and leak["event_index"] == len(events) - 1
+            except Exception:  # an answer the checker cannot read is treated as a leak
+                leaked = True
+            if leaked:
+                failure = "answer_leak"
+                continue
+            return reply["tutor_message"], None
+        return None, failure
 
     def sync(self, events: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Apply Moodle attempts one by one; a rejected event never blocks the rest.

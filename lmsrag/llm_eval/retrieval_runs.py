@@ -10,6 +10,9 @@ own evaluation:
                   ``ltr.top_run`` (``ltr.template_order``: one chunk per Khan template before any second chunk,
                   the rule P2-06 chose on validation for score ties). After Mốc B the final model of P2-06
                   replaces this file; nothing else changes.
+``adaptive_old``  C3 of the configuration chosen after the gold evaluation (07/12/2026, ``configs/llm_eval_adaptive_old.yaml``):
+                  the Adaptive-Linear formula of ``lmsrag.retrieval.pool_runs`` without the CF term, exactly the run
+                  scored on the gold set and the retriever of the v2 service.
 
 Output: ``<runs_dir>/retrieval_<system>.csv`` (``query_id, chunk_id, rank, score``, the P2-02 format) and
 ``<runs_dir>/retrieval_manifest.json`` (model, corpus hash, seconds per query).
@@ -32,7 +35,7 @@ from lmsrag.datasets.build import REPO, load_config
 from lmsrag.labels.gold_queries import TEMPLATE
 from lmsrag.layer3_retrieval.query import QueryRewriter
 
-SYSTEMS = ("bge_ce", "adaptive_ltr")
+SYSTEMS = ("bge_ce", "adaptive_ltr", "adaptive_old")
 
 
 def read_requests(path: Path) -> list[dict[str, Any]]:
@@ -92,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--config", default="llm_eval")
     ap.add_argument("--data-config", default="configs/data.yaml")
-    ap.add_argument("--systems", nargs="+", choices=SYSTEMS, default=list(SYSTEMS))
+    ap.add_argument("--systems", nargs="+", choices=SYSTEMS, default=["bge_ce", "adaptive_ltr"])
     args = ap.parse_args(argv)
     run_cfg = settings.load(args.config)["run"]
     data_cfg = load_config(REPO / args.data_config)
@@ -120,9 +123,13 @@ def main(argv: list[str] | None = None) -> int:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
     for system in args.systems:
         started = time.perf_counter()
-        if system == "bge_ce":
-            run = P.run_dense(queries, worked, cand, texts, depth, candidate_k, ["bge_ce"])["bge_ce"]
+        if system in ("bge_ce", "adaptive_old"):
+            run = P.run_dense(queries, worked, cand, texts, depth, candidate_k, [system])[system]
             model = {"encoder": P.BGE_MODEL, "reranker": P.CE_MODEL, "candidate_k": candidate_k}
+            if system == "adaptive_old":
+                from lmsrag import config as lmsrag_config
+                model |= {"beta": lmsrag_config.RAG_PROFILE_WEIGHT, "cf": "none",
+                          "profile": "BGE centroid of the skill's worked examples"}
         else:
             run = run_adaptive_ltr(queries, worked, chunks, cand, texts, out_root, tables, seed, depth)
             model = {"ltr_model": "models/b3_ltr.txt", "order": "ltr.template_order"}

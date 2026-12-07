@@ -21,7 +21,7 @@ rectangle "Trợ giảng AI trong Moodle (plugin local_aitutor + dịch vụ RES
   usecase "Hội thoại Socratic" as UC_SOC
   usecase "Xem hồ sơ năng lực" as UC_PROF
   usecase "Đồng bộ lượt làm quiz (/sync)" as UC_SYNC
-  usecase "Truy xuất tài liệu chuẩn\n(adaptive_ltr)" as UC_RAG
+  usecase "Truy xuất tài liệu chuẩn\n(adaptive_old: ngữ nghĩa + hồ sơ × ZPD)" as UC_RAG
   usecase "Chấm bài và cập nhật mastery" as UC_GRADE
 }
 

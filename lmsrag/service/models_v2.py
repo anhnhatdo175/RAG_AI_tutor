@@ -5,20 +5,25 @@ score of Layer 4. Since the switch it serves the models the report evaluates, fr
 
 ====================  ===========================================================================================
 content               corpus v2 (P1-04): worked examples and hint steps; exercise bank v2 (Khan, GSM8K)
-retrieval (Layer 3)   ``adaptive_ltr`` (P2-05, P2-06): LightGBM ``models/b3_ltr.txt`` on ``ltr.Featurizer``,
-                      ordered by ``ltr.template_order``; candidates = the worked examples of the skill
+retrieval (Layer 3)   ``adaptive_old`` without CF (``reports/FINAL_CONFIG.md``; the best system on gold-v1): BGE
+                      dense top 50 of the skill's worked examples, cross-encoder, then
+                      ``(1 - beta) * minmax(CE) + beta * profile * zpd_score(difficulty - mastery)``, exactly
+                      ``pool_runs.adaptive_old_scores``; profile = BGE centroid of the skill's worked examples, as
+                      on the gold set. ``SERVICE_RETRIEVAL=adaptive_ltr`` serves the ``final-config`` ranker
+                      instead (LightGBM ``models/b3_ltr.txt``, ``ltr.template_order``), which condition C3 used
 mastery (Layer 1, 6)  EMA started at the skill prior, the P2-03 choice on Junyi (the log whose exercises are the
                       corpus' Khan templates). The per-skill alphas of ``ema_skill`` belong to Junyi exercises, so
                       the canonical skills of the service use its global alpha
 p_hat, ZPD (Layer 4)  item-aware calibrated EMA ``p_hat(u, i)`` (P2-03 ``+item``) and the ZPD band of P2-04;
                       tasks are ordered by ``|p_hat - 0.7|``, the ZPD task selection of condition C3 (P3-03)
-generation (Layer 5)  the same ``LLMGenerator``; its documents are the top 5 of ``adaptive_ltr`` without the
-                      reference exercise's own document, and each cites one chunk (condition C3)
+generation (Layer 5)  the same ``LLMGenerator``; its documents are the top 5 of the retriever without the
+                      reference exercise's own document, and each cites one chunk (as condition C3)
 ====================  ===========================================================================================
 
 ``python -m lmsrag.service.models_v2 build`` writes ``<v2>/models/service_v2.json`` from the P2-03 and P2-04 tables
-and the Junyi history (skill priors, template popularity), with a hash of every input. The service refuses to start
-when the corpus, the bank or the LTR model no longer match that file. ``SERVICE_MODELS=v1`` keeps the old pipeline.
+and the Junyi history (skill priors, template popularity), and ``<v2>/models/service_v2_bge.npz`` (BGE vectors of the
+worked examples), with a hash of every input. The service refuses to start when the corpus, the bank, the LTR model
+or the vectors no longer match that file. ``SERVICE_MODELS=v1`` keeps the old pipeline.
 
     python -m lmsrag.service.models_v2 build
 """
@@ -46,6 +51,9 @@ from lmsrag.layer5_generation import GenerationContext, LLMGenerator
 from lmsrag.layer6_feedback import FeedbackLoop
 
 SERVING_FILE = "service_v2.json"
+VECTORS_FILE = "service_v2_bge.npz"
+RETRIEVERS = ("adaptive_old", "adaptive_ltr")
+CANDIDATE_K = 50          # dense candidates the cross-encoder reranks (pool_runs --candidate-k, gold runs)
 CHOICES_TABLE = "b1_variants_choices_junyi2015.json"
 ZPD_TABLE = "b2_zpd_choice_junyi2015.json"
 ZPD_TARGET = 0.7          # lmsrag.mastery.zpd.TARGET, the middle of the band
@@ -153,8 +161,34 @@ class ServingParams:
         return self.priors.get(str(skill_tag), NEUTRAL_PRIOR)
 
 
-def build(out_dir: Path | None = None, tables: Path | None = None, data_config: Path | None = None) -> Path:
-    """Write ``<out_dir>/models/service_v2.json`` (see the module docstring)."""
+def worked_examples(chunks: pd.DataFrame) -> pd.DataFrame:
+    """The worked examples of the corpus in ``chunk_id`` order: the candidate list of every retriever."""
+    frame = chunks.copy()
+    frame["chunk_id"] = frame["chunk_id"].astype(str)
+    return frame[frame["content_type"] == "worked_example"].sort_values("chunk_id").reset_index(drop=True)
+
+
+def build_vectors(corpus_path: Path, target: Path, encoder: Any | None = None) -> Path:
+    """BGE vectors (L2-normalised) of the worked examples, saved with their chunk ids."""
+    if encoder is None:
+        from lmsrag.retrieval.pool_runs import BGE_MODEL
+        from lmsrag.embedder import BgeEmbedder
+
+        encoder = BgeEmbedder(BGE_MODEL)
+    worked = worked_examples(pd.DataFrame(_read_jsonl(corpus_path)))
+    vectors = np.asarray(encoder.encode(worked["text"].tolist()), dtype="float32")
+    if vectors.shape[0] != len(worked) or not np.isfinite(vectors).all():
+        raise ValueError("the encoder must return one finite vector per worked example")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("wb") as handle:
+        np.savez(handle, chunk_ids=worked["chunk_id"].to_numpy(dtype=str), vectors=vectors)
+    return target
+
+
+def build(out_dir: Path | None = None, tables: Path | None = None, data_config: Path | None = None,
+          encoder: Any | None = None) -> Path:
+    """Write ``<out_dir>/models/service_v2.json`` and the BGE vectors (see the module docstring). ``encoder``
+    stands in for BGE in tests."""
     from lmsrag.datasets.build import load_config
 
     out_dir = Path(out_dir or v2_dir())
@@ -170,6 +204,7 @@ def build(out_dir: Path | None = None, tables: Path | None = None, data_config: 
     missing = [str(path) for path in [choices_path, zpd_path, junyi_path, *inputs.values()] if not path.is_file()]
     if missing:
         raise FileNotFoundError("missing inputs of the v2 serving file: " + ", ".join(missing))
+    inputs["bge_vectors"] = build_vectors(inputs["corpus"], out_dir / "models" / VECTORS_FILE, encoder)
 
     choices = json.loads(choices_path.read_text(encoding="utf-8"))
     best = choices["best_raw"]
@@ -200,6 +235,8 @@ def build(out_dir: Path | None = None, tables: Path | None = None, data_config: 
             "item_coef_order": ["intercept", "logit_M", "logit_e", "log1p_n", "se"],
         },
         "zpd": {"lo": float(zpd["lo"]), "hi": float(zpd["hi"]), "target": ZPD_TARGET, "p_hat_model": zpd["p_hat_model"]},
+        "retrieval": {"default": RETRIEVERS[0], "beta": config.RAG_PROFILE_WEIGHT, "cf": "none",
+                      "candidate_k": CANDIDATE_K, "profile": "BGE centroid of the skill's worked examples"},
         "skill_prior": {str(key): round(float(value), 4) for key, value in priors.sort_index().items()},
         "template_popularity": {str(key): int(value) for key, value in popularity.sort_index().items()},
         "files": {name: _sha16(path) for name, path in inputs.items()},
@@ -227,8 +264,7 @@ class V2Content:
     def __init__(self, chunks: list[dict[str, Any]], bank: list[dict[str, Any]]):
         self.frame = pd.DataFrame(chunks)
         self.frame["chunk_id"] = self.frame["chunk_id"].astype(str)
-        self.worked = (self.frame[self.frame["content_type"] == "worked_example"]
-                       .sort_values("chunk_id").reset_index(drop=True))
+        self.worked = worked_examples(self.frame)
         # Engine view: every chunk, JSON-safe (nulls stay None).
         self.meta = [{**chunk, "chunk_id": str(chunk["chunk_id"]), "doc_id": str(chunk["doc_id"])} for chunk in chunks]
         # Keys are document ids (every chunk of the document: where a bank exercise comes from) and chunk ids
@@ -311,6 +347,87 @@ class LtrRetriever:
             if len(hits) == k:
                 break
         return hits
+
+    def query_mastery(self, level: int, expected: float, target: float = ZPD_TARGET) -> float:
+        """Mastery of the synthetic learner of a teacher's request (no learner): see ``ltr_query_mastery``."""
+        return ltr_query_mastery(expected, target)
+
+
+class AdaptiveOldRetriever:
+    """``adaptive_old`` without CF over the worked examples of one skill, exactly as the gold run
+    (``pool_runs.run_dense``): BGE dense top ``CANDIDATE_K`` (ties by chunk_id), cross-encoder logits, score
+    ``pool_runs.adaptive_old_scores`` with the BGE centroid of the skill's worked examples as profile, ordered by score
+    then chunk_id. ``encoder`` needs ``encode_queries``, ``reranker`` needs ``score`` (BGE and the cross-encoder in
+    service; fakes in tests)."""
+
+    def __init__(self, content: V2Content, vectors: np.ndarray, encoder: Any, reranker: Any,
+                 candidate_k: int = CANDIDATE_K):
+        from lmsrag.layer3_retrieval.query import QueryRewriter
+        from lmsrag.retrieval import pool_runs
+
+        self._score = pool_runs.adaptive_old_scores
+        self.rewriter = QueryRewriter()
+        self.worked = content.worked
+        self.vectors = np.asarray(vectors, dtype="float32")
+        if self.vectors.shape[0] != len(self.worked):
+            raise ValueError("one vector per worked example is required")
+        self.encoder, self.reranker, self.candidate_k = encoder, reranker, int(candidate_k)
+        self._tags = self.worked["skill_tags"].map(set)
+        self._ids = self.worked["chunk_id"].astype(str).to_numpy()
+        self._docs = self.worked["doc_id"].astype(str).to_numpy()
+        self._texts = self.worked["text"].astype(str).tolist()
+        self._diff = self.worked["difficulty"].to_numpy(dtype="float64")
+        self._candidates: dict[str, np.ndarray] = {}
+        self._profiles: dict[str, np.ndarray] = {}
+
+    def candidates(self, skill_tag: str) -> np.ndarray:
+        if skill_tag not in self._candidates:
+            idx = np.flatnonzero(self._tags.map(lambda tags: skill_tag in tags).to_numpy())
+            self._candidates[skill_tag] = idx
+            if len(idx):
+                centroid = self.vectors[idx].mean(0)
+                self._profiles[skill_tag] = centroid / max(float(np.linalg.norm(centroid)), 1e-12)
+        return self._candidates[skill_tag]
+
+    query = staticmethod(LtrRetriever.query)
+
+    def query_mastery(self, level: int, expected: float, target: float = ZPD_TARGET) -> float:
+        """Mastery of the synthetic learner of a teacher's request: the middle of the mastery range that the gold
+        rule ``rubric.target_level`` maps to ``level``, so the request reads like a gold query."""
+        return min(max((int(level) - 1) / 5.0, E_CLIP[0]), E_CLIP[1])
+
+    def retrieve(self, skill_tag: str, mastery: float, level: int, *, exclude_doc_ids: Iterable[str] = (),
+                 k: int = DOCUMENTS) -> list[tuple[str, float]]:
+        """``(chunk_id, score)`` of the ``k`` best worked examples, excluded documents dropped after ranking."""
+        idx = self.candidates(skill_tag)
+        if not len(idx):
+            return []
+        text = self.rewriter.rewrite(self.query(skill_tag, mastery, level))
+        qvec = np.asarray(self.encoder.encode_queries([text]), dtype="float32")[0]
+        sim = self.vectors[idx] @ qvec
+        keep = idx[sorted(range(len(idx)), key=lambda j: (-float(sim[j]), self._ids[idx[j]]))[:self.candidate_k]]
+        ce = np.asarray(self.reranker.score(text, [self._texts[i] for i in keep]), dtype="float64")
+        if ce.shape != (len(keep),) or not np.isfinite(ce).all():
+            raise ValueError("the reranker must return one finite score per candidate")
+        scores = self._score(ce, self.vectors[keep] @ self._profiles[skill_tag], self._diff[keep], float(mastery))
+        order = sorted(range(len(keep)), key=lambda j: (-float(scores[j]), self._ids[keep[j]]))
+        excluded = {str(doc) for doc in exclude_doc_ids}
+        hits = []
+        for j in order:
+            if self._docs[keep[j]] in excluded:
+                continue
+            hits.append((str(self._ids[keep[j]]), float(scores[j])))
+            if len(hits) == k:
+                break
+        return hits
+
+
+def load_vectors(path: Path, content: V2Content) -> np.ndarray:
+    with np.load(path, allow_pickle=False) as data:
+        ids, vectors = data["chunk_ids"].astype(str), data["vectors"]
+    if not np.array_equal(ids, content.worked["chunk_id"].astype(str).to_numpy()):
+        raise RuntimeError(f"{path.name} does not list the corpus' worked examples; rebuild the serving file")
+    return vectors
 
 
 # ---------------------------------------------------------------- Layer 4
@@ -398,14 +515,14 @@ class V2Pipeline:
     models_version = "v2"
     uses_grade = False  # corpus v2 has no school grade; /generate ignores the grade
 
-    def __init__(self, *, state_store: Any, content: V2Content, params: ServingParams, retriever: LtrRetriever,
-                 generator: LLMGenerator | None = None):
+    def __init__(self, *, state_store: Any, content: V2Content, params: ServingParams,
+                 retriever: AdaptiveOldRetriever | LtrRetriever, generator: LLMGenerator | None = None):
         self.state_store = state_store
         self.content = content
         self.params = params
         self.retriever = retriever
         self.recommender = V2Recommender(content, params)
-        self.encoder = None  # adaptive_ltr featurises the query text itself; the v2 ranker needs no query vector
+        self.encoder = None  # the retriever encodes its own gold-form query; the v2 ranker needs no query vector
         self.generator = generator or LLMGenerator()
         self.feedback = PriorFeedbackLoop(state_store, prior=params.prior, alpha=params.alpha)
 
@@ -414,12 +531,19 @@ class V2Pipeline:
 
     @classmethod
     def from_artifacts(cls, *, state_store: Any, directory: Path | None = None,
-                       generator: LLMGenerator | None = None) -> "V2Pipeline":
+                       generator: LLMGenerator | None = None, retrieval: str | None = None,
+                       models: tuple[Any, Any] | None = None) -> "V2Pipeline":
+        """``retrieval``: ``adaptive_old`` (default) or ``adaptive_ltr``, else ``SERVICE_RETRIEVAL``. ``models``:
+        the (query encoder, reranker) of ``adaptive_old``; BGE and the cross-encoder of the gold runs when omitted."""
         directory = Path(directory or v2_dir())
+        retrieval = retrieval or os.getenv("SERVICE_RETRIEVAL", RETRIEVERS[0])
+        if retrieval not in RETRIEVERS:
+            raise ValueError(f"SERVICE_RETRIEVAL must be one of {RETRIEVERS}, not {retrieval!r}")
         paths = {
             "corpus": directory / "corpus_chunks.jsonl",
             "bank": directory / "exercise_bank_v2.jsonl",
             "ltr_model": directory / "models" / "b3_ltr.txt",
+            "bge_vectors": directory / "models" / VECTORS_FILE,
             "serving": directory / "models" / SERVING_FILE,
         }
         missing = [str(path) for path in paths.values() if not path.is_file()]
@@ -430,17 +554,26 @@ class V2Pipeline:
                 " serving file: python -m lmsrag.service.models_v2 build)"
             )
         params = ServingParams.load(paths["serving"])
-        changed = [name for name in ("corpus", "bank", "ltr_model") if _sha16(paths[name]) != params.files.get(name)]
+        changed = [name for name in ("corpus", "bank", "ltr_model", "bge_vectors")
+                   if _sha16(paths[name]) != params.files.get(name)]
         if changed:
             raise RuntimeError(
                 f"{', '.join(changed)} changed since {SERVING_FILE} was built; "
                 "rebuild it with python -m lmsrag.service.models_v2 build"
             )
-        import lightgbm as lgb
-
         content = V2Content.load(paths["corpus"], paths["bank"])
-        booster = lgb.Booster(model_file=str(paths["ltr_model"]))
-        retriever = LtrRetriever(content, params.popularity, booster, params.data_seed)
+        if retrieval == "adaptive_ltr":
+            import lightgbm as lgb
+
+            booster = lgb.Booster(model_file=str(paths["ltr_model"]))
+            retriever: AdaptiveOldRetriever | LtrRetriever = LtrRetriever(content, params.popularity, booster,
+                                                                          params.data_seed)
+        else:
+            if models is None:
+                from lmsrag.retrieval.pool_runs import load_models
+
+                models = load_models()
+            retriever = AdaptiveOldRetriever(content, load_vectors(paths["bge_vectors"], content), *models)
         return cls(state_store=state_store, content=content, params=params, retriever=retriever, generator=generator)
 
     def _document(self, chunk_id: str, score: float, skill_tag: str, subject: str, grade: str) -> dict[str, Any]:
@@ -457,7 +590,7 @@ class V2Pipeline:
             "difficulty": chunk.get("difficulty"),
             "difficulty_level": chunk.get("difficulty_level"),
             "text": chunk.get("text", ""),
-            "ltr_score": round(score, 6),
+            "retrieval_score": round(score, 6),
         }
 
     def prepare_activity(
@@ -475,7 +608,7 @@ class V2Pipeline:
         issue_task: bool = False,
         exclude_item_ids: set[str] | frozenset[str] | None = None,
     ) -> LearningActivity:
-        """A task for teacher review. ``query`` is unused: ``adaptive_ltr`` asks in the gold-query form, built from
+        """A task for teacher review. ``query`` is unused: the retriever asks in the gold-query form, built from
         the skill, a mastery and the reference exercise's level."""
         if issue_task:
             raise ValueError("the v2 service pipeline prepares tasks for teacher review only (issue_task=False)")
@@ -514,7 +647,7 @@ class V2Pipeline:
         if target_difficulty is None:
             mastery = self.recommender.mastery(state, target_skill)[0]
         else:
-            mastery = ltr_query_mastery(expected, self.params.target)
+            mastery = self.retriever.query_mastery(int(selected["difficulty_level"]), expected, self.params.target)
         started = time.perf_counter()
         hits = self.retriever.retrieve(
             target_skill, mastery, int(selected["difficulty_level"]),

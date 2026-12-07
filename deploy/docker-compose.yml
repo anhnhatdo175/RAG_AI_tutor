@@ -27,6 +27,9 @@ services:
       # v2: final-config models (lmsrag/service/models_v2.py; needs lmsrag/artifacts/v2/models/service_v2.json);
       # v1: the P3-05 pipeline
       SERVICE_MODELS: ${SERVICE_MODELS:-v2}
+      # v2 retrieval: adaptive_old (BGE + cross-encoder + profile x ZPD, no CF; needs models/service_v2_bge.npz)
+      # or adaptive_ltr (the final-config ranker)
+      SERVICE_RETRIEVAL: ${SERVICE_RETRIEVAL:-adaptive_old}
       SERVICE_TASK_DATABASE: /data/service_issued_tasks.sqlite
       LLM_BACKEND: ${LLM_BACKEND:-ollama}
       GENERATION_MODEL: ${GENERATION_MODEL:-qwen3:8b}

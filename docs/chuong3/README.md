@@ -31,7 +31,7 @@ java -jar plantuml.jar -charset UTF-8 -tpng -Sdpi=150 -o img/so_do 0*.puml 1*.pu
 
 ## Kiểm thử
 
-`test_cases.md`: 37 test case tự động (dịch vụ REST, các tầng 3–6, bốn ngoại lệ) và 7 kiểm thử thủ công trên Moodle, kèm lệnh chạy. Lần chạy ngày 03/12/2026: 338 passed. Độ trễ p50/p95 từng tầng ở `reports/RESULTS.md`, dòng P3-05 ngày 03/12.
+`test_cases.md`: 40 test case tự động (dịch vụ REST, các tầng 3–6, bốn ngoại lệ) và 7 kiểm thử thủ công trên Moodle, kèm lệnh chạy. Lần chạy ngày 03/12/2026: 338 passed. Độ trễ p50/p95 từng tầng ở `reports/RESULTS.md`, dòng P3-05 ngày 03/12.
 
 ## Khảo sát người dùng
 

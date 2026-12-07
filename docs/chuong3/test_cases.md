@@ -10,6 +10,8 @@ docker exec -w /app deploy-service-1 python -m pytest lmsrag/tests -q
 
 Kết quả toàn bộ: **338 passed** trong 104 giây. Image không chứa `configs/`. Nếu không chép thư mục này vào, 6 test đọc `configs/*.yaml` sẽ lỗi `FileNotFoundError`; đây là thiếu tệp cấu hình, không phải lỗi mã.
 
+Cập nhật 07/12/2026: truy xuất của dịch vụ v2 chuyển sang `adaptive_old` không có CF (`reports/FINAL_CONFIG.md`). TC24, TC26, TC30 và TC38–TC40 ứng với cấu hình này. Chúng chạy ngày 07/12 trên máy dev (`.venv`, Python 3.11, BGE và cross-encoder đã tải sẵn), chưa chạy lại trong image: `test_service_v2.py` 13 passed, `test_service.py` và `test_layer5_6.py` 59 passed.
+
 ## A. Test tự động của dịch vụ REST và các tầng 3–6
 
 | Mã | Nhóm | Tình huống | Kết quả mong đợi | Test | Kết quả |
@@ -37,13 +39,13 @@ Kết quả toàn bộ: **338 passed** trong 104 giây. Image không chứa `con
 | TC21 | Tổng quan lớp | `/profiles` cho nhiều học sinh | Mastery của từng học sinh trong một lần gọi | `test_service.py::test_profiles_summarise_several_learners_for_a_class_overview` | Đạt |
 | TC22 | Bài công khai | `GET /tasks/{id}` | Có chế độ và chunk trích dẫn, không có đáp án | `test_service.py::test_public_task_carries_mode_and_citations` | Đạt |
 | TC23 | Tầng 4 (v2) | Tính p̂ hiệu chỉnh, nhãn vùng ZPD, mastery cho truy vấn LTR | Đúng công thức của cấu hình đã chốt | `test_service_v2.py::test_p_hat_band_fit_and_ltr_query_mastery` | Đạt |
-| TC24 | Tầng 3 (v2) | Truy xuất với tài liệu cần loại | Thứ tự `template_order`, tài liệu của bài gốc bị bỏ | `test_service_v2.py::test_retriever_orders_templates_first_and_drops_excluded_documents` | Đạt |
+| TC24 | Tầng 3 (v2) | Truy xuất `adaptive_old`, có tài liệu cần loại | Điểm đúng 0,35·ngữ nghĩa + 0,65·hồ sơ × ZPD, không CF; tài liệu của bài gốc bị bỏ | `test_service_v2.py::test_adaptive_old_retriever_is_the_gold_formula_without_cf` | Đạt (07/12) |
 | TC25 | Tầng 4 (v2) | Gợi ý bài cho học sinh | Bài chưa làm, xếp theo khoảng cách tới mục tiêu 0,7 | `test_service_v2.py::test_recommend_orders_unseen_exercises_by_distance_to_the_target` | Đạt |
-| TC26 | Tầng 5 (v2) | Chuẩn bị ngữ cảnh sinh bài | Ngữ cảnh lấy từ top-5 `adaptive_ltr`, không có tài liệu của bài gốc | `test_service_v2.py::test_prepare_activity_grounds_on_ltr_documents_without_the_reference` | Đạt |
+| TC26 | Tầng 5 (v2) | Chuẩn bị ngữ cảnh sinh bài | Ngữ cảnh lấy từ top-5 của bộ truy xuất, không có tài liệu của bài gốc | `test_service_v2.py::test_prepare_activity_grounds_on_retrieved_documents_without_the_reference` | Đạt (07/12) |
 | TC27 | Tầng 6 (v2) | Lượt đầu của một kỹ năng | Mastery bắt đầu từ prior của kỹ năng | `test_service_v2.py::test_feedback_starts_a_skill_from_its_prior` | Đạt |
 | TC28 | Luồng v2 | Sinh, duyệt, nộp, xem hồ sơ trên pipeline v2 | Cả luồng chạy, mastery cập nhật | `test_service_v2.py::test_service_flow_on_v2` | Đạt |
 | TC29 | Toàn vẹn mô hình | Một tệp đầu vào đổi sau khi dựng `service_v2.json` | Dịch vụ từ chối khởi động | `test_service_v2.py::test_build_writes_the_serving_file_and_the_service_refuses_changed_inputs` | Đạt |
-| TC30 | Tái lập | Truy xuất trên artifacts thật | Trùng danh sách của lần chạy C3 (P3-03) | `test_service_v2.py::test_real_artifacts_reproduce_the_c3_retrieval_run` | Đạt |
+| TC30 | Tái lập | Truy xuất `adaptive_old` trên artifacts thật | Top 10 trùng run gold của `adaptive_old` (mẫu 20 truy vấn; kiểm riêng đủ 180/180) | `test_service_v2.py::test_real_artifacts_reproduce_the_gold_adaptive_old_run` | Đạt (07/12) |
 | TC31 | Tầng 5 | JSON sai hai lần rồi đúng | Thử lại, lần ba thành công, ghi số lần sửa | `test_layer5_6.py::test_generator_retries_invalid_json_twice_before_success` | Đạt |
 | TC32 | Tầng 5 | JSON sai cả ba lần | Dừng và báo lỗi | `test_layer5_6.py::test_generator_stops_after_two_invalid_json_retries` | Đạt |
 | TC33 | Tầng 5 | Phản hồi không bám tài liệu được cấp | Bị từ chối | `test_layer5_6.py::test_generator_rejects_ungrounded_response` | Đạt |
@@ -51,6 +53,9 @@ Kết quả toàn bộ: **338 passed** trong 104 giây. Image không chứa `con
 | TC35 | Tầng 5, quyền riêng tư | Dựng ngữ cảnh cho LLM | Trường riêng tư của bài (đáp án) không vào prompt | `test_layer5_6.py::test_context_builder_limits_sources_and_hides_private_task_fields` | Đạt |
 | TC36 | Tầng 6 | Chấm và áp dụng cùng một sự kiện hai lần | Chỉ áp dụng một lần | `test_layer5_6.py::test_feedback_grades_and_applies_event_once` | Đạt |
 | TC37 | Tầng 6 | Bài không chấm tự động được | Mastery không đổi | `test_layer5_6.py::test_feedback_does_not_update_ungraded_submission` | Đạt |
+| TC38 | Tầng 3 (v2) | Mastery của người học tăng | Tài liệu đưa lên khó hơn (thành phần ZPD) | `test_service_v2.py::test_adaptive_old_follows_the_learner_level` | Đạt (07/12) |
+| TC39 | Tầng 3 (v2, dự phòng) | `SERVICE_RETRIEVAL=adaptive_ltr`, có tài liệu cần loại | Thứ tự `template_order`, tài liệu của bài gốc bị bỏ | `test_service_v2.py::test_ltr_retriever_orders_templates_first_and_drops_excluded_documents` | Đạt (07/12) |
+| TC40 | Tái lập (dự phòng) | Truy xuất `adaptive_ltr` trên artifacts thật | Trùng danh sách của lần chạy C3 (P3-03) | `test_service_v2.py::test_real_artifacts_reproduce_the_c3_retrieval_run` | Đạt (07/12) |
 
 ## B. Kiểm thử thủ công trên Moodle
 
