@@ -1,15 +1,32 @@
 # Moodle Docker và plugin `local_aitutor` (P3-06)
 
-Plugin `local_aitutor` nối Moodle với dịch vụ gia sư `lmsrag/service` (P3-05) qua REST. Moodle chỉ gọi HTTP tới dịch vụ. Đáp án (`answer_key`) và việc chấm bài nằm hoàn toàn ở dịch vụ. Id người dùng và id khóa học được đổi thành bí danh HMAC trước khi gửi.
+Plugin `local_aitutor` nối Moodle với dịch vụ gia sư `lmsrag/service` (P3-05) qua REST. Moodle chỉ gọi HTTP tới dịch vụ. Đáp án (`answer_key`) và việc chấm bài nằm ở dịch vụ; khi giáo viên sửa bài chưa duyệt, đáp án được tải riêng để điền vào form nhưng không lưu trong Moodle hay gửi cho học sinh. Id người dùng và id khóa học được đổi thành bí danh HMAC trước khi gửi.
 
 ```
-Giáo viên ─ teacher.php ─┐                       ┌─ /generate, /tasks/{id}/review, /tasks/{id}
+Giáo viên ─ teacher.php ─┐                       ┌─ /skills, /rounds, /generate, /tasks/{id}/review, /tasks/{id}
 Học sinh  ─ practice.php ┼─ classes/client.php ──┼─ /submit, /tutor, /tasks/rank
            ─ profile.php ┘    (\curl, Bearer)    ├─ /profile/{user_id}, /profiles
 Cron ─ task\sync_attempts ───────────────────────┴─ /sync
 ```
 
-Luồng bắt buộc: giáo viên đặt kỹ năng, mức khó (1–3) và số bài → `/generate` → giáo viên **duyệt** bài (dịch vụ chỉ nhận bài làm cho bài đã duyệt) → học sinh mở trang luyện tập và làm bài → `/submit` chấm ở dịch vụ → trang hiện đúng/sai, phản hồi và mastery trước/sau.
+Luồng bắt buộc (luồng của hệ thống, `lmsrag/service/flow.py`):
+
+1. **Vòng sinh** (mỗi buổi, cả lớp). Giáo viên chọn chủ đề (tải trực tiếp từ các kỹ năng có bài tập gốc trong kho ngữ liệu), chế độ và số bài mỗi nhóm, với mức khó *Theo dữ liệu lớp* (mặc định). Plugin gửi danh sách học sinh của khóa tới `/rounds`, và dịch vụ:
+   - thêm các bài ngân hàng tự chấm được của kỹ năng (đáp án là một số) vào **kho của lớp** ở lần đầu; bài ngân hàng đã có đáp án nên không cần duyệt;
+   - với mỗi học sinh, đếm số bài chưa làm trong kho có `p_hat` nằm trong vùng ZPD [0,5; 0,8]; học sinh có dưới 5 bài là *thiếu bài*;
+   - xếp học sinh thiếu bài theo d* (độ khó mà `p_hat` = 0,7) và chia tối đa 3 nhóm;
+   - chỉ sinh cho nhóm có d* nằm trong tầm của đường cong độ khó đã đo của mô hình sinh (lệch không quá 0,10); nhóm khác dùng bài ngân hàng. Mô hình chưa đo đường cong (`lmsrag/data/service/generator_curves.json`) thì không sinh bài nào.
+2. Giáo viên **duyệt** bài sinh (dịch vụ chỉ nhận bài làm cho bài đã duyệt).
+3. **Vòng học** (mỗi lượt). Học sinh mở trang luyện tập. `/tasks/rank` xếp kho của lớp (ngân hàng và bài sinh đã duyệt) theo |p̂ − 0,7|, bỏ những bài học sinh đã làm ở khóa khác. Bài Socratic trả lời bằng chính tài liệu của bài, không truy xuất lại mỗi tin nhắn.
+4. `/submit` (hoặc `/sync` mỗi 15 phút) chấm ở dịch vụ, cập nhật mastery (EMA), và với bài sinh thì cập nhật độ khó của bài (Elo phía bài, k0 = 1,0, k_min = 0,3). Trang hiện đúng/sai, phản hồi và mastery trước/sau.
+
+Mức 1–5 vẫn chọn được để sinh một mức cho cả lớp qua `/generate`. Mức này không thuộc luồng chính, nhưng bài sinh ra vẫn bắt đầu từ độ khó kỳ vọng của đường cong. Danh mục `/skills` phản ánh kho ngữ liệu đang được service chạy; danh sách cài đặt plugin chỉ là gợi ý dự phòng nếu service không truy cập được.
+
+Danh sách bài tập của giáo viên chia 10 bài mỗi trang; bộ lọc trạng thái (tất cả, chờ duyệt, đã duyệt, đã loại) được giữ khi chuyển trang, duyệt/sửa bài và sinh thêm bài. Danh sách này chỉ có bài sinh. Bài ngân hàng của kho lớp (mã bắt đầu bằng `bank-`) không cần duyệt nên không nằm trong danh sách; một dòng phía trên cho biết số bài đó. Học sinh thấy bài ngân hàng trong trang luyện tập, kèm nhãn *Ngân hàng*.
+
+Danh sách bài học viên cũng chia 10 bài mỗi trang. Tiến độ vẫn tính trên toàn bộ bài đã duyệt của khóa, và số trang được giữ khi mở bài rồi quay lại danh sách.
+
+Năm mức khó dùng tâm ngũ phân vị `[0.1, 0.3, 0.5, 0.7, 0.9]` của độ khó chuẩn hóa trong corpus v2. Mỗi mức có thể không có bài nguồn phù hợp với mọi kỹ năng; khi đó dịch vụ giữ bài ở **Cần duyệt** thay vì tạo nội dung không có căn cứ. Nếu trang sửa bài trống, hãy nhập đề và đáp án mới hoặc loại bài.
 
 Các mục "nên có" đã làm: trang hồ sơ năng lực, giáo viên sửa hoặc loại bài trước khi giao, hiện lý do giao bài và nguồn trích dẫn, tác vụ định kỳ gửi bài làm quiz sang `/sync`.
 
@@ -18,15 +35,17 @@ Các mục "nên có" đã làm: trang hồ sơ năng lực, giáo viên sửa h
 | Tầng | Trong pipeline | Trong Moodle |
 | --- | --- | --- |
 | 3. Truy xuất (Adaptive RAG) | Bài sinh ra bám vào các đoạn tài liệu truy xuất được | Giáo viên thấy nguồn, chủ đề và trích đoạn của từng đoạn được trích (để duyệt độ bám nguồn). Học sinh chỉ thấy nguồn và chủ đề, không thấy trích đoạn, vì ví dụ mẫu có kèm lời giải |
-| 4. Gợi ý (hybrid: ngữ nghĩa, hồ sơ × ZPD, CF) | `/recommend` xếp hạng bài trong ngân hàng | `/tasks/rank` xếp các bài **đã duyệt** của khóa cho từng học sinh bằng đúng công thức đó. Kết quả hiện ở mục "Gợi ý cho bạn" trên trang luyện tập, ở nút "Bài tiếp theo" (kèm lý do: mastery, độ khó, Δ, vùng ZPD, khả năng làm đúng dự đoán) và trên trang hồ sơ. Khi dịch vụ không trả lời, trang quay về thứ tự giao bài |
+| 4. Gợi ý | `/recommend` xếp hạng bài trong ngân hàng; cấu hình v2 mặc định xếp theo độ phù hợp của xác suất đúng dự đoán đã hiệu chỉnh với mục tiêu ZPD 0,7 | `/tasks/rank` xếp **kho của lớp** (bài ngân hàng và bài sinh đã duyệt) bằng bộ xếp hạng đang chạy trong service. Bài ngân hàng dùng tỷ lệ đúng lịch sử của dạng bài; bài sinh dùng độ khó ước lượng hiện tại. Với v2 hiện hành, thứ hạng dựa trên độ phù hợp của `p_hat` với mục tiêu 0,7; các điểm CF, ngữ nghĩa và hồ sơ là `null` và không tham gia. Kết quả hiện ở mục "Gợi ý cho bạn", nút "Bài tiếp theo" và trang hồ sơ (kèm mastery, độ khó, Δ, vùng ZPD, khả năng làm đúng dự đoán). Khi service không trả lời, trang quay về thứ tự giao bài |
 | 5. Sinh bài: chế độ luyện tập và Socratic | `mode = practice / socratic`, `SocraticTutor` | Form sinh bài có ô **Chế độ**. Bài Socratic có khung **Gia sư Socratic**: học sinh trả lời từng câu hỏi qua `/tutor`; sai thì nhận gợi ý, đúng thì sang câu tiếp, gia sư không đưa đáp án. Đáp án cuối vẫn nộp qua `/submit` và chỉ đáp án đó cập nhật mastery |
-| 6. Phản hồi và mô hình người học | Chấm, EMA mastery, kỹ năng yếu/mạnh | Mastery trước/sau mỗi bài, hồ sơ từng học sinh, và **Tổng quan lớp** cho giáo viên (`/profiles`: mastery mỗi học sinh × mỗi kỹ năng của khóa, kèm trung bình lớp) |
+| 6. Phản hồi và mô hình người học | Chấm, EMA mastery, kỹ năng yếu/mạnh; độ khó của bài sinh cập nhật theo câu trả lời (Elo phía bài) | Mastery trước/sau mỗi bài, hồ sơ từng học sinh, và **Tổng quan lớp** cho giáo viên (`/profiles`: mastery mỗi học sinh × mỗi kỹ năng của khóa, kèm trung bình lớp) |
 
 Phần nghiên cứu v2 (LTR, mô phỏng, chấm LLM, thống kê) chạy offline để đánh giá. Đó không phải tính năng lúc chạy, nên không có trong plugin.
 
 ## 0. Cách nhanh: `moodle/dev.sh`
 
 Script làm thay các bước ở mục 1–4. Chạy trong Git Bash, từ thư mục gốc repo:
+
+LLM của dịch vụ đặt trong `.env` gốc. Mặc định cho demo là `LLM_BACKEND=openrouter`, `GENERATION_MODEL=qwen/qwen3-32b`: đây là bộ sinh đã đo đường cong độ khó (`lmsrag/data/service/generator_curves.json`), nên vòng sinh dùng được ngay. `dev.sh up` đọc `OPENROUTER_API_KEY` từ `lmsrag/.env` (không lấy biến môi trường cũ của Windows) và truyền vào dịch vụ. Mỗi tiến trình dịch vụ chi tối đa `OPENROUTER_BUDGET_USD` (mặc định 1,0 USD). `dev.sh status` in số credit còn lại. Muốn dùng Ollama trên Kaggle thì đặt `LLM_BACKEND=ollama`, `GENERATION_MODEL=qwen3:8b` rồi dùng `dev.sh llm <url>` như bên dưới.
 
 ```bash
 bash moodle/dev.sh up                                    # bật Docker, dịch vụ, Moodle; lần đầu tự cài và tạo dữ liệu demo
@@ -35,6 +54,24 @@ bash moodle/dev.sh status                                # kiểm tra dịch v�
 bash moodle/dev.sh sync                                  # sau khi sửa plugin trong repo
 bash moodle/dev.sh stop                                  # dừng, giữ dữ liệu
 ```
+
+#### Chạy từ PowerShell trên Windows
+
+```powershell
+# Chạy notebook notebooks/kaggle_ollama_tunnel.ipynb trên Kaggle, rồi dán URL ô 3:
+.\moodle\dev.ps1 up 'https://<url-tunnel-moi>.trycloudflare.com'
+
+# Nếu Moodle đã chạy, chỉ cập nhật URL LLM:
+.\moodle\dev.ps1 llm 'https://<tên>.trycloudflare.com'
+.\moodle\dev.ps1 status
+
+# Hết buổi demo: dừng session Kaggle trong Kaggle, rồi dừng Docker:
+.\moodle\dev.ps1 stop
+```
+
+Sau khi sửa plugin Moodle trong repo, chạy `.\moodle\dev.ps1 sync`. Wrapper tự tìm Git Bash của Git for Windows và chuẩn bị `PATH`, không dùng Bash của WSL. Nếu PowerShell chặn script, chỉ mở quyền trong cửa sổ hiện tại bằng `Set-ExecutionPolicy -Scope Process Bypass`.
+
+Moodle mở tại <http://localhost:8000>. Trong khóa **Toán – Demo**, chọn *More → AI tutor: tasks* để sinh/duyệt bài. Chỉ bài đã duyệt mới xuất hiện với học sinh.
 
 Lần chạy đầu, script tải `moodle-docker` về `D:\moodle-docker` và Moodle 5.3 về `D:\moodle-src`; đổi chỗ bằng biến `MOODLE_DOCKER_DIR`, `MOODLE_SRC`. Nó cũng đặt URL dịch vụ, token lấy từ `.env`, chuỗi băm và kỹ năng gợi ý cho plugin. Chuỗi băm chỉ đặt khi còn trống. Mật khẩu: `admin` / `test`, tài khoản demo `Demo#2026`.
 
@@ -132,7 +169,7 @@ Script tạo khóa **"Toán – Demo"** (`TOAN-DEMO`), giáo viên `gv.demo` và
 | Bước | Ai | Ở đâu | Kết quả mong đợi |
 | --- | --- | --- | --- |
 | 1 | `gv.demo` | Khóa Toán – Demo → *More → AI tutor: tasks* (`/local/aitutor/teacher.php?courseid=<id>`) | Form sinh bài |
-| 2 | `gv.demo` | Chọn kỹ năng, mức khó 1–3, số bài → *Generate* | Bài mới ở trạng thái *Draft* hoặc *Needs review* |
+| 2 | `gv.demo` | Chọn kỹ năng, mức khó *Theo dữ liệu lớp*, số bài mỗi nhóm → *Generate* | Thông báo vòng sinh: số học sinh thiếu bài, từng nhóm sinh mấy bài hay dùng ngân hàng; kho lớp có bài ngân hàng; bài sinh (nếu có) ở *Draft* hoặc *Needs review*. Lớp chưa làm bài nào thì thường chưa sinh gì: d* của học sinh mới thấp hơn mức thấp nhất bộ sinh đạt được, nên ngân hàng phục vụ |
 | 3 | `gv.demo` | Tự giải bài; nếu đáp án sai hoặc bài *Needs review* thì sửa ✎ trước, rồi bấm ✓ (*Approve*) | Trạng thái *Approved* |
 | 4 | `hs01` | *More → AI tutor: practice* | Danh sách bài đã duyệt |
 | 5 | `hs01` | *Start* → nhập câu trả lời → *Submit answer* | Đúng/sai, phản hồi, bảng mastery trước/sau |
@@ -142,9 +179,9 @@ Script tạo khóa **"Toán – Demo"** (`TOAN-DEMO`), giáo viên `gv.demo` và
 | 9 | `hs01` | Trang luyện tập sau vài bài | Mục *Gợi ý cho bạn* đổi thứ tự theo mastery mới |
 | 10 | `gv.demo` | *AI tutor: profile* (không chọn học sinh) | Bảng *Tổng quan lớp*: mastery mỗi học sinh × kỹ năng |
 
-Ngân hàng bài của dịch vụ chỉ có ba mức khó (0,3 / 0,6 / 0,9), nên form có ba mức 1 (dễ), 2 (trung bình), 3 (khó), gửi sang dịch vụ đúng ba giá trị đó. Dịch vụ tìm bài gốc trong khoảng ±0,10. Ví dụ kỹ năng có đủ cả ba mức: `Unit-Rate`, `Percent-Of`, `Multiplication-Fractions`, `Mean`. Nếu báo lỗi 404 "No mapped source exercise…", hãy chọn kỹ năng hoặc mức khó khác.
+Với mức cố định 1–5, dịch vụ tìm bài gốc trong khoảng ±0,10 quanh độ khó của mức. Kỹ năng có nhiều bài ngân hàng tự chấm được: `Percent-Of`, `Multiplication-Fractions`, `Unit-Rate`, `Mean`, `Percent-Discount`. Một vòng sinh có thể sinh tới 3 nhóm × số bài mỗi nhóm, nên hãy đặt *timeout* của plugin (mặc định 300 giây) đủ lâu, ví dụ 900 giây; nếu Moodle hết giờ chờ, bài vẫn nằm ở dịch vụ nhưng chưa về Moodle.
 
-Ở bước 3, giáo viên luôn phải tự kiểm tra đáp án. Khi chạy thử ngày 28/11/2026, `qwen3:8b` sinh đáp án sai ở cả 3 bài được kiểm tra tay (xem `reports/RESULTS.md`, dòng P3-06). Trang sửa bài không hiện đáp án cũ, vì Moodle không bao giờ nhận `answer_key`. Muốn đổi đáp án thì nhập đáp án đúng; để trống thì dịch vụ giữ đáp án cũ.
+Ở bước 3, giáo viên luôn phải tự kiểm tra đáp án. Khi chạy thử ngày 28/11/2026, `qwen3:8b` sinh đáp án sai ở cả 3 bài được kiểm tra tay (xem `reports/RESULTS.md`, dòng P3-06). Trang sửa bài điền sẵn đáp án từ endpoint chỉ dành cho thao tác duyệt; đáp án không lưu ở Moodle và không có trong API/giao diện học viên. Giáo viên có thể sửa đáp án; để trống thì dịch vụ giữ đáp án cũ.
 
 Trên Docker Desktop cho Windows, mã Moodle được gắn từ ổ Windows vào container nên mỗi trang mất 20–60 giây, nhất là lần mở đầu tiên sau khi khởi động. Đó là do Docker, không phải lỗi plugin. Sinh bài trên Kaggle T4 mất khoảng 2–3 phút mỗi bài, nên đừng bấm *Generate* hai lần.
 

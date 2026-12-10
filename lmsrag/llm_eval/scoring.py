@@ -33,7 +33,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from lmsrag.llm_eval.answer_check import evaluate_answer, is_numeric_expression
+from lmsrag.llm_eval.answer_check import (answers_equivalent, evaluate_answer, is_numeric_expression,
+                                          strip_math_delimiters)
 from lmsrag.llm_eval.run import claims_of, generated_task, load_run_config, output_path, read_jsonl
 from lmsrag.llm_eval.text_metrics import copying_metrics, duplicate_pairs, socratic_answer_leakage
 from lmsrag.stats.bootstrap import holm, p_two_sided
@@ -41,13 +42,20 @@ from lmsrag.stats.bootstrap import holm, p_two_sided
 METRICS = ("json_valid", "retry_count", "normalized_safety", "insufficient_context", "has_task", "answer_correct",
            "task_correct", "no_majority", "grounding_nli", "grounding_judge", "copied", "copied_exercise", "duplicate",
            "skill_rule", "skill_judge", "skill_covered", "leaked", "generation_seconds", "ollama_seconds", "prompt_tokens",
-           "output_tokens", "retrieval_seconds", "context_full", "truncated", "generated_difficulty", "target_difficulty")
+           "output_tokens", "retrieval_seconds", "context_full", "truncated", "generated_difficulty", "target_difficulty",
+           "difficulty_judge", "yardstick_judge", "difficulty_gap", "difficulty_fit", "solver_escalated",
+           "cost_generate", "cost_solve", "cost_judge")
 H7_PAIRS = (("H7a", "task_correct", "C3", "C2"), ("H7b", "task_correct", "C3", "C1"),
             ("H7c", "grounding", "C3", "C2"))
+# H7 v2 (prereg/hypotheses.md): difficulty fit, its own Holm family
+H7D_PAIRS = (("H7d", "difficulty_fit", "C3", "C2"), ("H7d", "difficulty_fit", "C3", "C1"))
 
 
 def _answer(task: dict[str, Any], solver: dict[str, Any] | None) -> tuple[bool | None, bool]:
-    """(answer key correct, no majority) for one generated task; (None, False) when the solver has not run."""
+    """(answer key correct, no majority) for one generated task; (None, False) when the solver has not run.
+
+    v2 cascade: the deciding answer (the first one when it matched the key, else the reasoning one) must match the
+    key; no usable deciding answer counts as ``no_majority`` (not correct), as a split vote did in H7."""
     prompt, key = str(task.get("prompt", "")), task.get("answer_key")
     try:
         if is_numeric_expression(prompt):
@@ -55,10 +63,22 @@ def _answer(task: dict[str, Any], solver: dict[str, Any] | None) -> tuple[bool |
         answers = (solver or {}).get("answers")
         if not answers:
             return None, False
+        if (solver or {}).get("cascade"):
+            final = str(answers[0] or "").strip()
+            if not final:
+                return False, True
+            return bool(answers_equivalent(strip_math_delimiters(final), strip_math_delimiters(key))), False
         verdict = evaluate_answer(prompt, key, key, solver_answers=answers)
     except ValueError:
         return False, False
     return bool(verdict["correct"]), verdict["consensus_answer"] is None
+
+
+def _calls_cost(row: dict[str, Any] | None) -> float | None:
+    calls = (row or {}).get("calls")
+    if not calls or not any("cost" in c for c in calls):
+        return None
+    return float(sum(float(c.get("cost") or 0.0) for c in calls))
 
 
 def _share(values: list[bool | None]) -> float:
@@ -86,16 +106,34 @@ def record_metrics(gen: dict[str, Any], solver: dict | None, judge: dict | None,
         "context_full": bool(gen.get("context_full")),
         "truncated": int(gen.get("truncated_calls") or 0) > 0,
         "target_difficulty": gen.get("target_difficulty"),
+        "cost_generate": (gen.get("usage") or {}).get("cost"),
+        "cost_solve": _calls_cost(solver),
+        "cost_judge": _calls_cost(judge),
+        # H7d: bank level of the exercise standing for the requested difficulty (v2 records only)
+        "requested_level": (gen.get("yardstick") or {}).get("difficulty_level"),
     })
     empty = {key: None for key in ("answer_correct", "no_majority", "grounding_nli", "grounding_judge", "copied",
-                                   "copied_exercise", "skill_rule", "skill_judge", "skill_covered", "leaked", "generated_difficulty")}
+                                   "copied_exercise", "skill_rule", "skill_judge", "skill_covered", "leaked", "generated_difficulty",
+                                   "difficulty_judge", "yardstick_judge", "difficulty_gap", "difficulty_fit",
+                                   "solver_escalated")}
     row.update(empty)
     row["task_correct"] = False
     if task is None:
+        if (cfg.get("judge") or {}).get("difficulty"):
+            row["difficulty_fit"] = 0.0  # as task_correct: a condition cannot gain by failing
         return row
     correct, no_majority = _answer(task, solver)
     row.update(answer_correct=correct, no_majority=no_majority, task_correct=bool(correct),
                generated_difficulty=task.get("difficulty"))
+    if solver and solver.get("cascade"):
+        row["solver_escalated"] = bool(solver.get("escalated"))
+    if judge:
+        rated, stick = judge.get("difficulty_judge"), judge.get("yardstick_judge")
+        row["difficulty_judge"], row["yardstick_judge"] = rated, stick
+        if rated is not None and stick is not None:
+            # 1 = same judged level as the bank exercise at the requested difficulty; -0.25 per level apart
+            row["difficulty_gap"] = int(rated) - int(stick)
+            row["difficulty_fit"] = 1.0 - abs(int(rated) - int(stick)) / 4.0
     if gen["docs"]:
         threshold = float(cfg["nli_threshold"])
         if models and models.get("claims") is not None:
@@ -174,11 +212,11 @@ def summarize(records: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(out)
 
 
-def h7_tests(records: pd.DataFrame, primary: str, n: int, seed: int) -> pd.DataFrame:
-    """Paired bootstrap over requests of the three H7 comparisons, Holm-adjusted as one family."""
+def h7_tests(records: pd.DataFrame, primary: str, n: int, seed: int, pairs=H7_PAIRS) -> pd.DataFrame:
+    """Paired bootstrap over requests of the H7 comparisons (``pairs``), Holm-adjusted as one family."""
     rows = []
     rng = np.random.default_rng(seed)
-    for code, metric, left, right in H7_PAIRS:
+    for code, metric, left, right in pairs:
         metric = f"grounding_{primary}" if metric == "grounding" else metric
         row = {"hypothesis": code, "metric": metric, "left": left, "right": right}
         values = pd.to_numeric(records[metric].map(lambda v: np.nan if v is None else float(v)), errors="coerce")
@@ -229,7 +267,29 @@ def main(argv: list[str] | None = None) -> int:
         h7 = h7_tests(records, cfg["grounding_primary"], int(b["n"]), int(b["seed"]))
         h7.to_csv(tables / "d_llm_h7.csv", index=False)
         print(h7.to_string(index=False))
+        if records["difficulty_fit"].notna().any():
+            h7d = h7_tests(records, cfg["grounding_primary"], int(b["n"]), int(b["seed"]), pairs=H7D_PAIRS)
+            h7d.to_csv(tables / "d_llm_h7d.csv", index=False)
+            print(h7d.to_string(index=False))
+    if records["difficulty_judge"].notna().any():
+        curve = difficulty_by_level(records)
+        curve.to_csv(tables / f"d_llm_difficulty_by_level{suffix}.csv", index=False)
+        print(curve.to_string(index=False))
     return 0
+
+
+def difficulty_by_level(records: pd.DataFrame) -> pd.DataFrame:
+    """Judged level of the generated task against the judged level of its yardstick, per condition and the bank
+    level of the yardstick (the requested level): mean ratings, mean gap, fit, and records."""
+    rated = records[records["difficulty_judge"].notna() & records["yardstick_judge"].notna()].copy()
+    rows = []
+    for (condition, level), group in rated.groupby(["condition", "requested_level"], dropna=False):
+        rows.append({"condition": condition, "requested_level": level, "n": len(group),
+                     "yardstick_judge": round(float(group["yardstick_judge"].astype(float).mean()), 3),
+                     "difficulty_judge": round(float(group["difficulty_judge"].astype(float).mean()), 3),
+                     "difficulty_gap": round(float(group["difficulty_gap"].astype(float).mean()), 3),
+                     "difficulty_fit": round(float(group["difficulty_fit"].astype(float).mean()), 3)})
+    return pd.DataFrame(rows)
 
 
 if __name__ == "__main__":

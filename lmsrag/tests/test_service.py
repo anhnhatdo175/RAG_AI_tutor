@@ -22,6 +22,7 @@ from lmsrag.service.db import (
     submissions,
     tutor_turns,
 )
+from lmsrag.service import engine as engine_module
 from lmsrag.service.engine import ServiceEngine
 
 SERVICE_TOKEN = "test-service-token-that-is-at-least-32-characters"
@@ -855,6 +856,24 @@ def test_public_task_carries_mode_and_citations(service) -> None:
     assert client.get("/tasks/no-such-task", headers=headers()).status_code == 404
 
 
+def test_answer_key_is_available_only_through_review_details(service) -> None:
+    client, _, _ = service
+    task = generate_task(client)
+    review_url = f"/tasks/{task['task_id']}/review"
+
+    assert client.get(review_url).status_code == 401
+    details = client.get(review_url, headers=headers())
+    assert details.status_code == 200
+    assert details.json() == {"answer_key": "42"}
+
+    public_task = client.get(f"/tasks/{task['task_id']}", headers=headers())
+    assert public_task.status_code == 200
+    assert_no_answer_key(public_task)
+
+    assert approve(client, task["task_id"]).status_code == 200
+    assert client.get(review_url, headers=headers()).status_code == 409
+
+
 class ScriptedReplies:
     """Stand-in for the LLM of /tutor: returns the scripted raw replies in order and keeps every prompt."""
 
@@ -874,10 +893,11 @@ class ScriptedReplies:
         raise AssertionError("the tutor asked the LLM more often than scripted")
 
 
-def reply_json(message: str, contains_final_answer: bool = False) -> str:
+def reply_json(message: str, contains_final_answer: bool = False, step_correct: bool = False) -> str:
     import json
 
-    return json.dumps({"tutor_message": message, "contains_final_answer": contains_final_answer})
+    return json.dumps({"step_correct": step_correct, "tutor_message": message,
+                       "contains_final_answer": contains_final_answer})
 
 
 @pytest.fixture
@@ -991,9 +1011,39 @@ def test_tutor_ends_on_the_final_answer_or_the_turn_limit(tutor_service) -> None
     assert len(script.prompts) == 1
     assert tutor_turn(client, task["task_id"], "42").status_code == 409
 
-    # Four wrong messages: three replies, then the limit (no LLM call on the last one).
-    script = set_replies(*(reply_json(f"Câu hỏi gợi mở {n}?") for n in range(3)))
+    # Four wrong messages: three replies, then the limit. The LLM still judges the fourth (a right step would not
+    # have been a miss), but its reply is not shown.
+    script = set_replies(*(reply_json(f"Câu hỏi gợi mở {n}?") for n in range(4)))
     statuses = [tutor_turn(client, task["task_id"], "1", session="s-limit").json()["status"] for _ in range(4)]
     assert statuses == ["hint", "hint", "hint", "limit_reached"]
-    assert len(script.prompts) == 3
+    assert len(script.prompts) == 4
     assert tutor_turn(client, task["task_id"], "1", session="s-limit").status_code == 409
+
+
+def test_tutor_moves_on_after_a_right_step_without_counting_a_miss(tutor_service) -> None:
+    """Found on the demo Moodle: a learner solving step by step had every right step labelled a hint (each message
+    is graded against the final key) and the dialogue ended at the turn limit before the answer."""
+    client, database, set_replies = tutor_service
+    task = generate_task(client, mode="socratic", teacher="teacher-steps")
+    assert approve(client, task["task_id"]).status_code == 200
+    set_replies(*(reply_json(f"Đúng rồi. Bước tiếp theo {n} là gì?", step_correct=True) for n in range(5)),
+                *(reply_json("Kiểm tra lại phép tính.") for _ in range(4)))
+    turns = [tutor_turn(client, task["task_id"], f"bước {n}", session="s-steps").json() for n in range(5)]
+    assert [turn["status"] for turn in turns] == ["next_step"] * 5
+    assert turns[0]["message"] == "Đúng rồi. Bước tiếp theo 0 là gì?" and turns[-1]["complete"] is False
+    # five right steps used none of the four misses: the limit comes after four wrong messages
+    statuses = [tutor_turn(client, task["task_id"], "1", session="s-steps").json()["status"] for _ in range(4)]
+    assert statuses == ["hint", "hint", "hint", "limit_reached"]
+    assert [reason["step_correct"] for reason in tutor_reasons(database)] == [True] * 5 + [False] * 4
+
+    # the final answer still ends the dialogue after right steps
+    set_replies(reply_json("Đúng. Còn bước cuối?", step_correct=True))
+    assert tutor_turn(client, task["task_id"], "chia cho 2", session="s-final").json()["status"] == "next_step"
+    assert tutor_turn(client, task["task_id"], "42", session="s-final").json()["status"] == "correct"
+
+    # a dialogue that only ever moves on stops at the message cap
+    set_replies(*(reply_json("Đúng. Tiếp?", step_correct=True) for _ in range(engine_module.TUTOR_MAX_MESSAGES)))
+    statuses = [tutor_turn(client, task["task_id"], "bước", session="s-cap").json()["status"]
+                for _ in range(engine_module.TUTOR_MAX_MESSAGES)]
+    assert statuses == ["next_step"] * (engine_module.TUTOR_MAX_MESSAGES - 1) + ["limit_reached"]
+    assert tutor_turn(client, task["task_id"], "bước", session="s-cap").status_code == 409

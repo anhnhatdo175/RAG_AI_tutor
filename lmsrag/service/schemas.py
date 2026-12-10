@@ -73,11 +73,19 @@ class TaskCitation(APIModel):
     text: str = ""
 
 
+TaskSource = Literal["bank", "generated"]
+
+
 class TaskPublic(APIModel):
     task_id: str
     item_id: str
     skill_tag: str
     difficulty: float
+    # bank: an exercise of the bank in the class pool; generated: written by the LLM (or the teacher). A generated
+    # task's difficulty_estimate starts at the generator curve and moves with every graded answer (Tầng 6).
+    source: TaskSource = "generated"
+    difficulty_estimate: float | None = None
+    answers: int = 0
     prompt: str
     response_type: str
     hints: list[str]
@@ -97,13 +105,14 @@ class RankTasksRequest(APIModel):
     """Rank tasks of a course (approved, assigned) for one learner with the Layer 4 hybrid score."""
     user_id: ExternalId
     task_ids: list[Annotated[str, StringConstraints(min_length=1, max_length=64)]] = Field(
-        min_length=1, max_length=500,
+        min_length=1, max_length=2000,
     )
-    k: int = Field(default=3, ge=1, le=500)
+    k: int = Field(default=3, ge=1, le=2000)
 
 
 class TaskRankReason(APIModel):
     """Why a task got its place. v2 orders by p_hat alone, so its CF, semantic and profile terms are null."""
+    source: TaskSource = "generated"
     mastery: float
     mastery_source: str
     delta: float
@@ -148,7 +157,64 @@ class ProfilesResponse(APIModel):
     profiles: list[LearnerSummary]
 
 
+class RoundPlanRequest(APIModel):
+    """A generation round for one skill of a course (lmsrag.service.flow): the class is the learners listed."""
+    course_id: ExternalId
+    skill_tag: str = Field(min_length=1, max_length=200)
+    user_ids: list[ExternalId] = Field(min_length=1, max_length=500)
+    tasks_per_group: int = Field(default=5, ge=1, le=10)
+
+
+class RoundRequest(RoundPlanRequest):
+    teacher_id: ExternalId
+    mode: Literal["practice", "socratic"] = "practice"
+    subject: str = Field(default="Mathematics", min_length=1, max_length=100)
+
+
+class RoundGroup(APIModel):
+    learners: int
+    d_star: float
+    action: Literal["generate", "bank", "none"]
+    reason: Literal["in_reach", "out_of_reach", "no_curve", "no_bank", "no_source"]
+    level: int | None = None
+    requested_difficulty: float | None = None
+    expected_difficulty: float | None = None
+    count: int
+
+
+class GeneratorCurvePublic(APIModel):
+    model: str
+    levels: list[int]
+    requested: list[float]
+    expected: list[float]
+
+
+class RoundPlan(APIModel):
+    skill_tag: str
+    generator: str
+    curve: GeneratorCurvePublic | None
+    band: list[float]
+    need: int
+    class_size: int
+    lacking: int
+    pool_bank: int
+    pool_generated: int
+    seeds_per_level: list[int]  # reference exercises per level 1..5 the generator can rewrite (empty: no curve)
+    groups: list[RoundGroup]
+    to_generate: int
+
+
+class RoundPlanResponse(APIModel):
+    plan: RoundPlan
+
+
 class GenerateResponse(APIModel):
+    tasks: list[TaskPublic]
+
+
+class RoundResponse(APIModel):
+    """The plan, then every bank task of the class pool for the skill and the tasks generated in this round."""
+    plan: RoundPlan
     tasks: list[TaskPublic]
 
 
@@ -174,6 +240,10 @@ class ReviewRequest(APIModel):
 
 class ReviewResponse(APIModel):
     task: TaskPublic
+
+
+class ReviewDetailsResponse(APIModel):
+    answer_key: str | None
 
 
 class SubmitRequest(APIModel):
@@ -251,3 +321,7 @@ class SyncResponse(APIModel):
 class HealthResponse(APIModel):
     status: Literal["ok"]
     models: str  # "v2" (final-config models) or "v1" (SERVICE_MODELS=v1)
+
+
+class SkillsResponse(APIModel):
+    skills: list[str]

@@ -81,3 +81,13 @@ TRANSFORMERS_CONTEXT_LENGTH = int(os.environ.get("TRANSFORMERS_CONTEXT_LENGTH", 
 TRANSFORMERS_MAX_NEW_TOKENS = int(os.environ.get("MAX_NEW_TOKENS", "256"))
 GROQ_RATE_LIMIT = float(os.environ.get("GROQ_RATE_LIMIT", "2.1"))
 GROQ_RETRY_ATTEMPTS = int(os.environ.get("GROQ_RETRY_ATTEMPTS", "5"))
+# OpenRouter (LLM_BACKEND=openrouter; GENERATION_MODEL e.g. qwen/qwen3-32b). The key is read from the environment,
+# which lmsrag/.env fills unless the variable is already set outside it.
+OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY", "")
+OPENROUTER_BASE_URL = os.environ.get("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
+# Service calls: providers allowed (comma-separated slugs), their quantization, cheapest first; empty = any.
+OPENROUTER_PROVIDERS = os.environ.get("OPENROUTER_PROVIDERS", "deepinfra")
+OPENROUTER_QUANTIZATIONS = os.environ.get("OPENROUTER_QUANTIZATIONS", "fp8")
+OPENROUTER_MAX_NEW_TOKENS = int(os.environ.get("OPENROUTER_MAX_NEW_TOKENS", "1024"))
+# Stop sending requests once this process has spent this much (USD); empty = no cap besides the key's own limit.
+OPENROUTER_BUDGET_USD = os.environ.get("OPENROUTER_BUDGET_USD", "")

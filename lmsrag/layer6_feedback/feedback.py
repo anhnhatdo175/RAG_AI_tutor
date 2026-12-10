@@ -11,6 +11,7 @@ from typing import Any, Callable
 from lmsrag.config import EMA_ALPHA, GAMMA, HALF_LIFE_OPPS
 from lmsrag.layer1_data.learner_state import LearnerState
 from lmsrag.layer1_data.state_store import StateStore
+from lmsrag.layer6_feedback import answer_match
 
 
 @dataclass(frozen=True)
@@ -157,14 +158,18 @@ class FeedbackLoop:
             try:
                 actual_number = float(str(response).strip())
             except (TypeError, ValueError):
-                return GradingResult("graded", 0.0, rubric_id)
-            if not math.isfinite(actual_number):
-                return GradingResult("graded", 0.0, rubric_id)
-            score = float(abs(actual_number - expected_number) <= tolerance)
+                actual_number = math.nan
+            if math.isfinite(actual_number) and abs(actual_number - expected_number) <= tolerance:
+                return GradingResult("graded", 1.0, rubric_id)
+            # "x = 9", "9 m", "1/2", "1,75": the same value written another way (answer_match)
+            score = float(answer_match.answer_matches(response, expected, "numeric", tolerance))
             return GradingResult("graded", score, rubric_id)
         if response_type == "exact":
             normalize = lambda value: re.sub(r"\s+", " ", str(value).strip()).casefold()
-            return GradingResult("graded", float(normalize(response) == normalize(expected)), rubric_id)
+            if normalize(response) == normalize(expected):
+                return GradingResult("graded", 1.0, rubric_id)
+            # "x = 7/4", "1.75", "\frac{7}{4}" against "7/4": equal in value (answer_match)
+            return GradingResult("graded", float(answer_match.answer_matches(response, expected, "exact")), rubric_id)
         return GradingResult("needs_review", None, rubric_id)
 
 

@@ -30,6 +30,17 @@ die()  { printf '\033[31mError:\033[0m %s\n' "$*" >&2; exit 1; }
 winpath() { cygpath -m "$1" 2>/dev/null || printf '%s' "$1"; }
 env_value() { grep -E "^$1=" "$REPO/.env" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\r'; }
 model() { local m=${GENERATION_MODEL:-$(env_value GENERATION_MODEL)}; printf '%s' "${m:-qwen3:8b}"; }
+backend() { local b=${LLM_BACKEND:-$(env_value LLM_BACKEND)}; printf '%s' "${b:-ollama}"; }
+# The OpenRouter key lives in lmsrag/.env (or the project .env). Read from the file, never from the shell: an older
+# key set in the Windows environment would otherwise win.
+openrouter_key() {
+  local f v k=""
+  for f in "$REPO/.env" "$REPO/lmsrag/.env"; do
+    v=$(grep -hE '^OPENROUTER_API_KEY=' "$f" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\r"')
+    [ -n "$v" ] && k=$v
+  done
+  printf '%s' "$k"
+}
 quiet() { grep -vE '^\s*$' | tail -"${1:-3}"; }
 
 # ---------- docker helpers ----------
@@ -93,7 +104,14 @@ start_service() {
   if [ "${models:-v2}" != v1 ] && [ ! -f "$REPO/lmsrag/artifacts/v2/models/service_v2.json" ]; then
     die "The v2 service needs lmsrag/artifacts/v2/models/service_v2.json: python -m lmsrag.service.models_v2 build"
   fi
-  log "Starting service P3-05, models ${models:-v2} (LLM: ${OLLAMA_BASE_URL:-$(env_value OLLAMA_BASE_URL)})"
+  if [ "$(backend)" = openrouter ]; then
+    OPENROUTER_API_KEY=$(openrouter_key)
+    [ -n "$OPENROUTER_API_KEY" ] || die "LLM_BACKEND=openrouter needs OPENROUTER_API_KEY in lmsrag/.env"
+    export OPENROUTER_API_KEY
+    log "Starting service P3-05, models ${models:-v2} (LLM: OpenRouter $(model))"
+  else
+    log "Starting service P3-05, models ${models:-v2} (LLM: ${OLLAMA_BASE_URL:-$(env_value OLLAMA_BASE_URL)})"
+  fi
   # --build: the image holds the service code, so rebuild it (cached unless lmsrag/ changed)
   svc up -d --build 2>&1 | quiet
   wait_healthy "$SERVICE_CONTAINER"
@@ -236,11 +254,17 @@ cmd_status() {
   done
   [ -n "$(web)" ] && ok "Moodle webserver running" || bad "Moodle webserver not running"
   curl -fsS -m 5 http://localhost:8800/health >/dev/null 2>&1 && ok "service /health" || bad "service /health"
-  url=$(current_ollama_url)
-  if [ -n "$url" ] && curl -fsS -m 15 "$url/api/tags" 2>/dev/null | grep -q "\"$(model)\""; then
-    ok "LLM $url serves $(model)"
+  if [ "$(backend)" = openrouter ]; then
+    # /key costs nothing; it shows the credit left (keep about 1.5 USD for the demo)
+    t=$(docker exec "$SERVICE_CONTAINER" python -c "from lmsrag import llm_client as c; d = c.openrouter_key_info(); d = d.get('data', d); print(round(d['limit_remaining'], 2) if d.get('limit_remaining') is not None else 'no limit')" 2>/dev/null | tail -1)
+    [ -n "$t" ] && ok "LLM OpenRouter $(model), credit left: $t USD" || bad "OpenRouter key refused or unset (OPENROUTER_API_KEY in lmsrag/.env)"
   else
-    bad "LLM ${url:-unset} does not answer (Kaggle tunnel down? run: dev.sh llm <url>)"
+    url=$(current_ollama_url)
+    if [ -n "$url" ] && curl -fsS -m 15 "$url/api/tags" 2>/dev/null | grep -q "\"$(model)\""; then
+      ok "LLM $url serves $(model)"
+    else
+      bad "LLM ${url:-unset} does not answer (Kaggle tunnel down? run: dev.sh llm <url>)"
+    fi
   fi
   t=$(curl -s -o /dev/null -w '%{http_code} %{time_total}' -m 60 http://localhost:8000/login/index.php || true)
   [ "${t%% *}" = 200 ] && ok "Moodle http://localhost:8000 (${t#* }s)" || bad "Moodle login page: ${t:-no answer}"

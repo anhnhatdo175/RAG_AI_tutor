@@ -8,13 +8,13 @@ Thư mục này chứa nguồn sơ đồ, ảnh, bảng test case và phiếu kh
 |---|---|---|---|
 | `01_use_case.puml` | `img/so_do/01_use_case.png` | 3.1 | Use case tổng quát: Học sinh, Giáo viên, Quản trị; hệ ngoài LLM và cron Moodle |
 | `02_lop_phan_tich.puml` | `img/so_do/02_lop_phan_tich.png` | 3.2 | Lớp thực thể pha phân tích |
-| `03_tuan_tu_sinh_nhiem_vu.puml` | `img/so_do/03_tuan_tu_sinh_nhiem_vu.png` | 3.2 | Tuần tự: sinh nhiệm vụ (`/generate`) và duyệt bài |
+| `03_tuan_tu_sinh_nhiem_vu.puml` | `img/so_do/03_tuan_tu_sinh_nhiem_vu.png` | 3.2 | Tuần tự: vòng sinh (`/rounds`) và duyệt bài |
 | `04_tuan_tu_nop_bai.puml` | `img/so_do/04_tuan_tu_nop_bai.png` | 3.2 | Tuần tự: xếp bài, nộp bài, chấm và cập nhật mastery, kể cả nộp trùng |
 | `05_tuan_tu_socratic.puml` | `img/so_do/05_tuan_tu_socratic.png` | 3.2 | Tuần tự: một lượt hội thoại Socratic (`/tutor`) |
 | `06_trien_khai.puml` | `img/so_do/06_trien_khai.png` | 3.3 | Triển khai: Moodle, dịch vụ, PostgreSQL, Ollama trên Kaggle qua cloudflared |
 | `07_kien_truc_tang.puml` | `img/so_do/07_kien_truc_tang.png` | 3.3 | Ánh xạ 6 tầng sang mô-đun của dịch vụ và plugin |
 | `08_lop_thiet_ke.puml` | `img/so_do/08_lop_thiet_ke.png` | 3.3 | Lớp pha thiết kế (tên lớp, phương thức như trong mã) |
-| `09_luoc_do_csdl.puml` | `img/so_do/09_luoc_do_csdl.png` | 3.3 | Lược đồ CSDL của dịch vụ (`sql/001_init.sql`, 10 bảng) |
+| `09_luoc_do_csdl.puml` | `img/so_do/09_luoc_do_csdl.png` | 3.3 | Lược đồ CSDL của dịch vụ (`sql/001_init.sql`, 11 bảng) |
 | `10_trang_thai_socratic.puml` | `img/so_do/10_trang_thai_socratic.png` | 3.3 | Máy trạng thái Socratic (`socratic.py`, tối đa 4 lượt) |
 | `11_trang_thai_nhiem_vu.puml` | `img/so_do/11_trang_thai_nhiem_vu.png` | 3.2–3.3 | Vòng đời nhiệm vụ: draft, needs_review, approved, rejected |
 

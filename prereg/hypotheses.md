@@ -81,3 +81,112 @@ Phương án Người 3 chọn ngày 29/11/2026, trước lần chạy `eval`. K
 Lấy trung bình qua seed cho mỗi yêu cầu rồi bootstrap ghép cặp theo yêu cầu 2.000 lần (seed 2026). Hiệu chỉnh Holm cho ba giá trị p hai phía của H7a, H7b và H7c. Bảng `reports/tables/d_llm_h7.csv` ghi cỡ mẫu, chênh lệch, khoảng 95% và p hiệu chỉnh. Mỗi giả thuyết đạt tiêu chí khi chênh lệch dương và p hiệu chỉnh dưới 0,05. Nếu bộ kiểm tra đáp án khớp nhãn người dưới 0,85 trên phiếu `difficulty`, báo kèm giới hạn đó khi diễn giải H7a và H7b.
 
 Diễn giải H7c theo chỉ số LLM-judge. Trong phiếu `grounding` trên `dev`, cả hai điều kiện có khoảng 0,98 câu được người chấm xác nhận có căn cứ (C2: 49/50, C3: 47/48). Judge báo nhầm 0,20 ở C2 và 0,34 ở C3. Chênh lệch C3 − C2 theo judge là −0,13 [−0,30; +0,04], còn theo NLI là +0,33 [+0,15; +0,50]. Khi báo cáo H7c, đặt kết quả tự động trên `eval` cạnh các số đối chiếu `dev` này, ghi rõ tập của từng nguồn và giới hạn khả năng kết luận về độ bám nguồn thực tế. [Biên bản đối chiếu grounding](../lmsrag/data/labels/d_grounding_BIEN_BAN.md)
+
+## H7 v2 — Đánh giá lại thành phần LLM với mô hình chạy qua OpenRouter (thăm dò)
+
+Người 1 viết ngày 10/12/2026, sau khi đã có kết quả H7, trước bước kiểm tra công cụ đo và trước lượt `eval` của v2.
+Đây là lần đánh giá thứ hai, mang tính thăm dò. Kết quả H7 ở mục trên giữ nguyên và vẫn là kết quả báo cáo của
+H7a–c. Người viết đã xem kết quả H7 trên `eval`, lượt chạy lại C3 với `adaptive_old` và một lượt thử chính cấu hình
+v2 trên `dev` (20 yêu cầu, seed 0). Người viết chưa xem số nào của v2 trên `eval`. Người 3, người chọn phương án H7,
+xem lại mục này trước khi kết quả v2 được đưa vào báo cáo.
+
+### Thay đổi so với H7
+
+Cấu hình nằm ở `configs/llm_eval_v2.yaml`. Bản ghi lưu ở `lmsrag/artifacts/v2/llm_runs_v2/`, bảng lưu ở
+`reports/tables/llm_v2/`, nên không ghi đè gì của H7.
+
+| Phần | H7 | v2 |
+| --- | --- | --- |
+| Generator | `qwen3:8b` qua Ollama | `qwen/qwen3-32b` (DeepInfra fp8 qua OpenRouter), cùng tham số lấy mẫu. Schema JSON ghi trong prompt chứ không ép bằng grammar, vì trên `dev` grammar của nhà cung cấp làm mô hình lặp đến hết giới hạn token. Lần sửa thứ k dùng seed + 1.000k |
+| Solver và judge | `llama3.1:8b` | `deepseek/deepseek-v4-flash-0731`, khác họ với generator |
+| Kiểm tra đáp án | Đa số của 5 lần giải | Giải một lần, không suy luận, nhiệt độ 0. Nếu đáp án khác đáp án lưu, một lần giải có suy luận quyết định |
+| Judge độ bám nguồn | Một lời gọi cho mỗi câu | Một lời gọi cho mọi câu của một bài |
+| Truy xuất của C3 | `adaptive_ltr` | `adaptive_old`, phương pháp dịch vụ dùng từ 07/12/2026 |
+| Seed | 0–4 | 0 và 1. Hội thoại Socratic chỉ chạy ở seed 0 |
+
+Những phần sau giữ như H7: tập yêu cầu `requests_v1`, ba điều kiện, truy xuất `bge_ce` của C2, quy tắc chọn bài
+tham chiếu của C3 và cách tính các chỉ số còn lại.
+
+### Giả thuyết và cách kiểm định
+
+| Mã | So sánh | Chỉ số | Họ hiệu chỉnh Holm |
+| --- | --- | --- | --- |
+| H7a | C3 − C2 | `task_correct` | H7a–c |
+| H7b | C3 − C1 | `task_correct` | H7a–c |
+| H7c | C3 − C2 | Độ bám nguồn theo công cụ chính (chọn ở mục dưới) | H7a–c |
+| H7d | C3 − C2 | `difficulty_fit` | H7d |
+| H7d | C3 − C1 | `difficulty_fit` | H7d |
+
+`difficulty_fit` của một bản ghi tính như sau:
+
+1. Judge chấm độ khó của bài sinh ra theo thang 1–5 của phiếu `difficulty`: cùng câu hỏi, cùng mô tả từng mức như
+   hướng dẫn người chấm, viết bằng tiếng Anh.
+2. Cùng judge chấm một bài thước đo trong ngân hàng của kỹ năng, đại diện cho độ khó được yêu cầu.
+   - C3: bài tham chiếu chọn theo ZPD, cũng là bài có trong prompt.
+   - C1 và C2: bài có `difficulty` gần nhất với độ khó mục tiêu mà prompt đưa ra. Prompt không chứa bài này.
+3. `difficulty_fit` = 1 − |mức của bài sinh ra − mức của bài thước đo| / 4.
+4. Bài sinh lỗi được 0. Nếu judge không trả mức hợp lệ, để trống.
+
+Kiểm định như H7:
+
+- Lấy trung bình qua seed cho mỗi yêu cầu, rồi bootstrap ghép cặp theo yêu cầu 2.000 lần (seed 2026), p hai phía.
+- Hiệu chỉnh Holm cho ba giá trị p của H7a–c như H7, và riêng cho hai giá trị p của H7d.
+- Đạt khi chênh lệch dương và p hiệu chỉnh dưới 0,05.
+- Kết quả ghi ở `reports/tables/llm_v2/d_llm_h7.csv` và `d_llm_h7d.csv`.
+
+Giới hạn khi đọc H7d:
+
+- Bài thước đo của C3 chính là bài tham chiếu trong prompt, nên C3 có thể khớp mức bằng cách bám theo bài đó. Vì
+  vậy báo `copied_exercise` cạnh H7d.
+- Độ khó yêu cầu của C1 và C2 lấy theo mức mục tiêu, còn của C3 lấy theo quy tắc ZPD. H7d đo độ khớp với độ khó
+  mà từng hệ được yêu cầu, không so độ khó tuyệt đối.
+
+Nếu chạm trần chi phí OpenRouter giữa chừng, lượt chạy tiếp từ các bản ghi đã có khi có thêm ngân sách. Mỗi phép so
+sánh chỉ dùng các yêu cầu có bản ghi ở cả hai điều kiện, và bảng ghi số yêu cầu đó.
+
+### Kiểm tra công cụ đo trước lượt `eval`
+
+Bước này chạy bằng `python -m lmsrag.llm_eval.instruments` trên các nhãn người đã có. Mô hình và tham số giống lượt
+`eval`. Bài và câu dùng ở đây do `qwen3:8b` sinh ra trong H7, không phải do generator v2. Kết quả chỉ dùng cho ba
+quyết định dưới đây: không sửa prompt hay tham số theo kết quả này. Kết quả ghi ở
+`reports/tables/llm_v2/d_v2_instruments.csv` và `d_v2_instruments.json`.
+
+1. **Kiểm tra đáp án (cho H7a, H7b).**
+   - Chạy trên 133 bài có nhãn `answer_ok`: 100 bài của phiếu `d_difficulty_eval` và 33 bài của
+     `d_difficulty_eval_c3linear`.
+   - Đạt khi độ chính xác so với nhãn cuối của người từ 0,85 trở lên. Nếu dưới 0,85, khi diễn giải H7a và H7b
+     báo kèm giới hạn đó, như ở H7.
+   - Báo thêm số lần nhận nhầm đáp án sai và số lần bác nhầm đáp án đúng.
+2. **Judge độ khó (cho H7d).**
+   - Chấm 133 bài trên và 100 bài ngân hàng của phiếu `a3_difficulty`. Như ở lượt `eval`, judge chỉ thấy đề bài.
+   - Tính κ có trọng số bậc hai giữa judge và từng người chấm, rồi lấy trung bình hai người. Tính riêng cho bài
+     sinh ra và cho bài ngân hàng. Để so sánh: κ giữa hai người là 0,84, 1,00 và 0,89 trên ba phiếu.
+   - Nếu cả hai giá trị từ 0,60 trở lên, kiểm định H7d như trên. Nếu không, H7d chỉ báo mô tả, không kết luận đạt
+     hay không đạt.
+   - Báo thêm Spearman với trung bình hai người, độ lệch trung bình (judge − người) của từng loại bài và số bài
+     judge không trả mức hợp lệ.
+3. **Công cụ chính cho độ bám nguồn (cho H7c).**
+   - Dùng 100 câu của phiếu `d_grounding_dev`, thuộc 68 bài. Bản ghi `dev` của H7 không còn trên máy (chỉ có trên
+     Kaggle), nên không có đủ mọi câu của từng bài. Vì vậy mỗi lời gọi gửi các câu có nhãn của cùng một bài (1 hoặc
+     2 câu) cùng 5 đoạn nguồn người chấm đã thấy. Các đoạn nguồn được dựng lại từ lượt truy xuất của H7, và khớp
+     với phiếu ở cả 100 câu (kiểm ngày 10/12/2026, trước mọi lời gọi). Ở lượt `eval`, mỗi lời gọi chứa mọi câu của
+     một bài, khoảng 5 câu (theo lượt thử trên `dev`), nên kết quả này chỉ gần đúng với cách dùng ở `eval`.
+   - Thử hai cách hỏi judge: `entailment` (lời hỏi của H7) và `human_v1.2` (hướng dẫn người chấm v1.2). NLI giữ
+     kết quả đã có ở H7, vì cùng mô hình và ngưỡng.
+   - Như H7, người chấm chỉ có 2 câu "không", nên so bằng độ chính xác trên những câu người chấm "có" hoặc
+     "không". Câu judge trả `no_math` hoặc không trả được kết quả tính là không khớp.
+   - Chọn công cụ có độ chính xác cao nhất. Nếu nhiều công cụ cách mức cao nhất không quá 0,02, ưu tiên theo thứ
+     tự: NLI, judge `entailment`, judge `human_v1.2`.
+   - Lượt `eval` dùng cách hỏi judge có độ chính xác cao hơn trong hai cách. Nếu hai cách cách nhau không quá 0,02,
+     giữ `entailment`.
+   - Ghi hai lựa chọn này vào `configs/llm_eval_v2.yaml` trước khi chạy `eval`.
+
+Kết quả kiểm tra, chạy ngày 10/12/2026 trước lượt `eval` (`d_v2_instruments.json`, chi phí 0,015 USD):
+
+- Kiểm tra đáp án đạt 0,932 trên 133 bài, không nhận nhầm lần nào, bác nhầm 9 lần. Tiêu chí 0,85 đạt. Bộ kiểm tra
+  của H7 đạt 0,887 trên cùng các bài.
+- Judge độ khó có κ 0,651 trên bài sinh ra và 0,722 trên bài ngân hàng. Cả hai từ 0,60 trở lên, nên H7d được kiểm
+  định. Judge chấm thấp hơn trung bình hai người 0,35 mức ở bài sinh ra và 0,39 mức ở bài ngân hàng.
+- Độ chính xác về độ bám nguồn trên 98 câu: judge `human_v1.2` 0,796, NLI 0,602, judge `entailment` 0,102 (cách hỏi
+  này báo "không có căn cứ" ở 92% số câu người chấm xác nhận có căn cứ). Công cụ chính là judge với cách hỏi
+  `human_v1.2`.

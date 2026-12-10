@@ -1,0 +1,4 @@
+group,records,tasks_before,off_skill_before,task_correct_before,tasks_after,off_skill_after,task_correct_after
+reference changed,40,39,20,33,38,0,37
+skill left with no exercise,12,12,12,1,0,0,0
+all,52,51,32,34,38,0,37

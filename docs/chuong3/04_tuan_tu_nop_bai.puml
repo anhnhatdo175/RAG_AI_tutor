@@ -1,5 +1,5 @@
 @startuml 04_tuan_tu_nop_bai
-' Mục 3.2: học sinh xem bài được gợi ý, nộp bài, dịch vụ chấm và cập nhật mastery.
+' Mục 3.2: học sinh xem bài được gợi ý trong kho của lớp, nộp bài, dịch vụ chấm, cập nhật mastery và độ khó bài sinh.
 !include _style.iuml
 autonumber
 hide footbox
@@ -17,9 +17,10 @@ box "Dịch vụ REST (FastAPI)" #White
 end box
 
 HS -> PP : mở trang luyện tập
-PP -> CL : rank_tasks(user, task_ids đã duyệt, k)
+PP -> CL : rank_tasks(user, task_ids của kho lớp chưa làm, k)
 CL -> ENG : POST /tasks/rank
-ENG -> DB : đọc mastery_state
+ENG -> DB : đọc mastery_state, task_difficulty
+(ngân hàng: tỷ lệ đúng lịch sử; bài sinh: độ khó ước lượng)
 ENG -> REC : score_items: p̂ hiệu chỉnh, |p̂ − 0,7|, vùng ZPD [0,5; 0,8]
 REC --> ENG : thứ tự bài + lý do (mastery, p̂, nhãn ZPD)
 ENG --> PP : bài xếp hạng kèm lý do
@@ -50,6 +51,9 @@ else hợp lệ
       FB -> FB : EMA α = 0,1 (khởi đầu từ prior Junyi)
       FB -> DB : UPDATE mastery_state,\nINSERT applied_feedback_events
       ENG -> DB : UPDATE submissions (score, mastery trước/sau)
+      opt bài sinh (không phải bài ngân hàng)
+        ENG -> DB : task_difficulty: Elo phía bài,\nlogit e += K·(y − p̂)/c_e, K = max(0,3; 1/(1+n))
+      end
       ENG -> DB : INSERT decision_log (grading, feedback ms)
       ENG --> CL : graded, đúng/sai, mastery trước → sau
     end

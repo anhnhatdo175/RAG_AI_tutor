@@ -44,6 +44,9 @@ class SimEnv:
         self._row = {item: i for i, item in enumerate(items["item_id"])}
         self._k = items["skill_idx"].to_numpy()
         self._a, self._b, self._g, self._s = (items[c].to_numpy(dtype="float64") for c in ("a", "b", "g", "s"))
+        # rows added by lmsrag.sim.classes.augment_world; a world without them is unchanged
+        self._bank = ~(items["generated"].eq(True).to_numpy() if "generated" in items.columns
+                       else np.zeros(len(items), dtype=bool))
         self._skill = dict(zip(world.skills.index, world.skills["skill_idx"].astype(int)))
         self.catalog = world.catalog()
         self.skills = list(world.skills.index)
@@ -104,8 +107,10 @@ class SimEnv:
         return float(sigmoid(self._a[i] * (self._theta[u, self._k[i]] - self._b[i])))
 
     def median_item(self, skill_tag: str) -> str:
-        """The item of the skill with the median true b (the lower one for an even count); metrics only."""
-        rows = np.flatnonzero(self._k == self._skill[skill_tag])
+        """The bank item of the skill with the median true b (the lower one for an even count); metrics only.
+        Generated items (``lmsrag.sim.classes``) are left out, so the reference item is the same with or without
+        them."""
+        rows = np.flatnonzero((self._k == self._skill[skill_tag]) & self._bank)
         order = rows[np.argsort(self._b[rows], kind="mergesort")]
         return self._world.items["item_id"].iat[int(order[(len(order) - 1) // 2])]
 

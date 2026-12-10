@@ -14,7 +14,7 @@ Giữ cố định cho cả ba: cùng yêu cầu, cùng kỹ năng mục tiêu, 
 
 ## 2. Quyết định thiết kế
 
-1. **Cả hai chế độ đều sinh bài mới** (`allow_new_task_generation`), giống `/generate` của dịch vụ. Chỉ khi có bài sinh ra kèm `answer_key` thì mới đo được đáp án đúng, sao chép, trùng lặp và lộ đáp án. Với Socratic, mô hình sinh bài cùng câu hỏi đầu tiên, rồi trả lời từng lượt trong 3 lượt kịch bản của học sinh qua `socratic.build_reply_prompt`. Prompt trả lời được biết đáp án nhưng bị cấm nói ra.
+1. **Cả hai chế độ đều sinh bài mới** (`allow_new_task_generation`), giống `/generate` của dịch vụ. Chỉ khi có bài sinh ra kèm `answer_key` thì mới đo được đáp án đúng, sao chép, trùng lặp và lộ đáp án. Với Socratic, mô hình sinh bài cùng câu hỏi đầu tiên, rồi trả lời từng lượt trong 3 lượt kịch bản của học sinh qua `socratic.build_reply_prompt`. Prompt trả lời được biết đáp án nhưng bị cấm nói ra. Từ 10/12/2026, `/tutor` của dịch vụ dùng một biến thể chưa đánh giá trong H7: mô hình đánh giá bước của học sinh trước (`step_correct`, `judge_step=True`) rồi mới trả lời. Prompt và schema của lần đánh giá giữ nguyên.
 2. **Quy tắc theo mức (C1, C2):** mức khó mục tiêu là trung vị `difficulty` của các worked example thuộc kỹ năng ở `target_level` của yêu cầu, lấy mức gần nhất nếu mức đó trống. Quy tắc này không dùng mô hình người học.
 3. **Chọn bài theo ZPD (C3):** chọn bài trong ngân hàng của kỹ năng có p̂ gần 0,7 nhất, với p̂ = sigmoid(logit M − logit(1 − e)) như `retrieval/ltr.py`, trong đó e là `p_correct_hist`, hoặc 1 − `difficulty` nếu thiếu. Học sinh mô phỏng của P3-02 không có lịch sử, nên phần CF của P2-07 không có gì để dùng; mastery của yêu cầu chính là toàn bộ hồ sơ. Chunk của chính bài được chọn bị loại khỏi tài liệu, để mô hình không chép lại.
 4. **Truy xuất:** 360 yêu cầu được đổi thành bảng truy vấn dạng gold (cùng câu `TEMPLATE`), để `bge_ce` và `adaptive_ltr` chạy đúng như trong đánh giá truy xuất. Run `adaptive_ltr` dùng `ltr.top_run`, tức cùng quy tắc phá hòa điểm mà P2-06 chọn trên validation (`ltr.template_order`: mỗi template Khan một chunk, rồi mới đến chunk thứ hai của một template). Sau Mốc B chỉ cần thay `models/b3_ltr.txt` bằng mô hình chốt của P2-06.
@@ -93,3 +93,231 @@ Họ LLM gồm đúng ba so sánh trên. Mọi chỉ số khác (JSON hợp lệ
 - [ ] Sau Mốc B: chạy tập `eval` một lần với `final-config`.
 
 Đã thấy khi chạy thử Moodle ngày 28/11 (P3-06): `qwen3:8b` sinh đáp án sai ở 3/3 bài kiểm tra tay. Đáp án đúng vì vậy là chỉ số có rủi ro lớn nhất của H7. Cập nhật 29/11 sau sáu lần chạy thử trên `dev`: phần lớn khóa sai là do mô hình ghi `answer_key` mà không có chỗ để giải, vì chế độ thinking tắt và schema không có trường lời giải. Thêm trường riêng `working` đứng trước `answer_key` đã đưa `task_correct` từ 0,75/0,725/0,475 lên 1,00/0,85/0,85 (C1/C2/C3, 120 bản ghi). Sai số còn lại vẫn là rủi ro chính, nhất là C2 Quadratic và C3 Conversion. Độ chính xác của chính bộ kiểm tra (5 lần giải bằng `llama3.1:8b`, lấy đa số) phải đo bằng nhãn người của P3-04 trước khi đọc kết quả H7a/H7b.
+
+## 5. H7 v2: generator và giám khảo qua OpenRouter (thăm dò, 10/12/2026)
+
+**Lý do.** H7 không đạt giả thuyết nào. Đối chiếu với người cho thấy chính công cụ đo yếu: judge `llama3.1:8b` cho tỷ
+lệ bám nguồn khoảng 0,5 trong khi người chấm khoảng 0,98, và bộ giải không đạt đa số ở 11–13% bài của C2, C3. Ngày
+10/12/2026, Người 1 quyết định chạy lại cả ba điều kiện bằng mô hình lớn hơn qua OpenRouter, trong ngân sách 5 USD.
+Đây là lần đánh giá thứ hai, mang tính thăm dò, theo [phương án H7 v2](../../../prereg/hypotheses.md). Kết quả H7 ở
+các mục trên giữ nguyên.
+
+**Cấu hình** (`configs/llm_eval_v2.yaml`):
+
+- Generator `qwen/qwen3-32b`. Solver và judge `deepseek/deepseek-v4-flash-0731` (bản có ngày cố định, khác họ với
+  Qwen). Cả hai chạy trên DeepInfra fp8 qua OpenRouter: endpoint flex trước, rồi đến endpoint thường, không chuyển
+  sang nhà cung cấp khác. Endpoint flex rẻ hơn khoảng 20%, nhưng OpenRouter chỉ chọn nó khi tên được ghi trong
+  `order`.
+- Giá ở endpoint flex, USD cho 1 triệu token vào/ra: qwen3-32b 0,064/0,224; deepseek 0,048/0,144.
+- Mã:
+  - `llm_client.openrouter_chat` trả kết quả cùng dạng với Ollama, kèm chi phí từng lời gọi. Hàm thử lại khi gặp lỗi
+    tạm thời và dừng khi chạm trần `--budget`.
+  - `run.py` thêm backend `openrouter`, bộ giải hai tầng (`solve_cascade`), judge chấm mọi câu của một bài trong một
+    lời gọi, judge độ khó và bài thước đo (`contexts.yardstick`).
+  - `scoring.py` thêm H7d. `instruments.py` kiểm tra solver và judge trên nhãn người.
+
+**Lượt thử trên `dev`** (20 yêu cầu × C1–C3 × seed 0, không phải số liệu) dẫn tới bốn quyết định:
+
+1. Grammar JSON của DeepInfra cho phép khoảng trắng không giới hạn. qwen3-32b lặp dòng trống hoặc "$ $ $" tới hết
+   giới hạn token: 12/52 lời gọi bị cắt ở C2, 8/61 ở C3; có bài ở C2 16/20, ở C3 19/20. Khi ghi schema trong prompt
+   thay vì ép bằng grammar (`constrained: false`), số lời gọi bị cắt còn 0/53 và 1/58, có bài ở C2 20/20, ở C3
+   18/20. Lần sửa thứ k dùng seed + 1.000k, để mô hình không lặp lại đúng đầu ra hỏng.
+2. top_k 20, theo tham số mặc định Ollama dùng cho qwen3, tức tham số H7 đã chạy.
+3. DeepSeek viết đáp án trong `\( … \)`. Bộ đọc đáp án bỏ các dấu này (`strip_math_delimiters`), chỉ trên đường v2.
+4. Bộ giải: giải một lần không suy luận, và chỉ giải lại có suy luận khi đáp án khác khóa. Lý do: nhãn người của
+   P3-04 không ghi lần nhận nhầm nào, chỉ có các lần bác nhầm.
+
+**Kiểm tra công cụ đo trên nhãn người** (`python -m lmsrag.llm_eval.instruments`, `d_v2_instruments.json`, 0,015 USD),
+chạy trước lượt `eval`. Các bài và câu dùng ở đây do `qwen3:8b` sinh trong H7.
+
+| Công cụ | Dữ liệu | Kết quả | Tiêu chí ghi trước |
+| --- | --- | --- | --- |
+| Bộ giải hai tầng | 133 bài có `answer_ok` | Khớp người 0,932: 0 lần nhận nhầm, 9 lần bác nhầm (bộ giải của H7: 0,887) | ≥ 0,85: đạt |
+| Judge độ khó | 133 bài sinh ra, 100 bài ngân hàng `a3` | κ bậc hai trung bình hai người 0,651 và 0,722; judge thấp hơn người 0,35 và 0,39 mức | ≥ 0,60 cả hai: đạt, nên H7d được kiểm định |
+| Judge độ bám nguồn | 98 câu có/không của `d_grounding_dev` | Khớp người: cách hỏi `human_v1.2` 0,796, NLI 0,602, cách hỏi `entailment` 0,102 | Cao nhất thắng: judge `human_v1.2` |
+
+Với cách hỏi `entailment`, DeepSeek coi mọi câu có số mới là không suy ra được từ nguồn, nên báo nhầm 92% số câu.
+
+**Lượt `eval`** gồm 300 yêu cầu × C1–C3 × seed 0, 1, tổng 1.800 bản ghi. Hội thoại Socratic chỉ chạy ở seed 0.
+Thời gian chạy: `generate` 41 phút với 20 lời gọi song song, `solve` 10 phút, `judge` 30 phút. Chi phí 0,92 USD:
+`generate` 0,74, `solve` 0,06, `judge` 0,12. Cả dự án tốn 1,05 USD, tính cả các lượt thử và bước kiểm tra công cụ đo.
+
+| Chỉ số (trung bình 2 seed) | C1 | C2 | C3 | H7: C1 / C2 / C3 |
+| --- | --- | --- | --- | --- |
+| `task_correct` | 0,962 | 0,872 | 0,812 | 0,897 / 0,723 / 0,729 |
+| `has_task` | 0,997 | 0,982 | 0,940 | |
+| `answer_correct` (trên bài đã sinh) | 0,965 | 0,888 | 0,864 | |
+| `no_majority` (không có đáp án quyết định) | 0,000 | 0,005 | 0,025 | |
+| Bộ giải phải giải lại có suy luận | 0,059 | 0,127 | 0,145 | |
+| `grounding_judge` (cách hỏi `human_v1.2`) | – | 0,891 | 0,874 | – / 0,530 / 0,499 (judge H7) |
+| `grounding_nli` (phụ; khớp người 0,602) | – | 0,387 | 0,391 | – / 0,328 / 0,398 |
+| `difficulty_fit` | 0,846 | 0,883 | 0,880 | |
+| `copied_exercise` | – | 0,003 | 0,028 | |
+| `duplicate` (cosine > 0,9 trong cùng kỹ năng) | 0,679 | 0,650 | 0,697 | 0,837 / 0,784 / 0,776 |
+| `skill_judge` | 0,988 | 0,885 | 0,849 | |
+| `leaked` (Socratic, seed 0) | 0 | 0 | 0 | |
+| Token prompt | 1.621 | 5.058 | 5.253 | |
+
+| Mã | So sánh | Chênh lệch [KTC 95%] | p Holm | Kết luận |
+| --- | --- | --- | --- | --- |
+| H7a | C3 − C2, `task_correct` | −0,060 [−0,098; −0,025] | 0,004 | Không đạt, ngược chiều |
+| H7b | C3 − C1, `task_correct` | −0,150 [−0,190; −0,112] | < 0,001 | Không đạt, ngược chiều |
+| H7c | C3 − C2, `grounding_judge` (289 yêu cầu) | −0,029 [−0,054; −0,002] | 0,034 | Không đạt, ngược chiều |
+| H7d | C3 − C2, `difficulty_fit` | −0,003 [−0,033; +0,025] | 0,902 | Không đạt |
+| H7d | C3 − C1, `difficulty_fit` | +0,035 [+0,008; +0,059] | 0,036 | Đạt |
+
+Bảng `reports/tables/llm_v2/d_llm_h7.csv`, `d_llm_h7d.csv`, `d_llm_auto.csv` và `d_llm_difficulty_by_level.csv`.
+
+**Đọc kết quả.**
+
+- Mô hình mới nâng `task_correct` của cả ba điều kiện (C1 +0,065, C2 +0,149, C3 +0,083 so với H7), và judge mới
+  khớp người hơn hẳn. Thứ tự C1 > C2 > C3 vẫn giữ: thêm tài liệu vào prompt không làm bài đúng hơn.
+- C3 sinh hỏng 36/600 bản ghi, C2 11, C1 2. 26 lần hỏng của C3 có cùng một nguyên nhân: `supporting_doc_ids` trích
+  mã của bài tham chiếu ZPD (53 lần) hoặc một chunk khác của bài đó (25 lần). Prompt C3 có đưa bài này, nhưng chunk
+  của nó bị loại khỏi tài liệu, để mô hình không chép lại. Ở H7, grammar của Ollama chỉ cho trích các mã đã cung
+  cấp, nên lỗi này không xảy ra. v2 bỏ grammar (quyết định 1), nên lỗi lộ ra, và chỉ C3 gặp phải.
+- Phân tích mô tả, làm sau khi có kết quả nên không phải kiểm định: bỏ 26 bản ghi đó thì C3 − C2 còn −0,019
+  [−0,051; +0,015]. Vậy khoảng hai phần ba chênh lệch của H7a đến từ lỗi trích mã. Phần còn lại cùng chiều với H7 và
+  không có ý nghĩa thống kê.
+- NLI, công cụ phụ, cho C3 ngang C2 (0,391 và 0,387), trong khi judge cho C3 thấp hơn 0,017. Mức của NLI thấp hơn
+  hẳn judge ở cả hai điều kiện. Kết luận về độ bám nguồn dựa trên judge, vì trên 98 câu của `d_grounding_dev` judge
+  khớp người 0,796, NLI 0,602.
+- H7d: C3 khớp độ khó yêu cầu hơn C1 (+0,035), ngang C2. Bài thước đo của C3 là bài tham chiếu có trong prompt, và
+  `copied_exercise` của C3 là 0,028, nên một phần lợi thế có thể đến từ việc bám bài đó. Theo từng mức, judge chấm
+  cả bài sinh ra lẫn bài thước đo trong khoảng 1–2,7 (`d_llm_difficulty_by_level.csv`). Thang của judge bị nén,
+  giống thang của người.
+- Đường cong độ khó: hiệu chỉnh judge về thang người bằng 133 bài kiểm tra (người = 0,729 + 0,760 × judge). Trên 100
+  bài của H7, đường cong theo judge đã hiệu chỉnh là 1,419 + 0,129 × mức yêu cầu, gần đường cong của người
+  (1,459 + 0,136 ×). Với qwen3-32b trên 870 bài practice, đường cong là 1,715 + 0,083 × mức yêu cầu, độ lệch
+  0,625. Mức trung bình ở mức yêu cầu 3/4/5 là 1,96/2,06/2,12, so với 1,86/2,02/2,13 của qwen3:8b theo người.
+  Mô hình lớn hơn vẫn sinh bài khoảng mức 2, bất kể mức yêu cầu.
+- Đường cong cho dịch vụ (`python -m lmsrag.service.flow curves`): dịch vụ hỏi theo kiểu C3, với độ khó của bài tham
+  chiếu. Vì vậy đường cong đọc theo mức của bài tham chiếu (`requested_level`), trên 564 bài C3 của cả hai chế độ, với
+  cùng phép quy đổi judge → người (dựng lại từ `d_v2_instruments_items.csv`). Mức trung bình ở mức 1–5 là 1,70 / 1,71 /
+  1,98 / 2,36 / 2,62. Bảng `d_llm_generator_curve.csv`; dịch vụ đọc `lmsrag/data/service/generator_curves.json`.
+
+**Độ hợp với người học** (thăm dò, chọn sau khi có kết quả). Các chỉ số tự động của P3-02 xét từng bài riêng lẻ,
+nên không đo được bài có đổi theo người học hay không. Tập `eval` hỏi mỗi kỹ năng và chế độ ở ba mức mastery (0,30;
+0,55; 0,80), nên so được bài sinh cho các học sinh khác nhau trong cùng kỹ năng, chế độ và seed
+(`python -m lmsrag.llm_eval.learner_fit`, bảng `d_llm_learner_fit.csv` và `d_llm_learner_fit_tests.csv`):
+
+- `mastery_order`: tau-a của Kendall giữa mastery và mức độ khó judge chấm cho bài sinh ra. Bằng 1 khi học sinh giỏi
+  hơn luôn nhận bài khó hơn, bằng 0 khi bài không đổi theo người học. Cả ba điều kiện đều yêu cầu bài khó hơn cho
+  học sinh giỏi hơn.
+- `same_task`: tỷ lệ cặp học sinh khác nhau nhận cùng một bài, tức hai đề có cùng các số theo cùng thứ tự và
+  ROUGE-L ≥ 0,8. Càng thấp càng tốt.
+
+| Chỉ số | C1 | C2 | C3 | C3 − C1 [KTC 95%], p Holm |
+| --- | --- | --- | --- | --- |
+| `mastery_order` (v2) | 0,078 | 0,110 | 0,103 | +0,024 [−0,059; +0,108], 1,0 |
+| `same_task` (v2) | 0,150 | 0,032 | 0,032 | −0,116 [−0,157; −0,076], < 0,001 |
+| `same_task` (H7, `qwen3:8b`) | 0,420 | 0,047 | 0,142 (`adaptive_ltr`), 0,054 (`adaptive_old`) | −0,278 và −0,367, < 0,001 |
+
+Bootstrap ghép cặp theo 100 nhóm kỹ năng × chế độ (giá trị của nhóm là trung bình qua seed), 2.000 lần, seed 2026,
+Holm trên bốn giá trị p của mỗi lượt. C3 − C2 không khác ở cả hai chỉ số của v2.
+
+- Độ khó gần như không đổi theo người học ở cả ba điều kiện. Judge chấm hai bài bằng nhau ở 69–76% số cặp, và không
+  điều kiện nào hơn rõ. Thang của judge bị nén, phần lớn ở mức 1–2, nên chỉ số này khó phân biệt các điều kiện.
+- C1 cho hai học sinh khác nhau cùng một bài nhiều hơn hẳn, chủ yếu do đầu vào. Với quy tắc theo mức, mức mục tiêu
+  của các mastery khác nhau thường trùng nhau, nên 296/596 cặp học sinh của C1 nhận prompt giống hệt nhau. Ở C3 chỉ
+  28/532 cặp, vì bài tham chiếu chọn theo ZPD khác nhau theo mastery. Khi prompt khác nhau, tỷ lệ trùng bài là 0,067
+  ở C1 và 0,030 ở C3 (H7: 0,269 và 0,060).
+- Lượt `eval` cố định seed cho mỗi điều kiện. Khi triển khai, đổi seed mỗi lần gọi cũng làm C1 ra bài khác, nhưng
+  khác ngẫu nhiên chứ không theo người học.
+- `duplicate` (cosine BGE > 0,9 trong cùng kỹ năng) đánh dấu khoảng 65–70% số bài ở cả ba điều kiện của v2, nên
+  chỉ cho biết các bài cùng kỹ năng giống nhau về chủ đề. Khi nói về lặp bài, dùng `same_task`.
+
+**Bài lệch kỹ năng của C3** (thăm dò, 10/12/2026). Cùng judge và cùng câu hỏi của `skill_judge` chấm kỹ năng của
+chính 98 cặp kỹ năng–bài tham chiếu mà C3 dùng (`d_v2_reference_skill.csv`, 0,001 USD). Judge cho 21 cặp là lệch
+kỹ năng. Bài sinh từ 21 bài tham chiếu đó lệch kỹ năng 57% (60/105), còn bài sinh từ bài tham chiếu đúng kỹ năng chỉ
+lệch 5,4% (25/459). Như vậy khoảng 70% số bài lệch kỹ năng của C3 đến từ bài tham chiếu, tức từ cách gắn kỹ năng
+trong ngân hàng. Một số trường hợp rõ là gắn sai: hai kỹ năng "viết phương trình từ hệ số góc và tung độ gốc" và
+"tìm hệ số góc từ phương trình" nhận bài "đường thẳng qua hai điểm". Một số khác có vẻ do judge hiểu tên kỹ năng quá
+hẹp, như bài diện tích hình vuông cho kỹ năng diện tích hình chữ nhật, hay bài thuế bán hàng cho kỹ năng phần trăm
+tăng giảm. Một judge chấm cả bài tham chiếu lẫn bài sinh ra, nên hai kết quả không độc lập.
+
+**Rà soát kỹ năng của ngân hàng bài** (10/12/2026, thăm dò, quyết định sau khi có kết quả). Service có thể chọn
+bất kỳ bài nào trong ngân hàng của một kỹ năng, nên việc rà soát xét cả ngân hàng, không chỉ 21 cặp ở trên.
+
+1. Judge chấm kỹ năng của cả ngân hàng (`python -m lmsrag.llm_eval.bank_skill`, `d_v2_bank_skill.csv`, 0,030 USD).
+   Kỹ năng của bài Khan được gán theo cặp (template, dạng bài), nên mỗi dạng chấm 2 bài mẫu: 371 dạng. Bài GSM8K
+   được gắn bằng luật chữ, nên chấm từng bài: 1.892 bài. Phạm vi là 80 kỹ năng chuẩn. Judge cho 65 dạng Khan và
+   718 bài GSM8K là lệch.
+2. Claude đọc từng bài và ghi quyết định vào `lmsrag/data/mappings/bank_skill_review.csv` (632 dòng; `reviewer`
+   ghi `claude`, chờ Người 1 xác nhận):
+   - Khan: xét cả 65 dạng bị judge chấm lệch và hai dạng của 21 cặp. Bỏ 21 dạng, giữ 46. Judge đúng ở khoảng một
+     phần ba số dạng. Số còn lại, judge hiểu tên kỹ năng quá hẹp, hoặc đề gốc có hình nhưng bản chữ không còn hình.
+   - GSM8K: xét hết các bài bị chấm lệch của Mean, Finding-Percents, Percent-Discount, Percent-Of, Probability và
+     Perimeter. Riêng Multiplication-Fractions (202 bài bị chấm lệch) và Unit-Rate (416 bài) chỉ đọc một mẫu 30 bài
+     mỗi kỹ năng. Thêm một luật: bài của kỹ năng phần trăm phải có phần trăm, luật này bắt được 7 bài judge bỏ sót.
+     Kết quả: bỏ 39 bài, giữ 100. Ở Multiplication-Fractions, judge sai gần hết (1/30 bài lệch thật), vì luật
+     "a/b of" bắt đúng phép lấy phân số của một số lượng.
+   - Unit-Rate: dùng một luật trên cả 627 bài. Ở phiếu D của bảng kỹ năng v1.1, template `rate_problems_2` bị loại
+     vì các dạng của nó là "tốc độ trung bình và năng suất, không phải đơn giá". Theo cùng định nghĩa đó, Unit-Rate
+     là đơn giá: tìm, so sánh hoặc dùng số tiền trên một đơn vị. Luật giữ bài có tiền trên một đơn vị ("$20 per
+     hour", "$3/gallon", "5 cents per visit", hoặc hỏi "how much … each" trong bài có tiền) và bỏ bài chỉ có vận
+     tốc, năng suất, tiêu hao hay tần suất. Kết quả: giữ 202 bài, bỏ 425. Đọc mẫu cả hai phía (39 bài giữ, 60 bài
+     bỏ), sau khi thêm dạng `$X/giờ` chỉ còn 1 bài bị bỏ sót: giá mỗi thùng nước viết "on sale for $12". Bài này
+     được giữ bằng tay. Judge hiểu ngược lại: 185 trong 211 bài nó cho là
+     Unit-Rate là bài vận tốc hoặc năng suất.
+3. Kết quả: 546 trong 4.105 cặp bài–kỹ năng bị bỏ khỏi ngân hàng của kỹ năng đó (425 trong số này là Unit-Rate). Bài vẫn giữ các kỹ năng khác của
+   nó. Các nhóm bị bỏ chính:
+   - bài "qua hai điểm" và "từ bảng giá trị" khỏi `Finding-Slope-From-Equation` và
+     `Write-Linear-Equation-from-Slope-and-y-intercept`;
+   - các dạng có chu vi khỏi kỹ năng tính chất đường tròn, và ngược lại;
+   - phân loại nghiệm bằng biệt thức khỏi kỹ năng giải bằng công thức nghiệm;
+   - hoa hồng và lương khỏi phần trăm tăng giảm;
+   - 30 bài giảm giá tính bằng tiền khỏi Percent-Discount;
+   - 425 bài vận tốc, năng suất, tần suất khỏi Unit-Rate.
+
+   `Write-Linear-Equation-from-Slope-and-y-intercept` không còn bài nào: cả 8 bài đều cho điểm hoặc bảng giá trị.
+   Lỗi nằm ở chính bảng kỹ năng, vì template `slope_intercept_form` không có dạng bài cho sẵn hệ số góc và tung độ
+   gốc.
+4. Bảng chỉ tác động đến ngân hàng của từng kỹ năng, tức bài tham chiếu ZPD và bài service gợi ý
+   (`lmsrag.corpus.bank_review`, `V2Content`, và `Corpus` khi cấu hình chạy có khóa `bank_review`). Corpus v2,
+   truy xuất và các lượt chạy đã báo cáo (H1–H7, H7 v2, C6) không đổi. Khi một kỹ năng không còn bài, service trả
+   `needs_review`, và C3 trong eval cũng không sinh bài.
+
+**Chạy lại C3 với ngân hàng đã rà soát** (`configs/llm_eval_v2_review.yaml`, `python -m lmsrag.llm_eval.review_rerun`,
+bảng `reports/tables/llm_v2_review/d_review_rerun*.csv`, 0,019 USD). Chỉ chạy lại 26 yêu cầu `eval` chịu ảnh hưởng,
+mỗi yêu cầu 2 seed, giữ nguyên mọi thứ khác của H7 v2:
+
+| Nhóm | Bản ghi | Có bài trước → sau | Lệch kỹ năng trước → sau | `task_correct` trước → sau |
+| --- | --- | --- | --- | --- |
+| Đổi bài tham chiếu (20 yêu cầu) | 40 | 39 → 38 | 20 → 0 | 33 → 37 |
+| Kỹ năng không còn bài (6 yêu cầu) | 12 | 12 → 0 | 12 → – | 1 → 0 |
+
+Ghép 52 bản ghi này vào 600 bản ghi C3 của H7 v2, `skill_judge` của C3 tăng từ 0,849 lên 0,904 (C2 0,885, C1 0,988),
+còn `task_correct` chỉ đổi từ 0,812 lên 0,817. Rà soát chữa được phần lệch kỹ năng do đầu vào, nhưng không chữa được
+khoảng cách `task_correct` với C1. Vẫn cùng một judge chấm cả bài sinh ra lẫn các cờ dùng để rà soát, nên mức giảm
+lệch kỹ năng có thể bị phóng đại. Bài tham chiếu mới đều là bài judge cho là đúng kỹ năng.
+
+Bốn câu còn mở, Người 1 giao Claude chọn (10/12/2026). Mỗi câu theo quyết định đã có trong phiếu rà soát bảng
+kỹ năng v1.1:
+- Unit-Rate là đơn giá, như phiếu D (xem mục 2 ở trên). Không đổi bài tham chiếu nào của `eval`, vì Unit-Rate không
+  thuộc lượt `eval`.
+- Bài "biết diện tích hình vuông, tìm cạnh" giữ trong Area-Rectangle. Phiếu A giữ cả template
+  `area_of_squares_and_rectangles`, và tìm cạnh còn thiếu từ diện tích là một phần của kỹ năng diện tích hình chữ
+  nhật (CCSS 4.MD.3).
+- `functions_3` giữ trong Composition-of-Function-Adding. Phiếu B thêm tay template này với độ tin cậy high; đề có cả
+  cộng hàm lẫn hợp hàm. Nếu bỏ thì kỹ năng không còn bài nào.
+- Không dựng lại corpus và không sửa bảng kỹ năng trước khi bảo vệ, vì mọi kết quả H1–H7 đều dựng trên corpus v2
+  hiện tại. Bảng rà soát là nơi ghi quyết định duy nhất. Quyết định của bài GSM8K là theo từng bài, nên không đưa
+  vào `khan_types` được. Khi dựng corpus lần sau, chuyển 21 dòng bỏ theo dạng bài Khan thành `khan_types` của bảng
+  kỹ năng v1.2.
+
+**Hạn chế.**
+
+- Đánh giá này quyết định sau khi đã có kết quả H7, nên chỉ là thăm dò.
+- Chỉ có 2 seed.
+- Solver và judge được kiểm tra trên bài của `qwen3:8b`, không phải của qwen3-32b.
+- Phần kiểm tra độ bám nguồn gửi 1–2 câu cho mỗi bài, trong khi lượt `eval` gửi khoảng 5 câu, vì bản ghi `dev` của
+  H7 không còn.
+- H7c và H7d đo bằng LLM-judge: judge chấm độ khó thấp hơn người khoảng 0,35 mức, và báo nhầm độ bám nguồn 21% trên
+  `dev`.
+
+**Dịch vụ.** Đường gọi OpenRouter của dịch vụ (`llm_client._generate_openrouter`) vẫn ép schema bằng grammar, ở
+temperature 0, nên không gặp lỗi trích mã ở trên. Đã kiểm tra ngày 10/12/2026 bằng `LLMGenerator()` mặc định với
+`LLM_BACKEND=openrouter` và ngữ cảnh kiểu C3, trên 6 yêu cầu `eval` (3 practice, 3 Socratic). Cả 6 sinh được bài, qua
+8 lời gọi, không lời gọi nào bị cắt, tốn 0,0025 USD. Lỗi lặp khoảng trắng ở lượt thử 1 chỉ gặp khi lấy mẫu với
+temperature 0,7.

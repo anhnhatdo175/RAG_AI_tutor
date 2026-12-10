@@ -1,0 +1,3 @@
+hypothesis,metric,left,right,requests,left_mean,right_mean,diff,ci_low,ci_high,p,p_holm,supported
+H7d,difficulty_fit,C3,C2,300,0.8804,0.8829,-0.0025,-0.0329,0.0254,0.902,0.902,False
+H7d,difficulty_fit,C3,C1,300,0.8804,0.8458,0.0346,0.0083,0.0587,0.018,0.036,True

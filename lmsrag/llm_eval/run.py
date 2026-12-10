@@ -39,9 +39,10 @@ from lmsrag import settings
 from lmsrag.datasets.build import REPO, load_config
 from lmsrag.layer5_generation.generator import GenerationValidationError, LLMGenerator
 from lmsrag.layer5_generation.socratic import REPLY_SCHEMA, build_reply_prompt, parse_reply
-from lmsrag.llm_eval.answer_check import is_numeric_expression
-from lmsrag.llm_eval.contexts import CONDITIONS, Corpus, build_context
-from lmsrag.llm_eval.grounding import build_llm_judge_prompt, parse_judge_verdict, split_claims
+from lmsrag.llm_eval.answer_check import is_numeric_expression, strip_math_delimiters
+from lmsrag.llm_eval.contexts import CONDITIONS, Corpus, NoBankExercise, build_context, yardstick
+from lmsrag.llm_eval.grounding import (build_llm_judge_batch_prompt, build_llm_judge_prompt, judge_batch_schema,
+                                       parse_judge_batch, parse_judge_verdict, split_claims)
 from lmsrag.llm_eval.retrieval_runs import read_requests, read_runs
 
 STAGES = ("generate", "solve", "judge", "models")
@@ -109,7 +110,20 @@ class OllamaPool:
 
 
 def make_chat(model_cfg: dict[str, Any], base_url: str | None = None) -> ChatFn:
-    """``base_url`` may list several servers separated by commas (see ``OllamaPool``)."""
+    """``base_url`` may list several servers separated by commas (see ``OllamaPool``).
+
+    ``backend: openrouter`` in ``model_cfg`` sends the call to OpenRouter instead, with the model's ``reasoning``
+    and ``provider`` settings; the response has the Ollama shape, so every stage reads it the same way.
+    """
+    if model_cfg.get("backend") == "openrouter":
+        from lmsrag.llm_client import openrouter_chat
+
+        def remote(prompt: str, schema: Any, seed: int) -> dict[str, Any]:
+            options = {**model_cfg.get("options", {}), "seed": int(seed)}
+            return openrouter_chat(prompt, model=model_cfg["model"], options=options, json_schema=schema,
+                                   reasoning=model_cfg.get("reasoning"), provider=model_cfg.get("provider"))
+        return remote
+
     from lmsrag.llm_client import ollama_chat
 
     pool = OllamaPool.parse(base_url)
@@ -130,7 +144,14 @@ def usage_of(response: dict[str, Any]) -> dict[str, Any]:
     usage: dict[str, Any] = {key: int(response.get(key) or 0)
                              for key in ("total_duration", "prompt_eval_count", "eval_count")}
     usage["done_reason"] = response.get("done_reason")  # "length" = cut at num_predict
+    if "cost" in response:  # OpenRouter: USD charged, reasoning tokens, provider that served the call
+        usage.update(cost=float(response.get("cost") or 0.0), reasoning_tokens=int(response.get("reasoning_tokens") or 0),
+                     provider=response.get("provider"))
     return usage
+
+
+def cost_of(calls: list[dict[str, Any]]) -> float:
+    return round(sum(float(c.get("cost") or 0.0) for c in calls), 8)
 
 
 def output_path(runs_dir: Path, condition: str, seed: int, stage: str) -> Path:
@@ -182,15 +203,23 @@ def claims_of(task: dict[str, Any]) -> list[str]:
 class RecordingGenerator(LLMGenerator):
     """``LLMGenerator`` whose model call goes through ``chat`` with a fixed seed and keeps every response."""
 
-    def __init__(self, chat: ChatFn, seed: int):
+    def __init__(self, chat: ChatFn, seed: int, retry_seed_step: int = 0, constrained: bool = True):
         super().__init__()
-        self._chat, self._seed = chat, seed
+        self._chat, self._seed, self._step = chat, seed, int(retry_seed_step)
+        # constrained=False: the JSON schema stays in the prompt but is not enforced by the server's grammar
+        self._constrained = bool(constrained)
         self.calls: list[dict[str, Any]] = []
 
     def _default_generate(self, prompt: str, *, json_mode: bool = False,
                           json_schema: dict[str, Any] | None = None) -> tuple[str, float]:
         started = time.perf_counter()
-        response = self._chat(prompt, json_schema if json_mode else None, self._seed)
+        # H7: every attempt with the run seed. v2 (retry_seed_step): attempt k uses seed + k * step, since a repair
+        # with the same seed repeated a looping answer in the pilot of 10/12/2026
+        seed = self._seed + self._step * len(self.calls)
+        if json_mode and json_schema is not None and not self._constrained:
+            # the prompt says "Return JSON matching the supplied schema": without the grammar it is supplied here
+            prompt = f"{prompt}\nJSON_SCHEMA: {json.dumps(json_schema, ensure_ascii=False, separators=(',', ':'))}"
+        response = self._chat(prompt, json_schema if json_mode and self._constrained else None, seed)
         content = str(response.get("message", {}).get("content", ""))
         self.calls.append({"raw": content, **usage_of(response)})
         return content, time.perf_counter() - started
@@ -232,13 +261,24 @@ def generate_record(request: dict[str, Any], condition: str, seed: int, corpus: 
         "target_level": request["target_level"], "model": cfg["generator"]["model"],
     }
     os.environ["GENERATION_MODEL"] = cfg["generator"]["model"]  # LLMGenerator adds /no_think for Qwen3
-    context, info = build_context(request, condition, corpus, runs, top_k=int(cfg["top_k"]),
-                                  zpd_target=float(cfg["zpd_target"]), language=cfg["language"],
-                                  max_steps=int(cfg["max_steps"]))
+    try:
+        context, info = build_context(request, condition, corpus, runs, top_k=int(cfg["top_k"]),
+                                      zpd_target=float(cfg["zpd_target"]), language=cfg["language"],
+                                      max_steps=int(cfg["max_steps"]))
+    except NoBankExercise as exc:  # the service answers needs_review: no reference task, so nothing is generated
+        row.update(target_difficulty=None, doc_ids=[], reference_item_id=None, reference_p_hat=None, docs=[],
+                   result=None, error=str(exc), attempts=0, generation_seconds=0.0, calls=[],
+                   usage={"total_duration": 0, "prompt_eval_count": 0, "eval_count": 0}, max_prompt_tokens=0,
+                   truncated_calls=0, context_full=False)
+        return row
     row.update(info)
     row["docs"] = [{"doc_id": d["doc_id"], "source_doc_id": d.get("source_doc_id"), "text": d.get("text"),
                     "difficulty": d.get("difficulty")} for d in context.retrieved_docs]
-    generator = RecordingGenerator(chat, seed)
+    if cfg.get("judge", {}).get("difficulty"):  # H7d: the bank exercise standing for the requested difficulty
+        row["yardstick"] = yardstick(corpus.bank_of(request["skill_tag"]), condition, info["target_difficulty"],
+                                     info.get("reference_item_id"))
+    generator = RecordingGenerator(chat, seed, int(cfg["generator"].get("retry_seed_step", 0)),
+                                   bool(cfg["generator"].get("constrained", True)))
     started = time.perf_counter()
     try:
         result = generator.generate(context)
@@ -247,16 +287,26 @@ def generate_record(request: dict[str, Any], condition: str, seed: int, corpus: 
         row.update(result=None, error=str(exc), attempts=exc.attempts)
     row["generation_seconds"] = round(time.perf_counter() - started, 3)
     calls = list(generator.calls)
+    # dialogue_seeds (v2): the three scripted learner turns only for these seeds; the other seeds keep the task and
+    # the first tutor turn, which is all H7 uses. Not set: every seed (H7).
+    dialogue_seeds = cfg.get("dialogue_seeds")
     if request["mode"] == "socratic" and generated_task(row) is not None:
-        row["dialogue"], dialogue_calls = socratic_dialogue(chat, seed, request, row["result"],
-                                                            context.retrieved_docs, cfg["language"])
-        calls += dialogue_calls
+        if dialogue_seeds is None or seed in dialogue_seeds:
+            row["dialogue"], dialogue_calls = socratic_dialogue(chat, seed, request, row["result"],
+                                                                context.retrieved_docs, cfg["language"])
+            calls += dialogue_calls
+        else:
+            row["dialogue_skipped"] = True
     row["calls"] = calls
     options = cfg["generator"]["options"]
     row["usage"] = {key: sum(c[key] for c in calls) for key in ("total_duration", "prompt_eval_count", "eval_count")}
+    if any("cost" in c for c in calls):
+        row["usage"]["cost"] = cost_of(calls)
     row["max_prompt_tokens"] = max((c["prompt_eval_count"] for c in calls), default=0)
     row["truncated_calls"] = sum(c.get("done_reason") == "length" for c in calls)
-    row["context_full"] = row["max_prompt_tokens"] >= int(options["num_ctx"]) - int(options["num_predict"])
+    # num_ctx is an Ollama window; a remote model has none to fill here (qwen3-32b: 40k tokens)
+    row["context_full"] = ("num_ctx" in options
+                           and row["max_prompt_tokens"] >= int(options["num_ctx"]) - int(options["num_predict"]))
     return row
 
 
@@ -334,19 +384,55 @@ def parse_final_answer(content: str) -> str:
         if not boxed:
             return ""
         answer = boxed[-1]
+    answer = strip_math_delimiters(answer)  # "\(x = 1, \frac{1}{2}\)" (DeepSeek); H7 answers had 31 of 44,235
     boxed = _BOXED.search(answer)
     if boxed:
         answer = boxed.group(1)
     return answer.strip().strip("*").strip().strip("$").strip().rstrip(".").strip()
 
 
-def solve_record(record: dict[str, Any], cfg: dict[str, Any], chat: ChatFn) -> dict[str, Any]:
+def _same_answer(answer: str, key: Any) -> bool:
+    from lmsrag.llm_eval.answer_check import answers_equivalent
+
+    if not str(answer).strip():
+        return False
+    try:
+        return bool(answers_equivalent(strip_math_delimiters(answer), strip_math_delimiters(key)))
+    except ValueError:
+        return False
+
+
+def solve_cascade(task: dict[str, Any], chat: ChatFn, escalate: ChatFn) -> dict[str, Any]:
+    """v2 solver: one solution without reasoning; when its answer differs from the key, one solution with reasoning
+    decides. ``answers`` holds the deciding answer (scored by ``scoring._answer``), ``first_answer`` the first one.
+
+    The human labels of P3-04 found no wrongly accepted key and 12 % wrongly rejected ones, so only a disagreement
+    pays for reasoning (validated against those labels before the eval run, ``lmsrag.llm_eval.instruments``).
+    """
+    prompt = solver_prompt(str(task["prompt"]))
+    response = chat(prompt, SOLVER_SCHEMA, 0)
+    first = parse_final_answer(str(response.get("message", {}).get("content", "")))
+    calls = [usage_of(response)]
+    if _same_answer(first, task.get("answer_key")):
+        return {"cascade": True, "first_answer": first, "escalated": False, "answers": [first], "calls": calls}
+    response = escalate(prompt, SOLVER_SCHEMA, 0)
+    final = parse_final_answer(str(response.get("message", {}).get("content", "")))
+    calls.append(usage_of(response))
+    return {"cascade": True, "first_answer": first, "escalated": True, "answers": [final], "calls": calls}
+
+
+def solve_record(record: dict[str, Any], cfg: dict[str, Any], chat: ChatFn,
+                 escalate: ChatFn | None = None) -> dict[str, Any]:
     task = generated_task(record)
     row: dict[str, Any] = {"request_id": record["request_id"], "model": cfg["solver"]["model"]}
     if task is None:
         return {**row, "skipped": "no_task", "answers": None}
     if is_numeric_expression(str(task["prompt"])):
         return {**row, "skipped": "sympy", "answers": None}
+    if cfg["solver"].get("cascade"):
+        if escalate is None:
+            raise ValueError("solver.cascade needs the reasoning chat (make_chat of the cascade settings)")
+        return {**row, "skipped": None, **solve_cascade(task, chat, escalate)}
     answers, calls = [], []
     for run in range(int(cfg["solver"]["runs"])):
         response = chat(solver_prompt(str(task["prompt"])), SOLVER_SCHEMA, run)
@@ -364,29 +450,111 @@ def skill_prompt(problem: str, skill_tag: str) -> str:
             f"Skill: {skill_tag.replace('-', ' ')}\nExercise:\n{problem}")
 
 
-def judge_record(record: dict[str, Any], cfg: dict[str, Any], chat: ChatFn) -> dict[str, Any]:
-    task = generated_task(record)
-    row: dict[str, Any] = {"request_id": record["request_id"], "model": cfg["judge"]["model"]}
-    if task is None:
-        return {**row, "claims": None, "skill_judge": None}
-    seed = int(cfg["judge"]["options"].get("seed", 0))
-    claims = None
-    if record["docs"]:
-        claims = []
-        for claim in claims_of(task):
-            content = chat(build_llm_judge_prompt(claim, record["docs"]), JUDGE_SCHEMA, seed)["message"]["content"]
+DIFFICULTY_SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["rating"],
+    "properties": {"rating": {"type": "integer", "enum": [1, 2, 3, 4, 5]}},
+}
+
+
+def difficulty_prompt(problem: str) -> str:
+    """H7d judge: the 1-5 scale of the human difficulty sheet (P3-04 rubric v1, same as P1-06), in English."""
+    return (
+        "Rate how hard this math exercise is for an ordinary lower-secondary (middle school) student who has "
+        "already learned the knowledge it needs. Rate the mathematics only: the number of steps, how abstract it "
+        "is, whether it needs an idea. Do not rate the English or the length of the text. If the exercise is wrong "
+        "or cannot be solved, rate the difficulty it intends.\n"
+        "1 = very easy: one familiar operation or step, can be done mentally (36 + 47; 10% of 50).\n"
+        "2 = easy: two familiar steps (solve 3x - 4 = 11; buy 3 pens at 5 each, pay 20, find the change).\n"
+        "3 = medium: three or four steps, or the student must choose the method; a word problem with several data "
+        "(solve 2(x + 3) = 5x - 9; 4 workers take 6 days, how many days for 3 workers).\n"
+        "4 = hard: many steps with a step that is not obvious, easy to get wrong (a word problem that needs a "
+        "system of two equations; the probability of drawing 2 balls in a row without replacement).\n"
+        "5 = very hard: needs an unfamiliar idea, end-of-school or beyond-middle-school knowledge, or a long chain "
+        "of reasoning (the remainder of 2^100 divided by 7; counting arrangements with conditions).\n"
+        'Return only JSON: {"rating": <1, 2, 3, 4 or 5>}.\n'
+        f"Exercise:\n{problem}")
+
+
+def parse_difficulty(content: str) -> int | None:
+    try:
+        rating = json.loads(content)["rating"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return int(rating) if isinstance(rating, int) and not isinstance(rating, bool) and 1 <= rating <= 5 else None
+
+
+def judge_claims(chat: ChatFn, claims: list[str], docs: list[dict[str, Any]], seed: int,
+                 batch: bool, calls: list[dict[str, Any]], rubric: str = "entailment") -> list[dict[str, Any]]:
+    """Verdict per claim: one call per claim (H7), or one call for all the claims of a task (``batch``, v2)."""
+    if not batch:
+        out = []
+        for claim in claims:
+            response = chat(build_llm_judge_prompt(claim, docs), JUDGE_SCHEMA, seed)
+            calls.append(usage_of(response))
             try:
-                supported = parse_judge_verdict(content)
+                supported = parse_judge_verdict(response["message"]["content"])
             except ValueError:
                 supported = None
-            claims.append({"claim": claim, "supported": supported})
-    content = chat(skill_prompt(str(task["prompt"]), record["skill_tag"]), SKILL_SCHEMA, seed)["message"]["content"]
+            out.append({"claim": claim, "supported": supported})
+        return out
+    if not claims:
+        return []
+    response = chat(build_llm_judge_batch_prompt(claims, docs, rubric=rubric), judge_batch_schema(len(claims)), seed)
+    calls.append(usage_of(response))
     try:
-        skill_judge = json.loads(content)["practises_skill"]
+        verdicts = parse_judge_batch(response["message"]["content"], len(claims))
+    except ValueError:
+        verdicts = [None] * len(claims)
+    return [{"claim": claim, "supported": v} for claim, v in zip(claims, verdicts)]
+
+
+def judge_record(record: dict[str, Any], cfg: dict[str, Any], chat: ChatFn) -> dict[str, Any]:
+    task = generated_task(record)
+    jcfg = cfg["judge"]
+    row: dict[str, Any] = {"request_id": record["request_id"], "model": jcfg["model"]}
+    if task is None:
+        return {**row, "claims": None, "skill_judge": None}
+    seed = int(jcfg.get("options", {}).get("seed", 0))
+    calls: list[dict[str, Any]] = []
+    claims = None
+    if record["docs"]:
+        claims = judge_claims(chat, claims_of(task), record["docs"], seed, bool(jcfg.get("batch_claims")), calls,
+                              rubric=jcfg.get("grounding_rubric", "entailment"))
+    response = chat(skill_prompt(str(task["prompt"]), record["skill_tag"]), SKILL_SCHEMA, seed)
+    calls.append(usage_of(response))
+    try:
+        skill_judge = json.loads(response["message"]["content"])["practises_skill"]
         skill_judge = skill_judge if isinstance(skill_judge, bool) else None
     except (ValueError, KeyError, TypeError):
         skill_judge = None
-    return {**row, "claims": claims, "skill_judge": skill_judge}
+    row.update(claims=claims, skill_judge=skill_judge)
+    if jcfg.get("difficulty"):
+        response = chat(difficulty_prompt(str(task["prompt"])), DIFFICULTY_SCHEMA, seed)
+        calls.append(usage_of(response))
+        row["difficulty_judge"] = parse_difficulty(response["message"]["content"])
+        stick = record.get("yardstick")
+        if stick and str(stick.get("text", "")).strip():
+            row["yardstick_judge"] = rate_yardstick(chat, stick, seed, calls)
+    if any("cost" in c for c in calls):
+        row["calls"] = calls
+    return row
+
+
+_YARDSTICK_RATINGS: dict[str, int | None] = {}
+_YARDSTICK_LOCK = threading.Lock()
+
+
+def rate_yardstick(chat: ChatFn, stick: dict[str, Any], seed: int, calls: list[dict[str, Any]]) -> int | None:
+    """Judge rating of a yardstick bank exercise, once per exercise in this process (records share them)."""
+    with _YARDSTICK_LOCK:
+        if stick["item_id"] in _YARDSTICK_RATINGS:
+            return _YARDSTICK_RATINGS[stick["item_id"]]
+    response = chat(difficulty_prompt(str(stick["text"])), DIFFICULTY_SCHEMA, seed)
+    calls.append(usage_of(response))
+    rating = parse_difficulty(response["message"]["content"])
+    with _YARDSTICK_LOCK:
+        _YARDSTICK_RATINGS[stick["item_id"]] = rating
+    return rating
 
 
 # ---------------------------------------------------------------- stage 4: NLI and embeddings (torch)
@@ -459,16 +627,50 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--ollama", default=None,
                     help="Ollama base URL, or several separated by commas (one per GPU); default OLLAMA_BASE_URL")
     ap.add_argument("--workers", type=int, default=1, help="parallel Ollama calls (not for models)")
+    ap.add_argument("--budget", type=float, default=None,
+                    help="OpenRouter: stop this stage once it has spent this many USD (written rows are kept)")
     args = ap.parse_args(argv)
     cfg = load_run_config(args.config)
     conditions = args.conditions or list(cfg["conditions"])
     seeds = args.seeds if args.seeds is not None else list(cfg["seeds"])
     requests = select_requests(read_requests(cfg["requests"]), args.split, args.limit, args.ids)
     print(f"{args.stage}: {len(requests)} requests x {conditions} x seeds {seeds}")
-    started, chat = time.perf_counter(), None
+    remote = args.stage != "models" and cfg.get(
+        {"generate": "generator", "solve": "solver", "judge": "judge"}[args.stage], {}).get("backend") == "openrouter"
+    if remote:
+        from lmsrag import llm_client
+
+        if args.budget is not None:
+            llm_client.COST.cap = float(args.budget)
+        info = llm_client.openrouter_key_info()
+        print(f"OpenRouter key before: used {info['usage']} USD, limit {info['limit']}, "
+              f"remaining {info['limit_remaining']}; cap of this stage {llm_client.COST.cap}")
+    from lmsrag.llm_client import BudgetExceeded
+
+    started, chat, status = time.perf_counter(), None, 0
+    try:
+        chat = run_stage(args, cfg, requests, conditions, seeds)
+    except BudgetExceeded as exc:  # rows written so far stay; the same command resumes after them
+        print(f"{args.stage} stopped: {exc}")
+        status = 2
+    pool = getattr(chat, "pool", None)
+    calls = f", calls per Ollama server {list(pool.calls.values())}" if pool and len(pool.urls) > 1 else ""
+    print(f"{args.stage}: {time.perf_counter() - started:.0f} s, workers {args.workers}{calls}")
+    if remote:
+        info = llm_client.openrouter_key_info()
+        print(f"OpenRouter: this stage {llm_client.COST.spent:.4f} USD in {llm_client.COST.calls} calls; key used "
+              f"{info['usage']} USD, remaining {info['limit_remaining']}")
+    return status
+
+
+def run_stage(args, cfg, requests, conditions, seeds) -> ChatFn | None:
+    """Run one stage over the selected requests; returns the chat function it used (None for ``models``)."""
+    chat = None
     if args.stage == "generate":
         out_root = REPO / load_config(REPO / args.data_config)["output_dir"]
-        corpus = Corpus.load(out_root / "corpus_chunks.jsonl", out_root / "exercise_bank_v2.jsonl")
+        review = cfg.get("bank_review")  # lmsrag.corpus.bank_review; H7 and H7 v2 ran without one
+        corpus = Corpus.load(out_root / "corpus_chunks.jsonl", out_root / "exercise_bank_v2.jsonl",
+                             REPO / review if review else None)
         runs = read_runs(cfg["runs_dir"], cfg["retrieval"])
         missing = [c for c in conditions if c != "C1" and c not in runs]
         if missing:
@@ -477,8 +679,11 @@ def main(argv: list[str] | None = None) -> int:
         stage_generate(cfg, requests, conditions, seeds, corpus, runs, chat, workers=args.workers)
     elif args.stage == "solve":
         chat = make_chat(cfg["solver"], args.ollama)
-        stage_per_record(cfg, "solve", requests, conditions, seeds, lambda r: solve_record(r, cfg, chat),
-                         workers=args.workers)
+        escalate = None
+        if cfg["solver"].get("cascade"):  # the same model with the cascade's overrides (reasoning on, more tokens)
+            escalate = make_chat({**cfg["solver"], **cfg["solver"]["cascade"]}, args.ollama)
+        stage_per_record(cfg, "solve", requests, conditions, seeds,
+                         lambda r: solve_record(r, cfg, chat, escalate), workers=args.workers)
     elif args.stage == "judge":
         chat = make_chat(cfg["judge"], args.ollama)
         stage_per_record(cfg, "judge", requests, conditions, seeds, lambda r: judge_record(r, cfg, chat),
@@ -486,10 +691,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         models = TorchModels(cfg["nli_model"], cfg["embedder"])
         stage_per_record(cfg, "models", requests, conditions, seeds, lambda r: models_record(r, models))
-    pool = getattr(chat, "pool", None)
-    calls = f", calls per Ollama server {list(pool.calls.values())}" if pool and len(pool.urls) > 1 else ""
-    print(f"{args.stage}: {time.perf_counter() - started:.0f} s, workers {args.workers}{calls}")
-    return 0
+    return chat
 
 
 if __name__ == "__main__":

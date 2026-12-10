@@ -74,6 +74,17 @@ class GenerationContext:
 
 GeneratorCallable = Callable[..., str | tuple[str, float]]
 
+# a unit of up to 12 characters repeated 30+ times in a row: the run a model enters when it loops ("$ $ $ ...")
+_REPEAT_RUN = re.compile(r"(.{1,12}?)\1{29,}", re.DOTALL)
+
+
+def _collapse_repeats(text: str) -> str:
+    """The previous response for a repair prompt, with every looping run cut to three copies of its unit.
+
+    Sent whole, a looping response (pilot of 10/12/2026: qwen3-32b wrote "$ $ $ ..." or blank lines until the
+    token limit) made the repair loop the same way."""
+    return _REPEAT_RUN.sub(lambda m: m.group(1) * 3 + " [...repeated]", text)
+
 
 class GenerationValidationError(ValueError):
     """The model response remained invalid after the repair attempts."""
@@ -193,7 +204,7 @@ class LLMGenerator:
                     f"{answer_repair}"
                     f"{numeric_repair}"
                     f"VALIDATION_ERROR: {exc}\n"
-                    f"PREVIOUS_RESPONSE_JSON_STRING: {json.dumps(raw, ensure_ascii=False)}"
+                    f"PREVIOUS_RESPONSE_JSON_STRING: {json.dumps(_collapse_repeats(raw), ensure_ascii=False)}"
                 )
                 generated = generate_response(repair_prompt)
                 raw = generated[0] if isinstance(generated, tuple) else generated
@@ -267,7 +278,8 @@ class LLMGenerator:
         import os
 
         model_name = os.environ.get("GENERATION_MODEL", "")
-        if model_name.casefold().startswith("qwen3"):
+        # "qwen3:8b" (Ollama) or "qwen/qwen3-32b" (OpenRouter): the same chat template, so the same prompt
+        if model_name.casefold().rsplit("/", 1)[-1].startswith("qwen3"):
             mode_instruction = (
                 "\n/no_think\n" if mode != "explanation"
                 else "\nThink carefully, but return only the required JSON.\n"

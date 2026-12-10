@@ -1,0 +1,43 @@
+{
+  "prereg": "prereg/hypotheses.md, H7 v2 (10/12/2026)",
+  "solver_model": "deepseek/deepseek-v4-flash-0731",
+  "judge_model": "deepseek/deepseek-v4-flash-0731",
+  "cost_usd": 0.014504,
+  "solver": {
+    "accuracy": 0.9323308270676691,
+    "n": 133,
+    "threshold": 0.85,
+    "met": true,
+    "false_accept": 0,
+    "false_reject": 9,
+    "missing": 0
+  },
+  "difficulty": {
+    "kappa_generated": 0.6507790991832432,
+    "kappa_bank": 0.7215488842351798,
+    "missing": {
+      "generated": 0,
+      "bank": 0
+    },
+    "threshold": 0.6,
+    "met": true,
+    "h7d": "tested"
+  },
+  "grounding": {
+    "accuracy": {
+      "nli": 0.6020408163265306,
+      "judge_entailment": 0.10204081632653061,
+      "judge_human_v1.2": 0.7959183673469388
+    },
+    "tie": 0.02,
+    "order": [
+      "nli",
+      "judge_entailment",
+      "judge_human_v1.2"
+    ],
+    "complete": true,
+    "tool": "judge_human_v1.2",
+    "grounding_primary": "judge",
+    "grounding_rubric": "human_v1.2"
+  }
+}

@@ -31,8 +31,14 @@ from lmsrag.service.schemas import (
     RankTasksResponse,
     RecommendRequest,
     RecommendResponse,
+    ReviewDetailsResponse,
     ReviewRequest,
     ReviewResponse,
+    RoundPlanRequest,
+    RoundPlanResponse,
+    RoundRequest,
+    RoundResponse,
+    SkillsResponse,
     SubmitRequest,
     SubmitResponse,
     SyncRequest,
@@ -179,6 +185,14 @@ def create_app(
         request.state.decision_recorded = True
         return HealthResponse(status="ok", models=active_engine.models_version)
 
+    @app.get(
+        "/skills",
+        response_model=SkillsResponse,
+        dependencies=[Depends(require_bearer)],
+    )
+    def skills(request: Request) -> SkillsResponse:
+        return SkillsResponse(skills=engine_for(request).available_skills())
+
     @app.post(
         "/recommend",
         response_model=RecommendResponse,
@@ -223,6 +237,52 @@ def create_app(
             raise map_error(exc) from exc
         return GenerateResponse(tasks=generated)
 
+    @app.post(
+        "/rounds/plan",
+        response_model=RoundPlanResponse,
+        dependencies=[Depends(require_bearer)],
+    )
+    def round_plan(body: RoundPlanRequest, request: Request) -> RoundPlanResponse:
+        """Vòng sinh, without generating: who lacks tasks, the groups, and what each group gets."""
+        try:
+            plan = engine_for(request).plan_round(
+                course_id=body.course_id,
+                skill_tag=body.skill_tag,
+                user_ids=body.user_ids,
+                tasks_per_group=body.tasks_per_group,
+            )
+            request.state.decision_recorded = True
+        except (ServiceNotFoundError, ServiceConflictError, ValueError) as exc:
+            raise map_error(exc) from exc
+        return RoundPlanResponse(plan=plan)
+
+    @app.post(
+        "/rounds",
+        response_model=RoundResponse,
+        dependencies=[Depends(require_bearer)],
+    )
+    def run_round(body: RoundRequest, request: Request) -> RoundResponse:
+        """Vòng sinh: the plan, the bank in the class pool, and drafts for the groups the generator reaches."""
+        try:
+            result = engine_for(request).run_round(
+                teacher_id=body.teacher_id,
+                course_id=body.course_id,
+                skill_tag=body.skill_tag,
+                user_ids=body.user_ids,
+                mode=body.mode,
+                subject=body.subject,
+                tasks_per_group=body.tasks_per_group,
+            )
+            request.state.decision_recorded = True
+        except (
+            ServiceNotFoundError,
+            ServiceConflictError,
+            NoLearningContentError,
+            ValueError,
+        ) as exc:
+            raise map_error(exc) from exc
+        return RoundResponse(**result)
+
     @app.get(
         "/tasks/{task_id}",
         response_model=TaskResponse,
@@ -234,6 +294,18 @@ def create_app(
         except (ServiceNotFoundError, ServiceConflictError, ValueError) as exc:
             raise map_error(exc) from exc
         return TaskResponse(task=task)
+
+    @app.get(
+        "/tasks/{task_id}/review",
+        response_model=ReviewDetailsResponse,
+        dependencies=[Depends(require_bearer)],
+    )
+    def review_details(task_id: str, request: Request) -> ReviewDetailsResponse:
+        try:
+            answer_key = engine_for(request).review_answer_key(task_id)
+        except (ServiceNotFoundError, ServiceConflictError, ValueError) as exc:
+            raise map_error(exc) from exc
+        return ReviewDetailsResponse(answer_key=answer_key)
 
     @app.post(
         "/tasks/rank",

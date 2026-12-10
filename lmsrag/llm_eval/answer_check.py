@@ -285,6 +285,21 @@ def answers_equivalent(
     return True
 
 
+_MATH_DELIMITERS = re.compile(r"\\[()\[\]]")
+
+
+def strip_math_delimiters(text: str | int | float) -> str | int | float:
+    """``\\( x = 1/2 \\)`` -> ``x = 1/2``; ``37.5\\%`` -> ``37.5%``; LaTeX spacing ``\\,`` ``\\!`` dropped.
+
+    DeepSeek writes its final answers inside inline-math delimiters, which the checker does not parse. Used by the
+    v2 solver path only (``run.parse_final_answer``, the cascade comparison); the H7 answers were scored without it.
+    """
+    if not isinstance(text, str):
+        return text
+    text = _MATH_DELIMITERS.sub(" ", text).replace(r"\%", "%").replace(r"\,", "").replace(r"\!", "")
+    return re.sub(r"\s+", " ", text).strip()
+
+
 def is_numeric_expression(problem: str) -> bool:
     """True only when the entire prompt is a parseable, symbol-free expression."""
     if not isinstance(problem, str) or not problem.strip():

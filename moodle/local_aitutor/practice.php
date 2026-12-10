@@ -19,8 +19,11 @@ use local_aitutor\store;
 $courseid = required_param('courseid', PARAM_INT);
 $taskid = optional_param('taskid', '', PARAM_ALPHANUMEXT);
 $attemptid = optional_param('attempt', 0, PARAM_INT);
+$taskpage = max(0, optional_param('taskpage', 0, PARAM_INT));
+$perpage = 10;
 
-$params = $taskid !== '' ? ['taskid' => $taskid] : [];
+$params = ($taskid !== '' ? ['taskid' => $taskid] : []) +
+    ($taskpage === 0 ? [] : ['taskpage' => $taskpage]);
 [$course, $context, $url] = local_aitutor_setup_page($courseid, '/local/aitutor/practice.php', $params,
     'local/aitutor:practice', 'practicepage');
 
@@ -28,13 +31,21 @@ $params = $taskid !== '' ? ['taskid' => $taskid] : [];
 if ($taskid === '') {
     echo $OUTPUT->header();
     echo $OUTPUT->heading(get_string('practicepage', 'local_aitutor'));
-    $tasks = $DB->get_records('local_aitutor_task', ['courseid' => $course->id, 'status' => 'approved'],
-        'timecreated ASC, id ASC');
-    if (!$tasks) {
+    $total = $DB->count_records('local_aitutor_task', ['courseid' => $course->id, 'status' => 'approved']);
+    if (!$total) {
         echo $OUTPUT->notification(get_string('nopractice', 'local_aitutor'), 'info');
         echo $OUTPUT->footer();
         exit;
     }
+    $lastpage = max(0, (int)ceil($total / $perpage) - 1);
+    $taskpage = min($taskpage, $lastpage);
+    $listurl = new moodle_url('/local/aitutor/practice.php', ['courseid' => $course->id]);
+    if ($taskpage > 0) {
+        $listurl->param('taskpage', $taskpage);
+    }
+    $tasks = $DB->get_records_select('local_aitutor_task', 'courseid = :courseid AND status = :status',
+        ['courseid' => $course->id, 'status' => 'approved'], 'timecreated ASC, id ASC', '*',
+        $taskpage * $perpage, $perpage);
 
     $table = new html_table();
     $table->head = [
@@ -44,8 +55,6 @@ if ($taskid === '') {
         get_string('lastresult', 'local_aitutor'),
         '',
     ];
-    $done = 0;
-    $right = 0;
     foreach ($tasks as $task) {
         // A graded or pending attempt closes the task (the service takes one answer per task);
         // only a rejected attempt can be answered again.
@@ -56,10 +65,9 @@ if ($taskid === '') {
                 'timecreated DESC, id DESC', '*', 0, 1);
             $last = $last ? reset($last) : null;
         }
-        $done += $counted ? 1 : 0;
-        $right += ($counted && $counted->status === 'graded' && $counted->correct) ? 1 : 0;
         $result = store::result_badge($last);
-        $taskparams = ['courseid' => $course->id, 'taskid' => $task->taskid];
+        $taskparams = ['courseid' => $course->id, 'taskid' => $task->taskid] +
+            ($taskpage === 0 ? [] : ['taskpage' => $taskpage]);
         if ($counted) {
             $link = html_writer::link(new moodle_url('/local/aitutor/practice.php', $taskparams + ['attempt' => $counted->id]),
                 get_string('viewresult', 'local_aitutor'), ['class' => 'btn btn-outline-secondary btn-sm text-nowrap']);
@@ -69,7 +77,8 @@ if ($taskid === '') {
                 ['class' => 'btn btn-primary btn-sm text-nowrap']);
         }
         $table->data[] = [
-            store::socratic_badge($task->mode ?? 'practice') . shorten_text(format_string($task->prompt), 120),
+            store::bank_badge($task->taskid) . store::socratic_badge($task->mode ?? 'practice') .
+                shorten_text(format_string($task->prompt), 120),
             html_writer::span(s($task->skilltag), 'text-nowrap'),
             html_writer::span(store::level_label((float)$task->difficulty), 'text-nowrap'),
             html_writer::span($result, 'text-nowrap'),
@@ -77,8 +86,23 @@ if ($taskid === '') {
         ];
     }
 
-    // Progress over the approved tasks of the course.
-    $total = count($tasks);
+    // Keep progress over the whole course, not only the tasks on this page.
+    $done = $DB->count_records_sql(
+        "SELECT COUNT(DISTINCT a.taskid)
+           FROM {local_aitutor_attempt} a
+           JOIN {local_aitutor_task} t ON t.taskid = a.taskid AND t.courseid = a.courseid
+          WHERE a.courseid = :courseid AND a.userid = :userid AND t.status = 'approved'
+            AND a.status IN ('graded', 'pending')",
+        ['courseid' => $course->id, 'userid' => $USER->id]
+    );
+    $right = $DB->count_records_sql(
+        "SELECT COUNT(DISTINCT a.taskid)
+           FROM {local_aitutor_attempt} a
+           JOIN {local_aitutor_task} t ON t.taskid = a.taskid AND t.courseid = a.courseid
+          WHERE a.courseid = :courseid AND a.userid = :userid AND t.status = 'approved'
+            AND a.status = 'graded' AND a.correct = 1",
+        ['courseid' => $course->id, 'userid' => $USER->id]
+    );
     $pct = (int)round(100 * $done / $total);
     echo html_writer::div(
         html_writer::div(get_string('progresssummary', 'local_aitutor',
@@ -96,11 +120,12 @@ if ($taskid === '') {
         $items = '';
         foreach ($recommended as [$rtask, $ranked]) {
             $start = html_writer::link(new moodle_url('/local/aitutor/practice.php',
-                ['courseid' => $course->id, 'taskid' => $rtask->taskid]),
+                ['courseid' => $course->id, 'taskid' => $rtask->taskid] +
+                ($taskpage === 0 ? [] : ['taskpage' => $taskpage])),
                 get_string('start', 'local_aitutor'), ['class' => 'btn btn-primary btn-sm']);
             $items .= html_writer::tag('li',
                 html_writer::div(
-                    html_writer::div(store::socratic_badge($rtask->mode ?? 'practice') .
+                    html_writer::div(store::bank_badge($rtask->taskid) . store::socratic_badge($rtask->mode ?? 'practice') .
                         html_writer::tag('strong', s(shorten_text(format_string($rtask->prompt), 110))), 'me-3 mr-3') .
                     $start, 'd-flex justify-content-between align-items-start') .
                 html_writer::div(store::rank_summary($ranked), 'small mt-1'),
@@ -113,14 +138,18 @@ if ($taskid === '') {
     }
 
     echo $OUTPUT->heading(get_string('alltasks', 'local_aitutor'), 4);
+    echo $OUTPUT->paging_bar($total, $taskpage, $perpage, $listurl, 'taskpage');
     echo html_writer::table($table);
+    echo $OUTPUT->paging_bar($total, $taskpage, $perpage, $listurl, 'taskpage');
     echo $OUTPUT->footer();
     exit;
 }
 
 $task = $DB->get_record('local_aitutor_task',
     ['courseid' => $course->id, 'taskid' => $taskid, 'status' => 'approved'], '*', MUST_EXIST);
-$taskurl = new moodle_url('/local/aitutor/practice.php', ['courseid' => $course->id, 'taskid' => $task->taskid]);
+$taskurl = new moodle_url('/local/aitutor/practice.php',
+    ['courseid' => $course->id, 'taskid' => $task->taskid] +
+    ($taskpage === 0 ? [] : ['taskpage' => $taskpage]));
 
 $form = new answer_form($taskurl);
 if ($data = $form->get_data()) {
@@ -222,7 +251,8 @@ $meta = store::socratic_badge($task->mode ?? 'practice') . html_writer::span(s($
     store::level_label((float)$task->difficulty), 'text-muted small');
 echo $OUTPUT->box(html_writer::div($meta, 'mb-2') . $content, 'generalbox p-3 mb-3');
 
-$listurl = new moodle_url('/local/aitutor/practice.php', ['courseid' => $course->id]);
+$listurl = new moodle_url('/local/aitutor/practice.php', ['courseid' => $course->id] +
+    ($taskpage === 0 ? [] : ['taskpage' => $taskpage]));
 
 // The Socratic dialogue. It stays visible after the final answer, but read-only.
 if ($tutorform) {
@@ -396,8 +426,8 @@ if ($mastery = store::mastery_change_html($attempt)) {
 echo $OUTPUT->box($box, 'generalbox p-3 mb-3');
 
 // What next: among the approved tasks this learner has not answered (no graded or pending attempt; a
-// rejected one does not count), the one the service ranks first for the new mastery (Layer 4: ZPD and
-// CF). When the service cannot rank them, the oldest one.
+// rejected one does not count), the one the active service ranker puts first for the new mastery.
+// When the service cannot rank them, the oldest one.
 $nextreason = '';
 $recommended = store::recommended_tasks((int)$course->id, (int)$USER->id, 1, $task->taskid);
 if ($recommended) {
@@ -411,7 +441,9 @@ if ($recommended) {
 // Answering again is only possible when nothing was applied yet (the attempt was rejected).
 $buttons = [];
 if ($next) {
-    $nexturl = new moodle_url('/local/aitutor/practice.php', ['courseid' => $course->id, 'taskid' => $next->taskid]);
+    $nexturl = new moodle_url('/local/aitutor/practice.php',
+        ['courseid' => $course->id, 'taskid' => $next->taskid] +
+        ($taskpage === 0 ? [] : ['taskpage' => $taskpage]));
     $buttons[] = html_writer::link($nexturl, get_string('nexttask', 'local_aitutor'), ['class' => 'btn btn-primary']);
 }
 if (!$counted) {

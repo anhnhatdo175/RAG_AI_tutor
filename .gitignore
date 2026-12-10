@@ -25,7 +25,10 @@ lmsrag/artifacts/
 .DS_Store
 Thumbs.db
 
+# Local outputs (thesis drafts, handoff notes): kept out of the repo except the tracked files below
+output/*
 !output/.gitkeep
+!output/layer5_live_llm_smoke_test.json
 
 adaptiverag\skill_builder_data.csv
 

@@ -1,0 +1,4 @@
+condition,groups,mastery_order,same_task,rated_pairs,harder_share,easier_share,pairs,same_task_pairs,same_prompt_pairs
+C1,100,0.0783,0.15,596,0.1628,0.0805,596,90,74
+C2,100,0.11,0.0317,578,0.1955,0.0848,578,19,7
+C3,100,0.1027,0.032,532,0.218,0.0902,532,17,4

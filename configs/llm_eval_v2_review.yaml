@@ -1,0 +1,71 @@
+# H7 v2 with the bank review (10/12/2026, exploratory, chosen after the results): C3 only, on the eval requests whose
+# ZPD reference task changes once the bank leaves out the exercises reviewed as off-skill
+# (lmsrag/data/mappings/bank_skill_review.csv, lmsrag.corpus.bank_review). Everything else as configs/llm_eval_v2.yaml;
+# its own runs_dir and tables_dir, so nothing of H7 v2 is overwritten. No Socratic dialogue: only the task is compared.
+skill_map: lmsrag/data/mappings/skill_map_v1.csv
+output_dir: lmsrag/data/llm_eval
+skill_count: 60
+dev_skill_count: 10
+mastery_levels: [0.3, 0.55, 0.8]
+modes: [practice, socratic]
+
+run:
+  requests: lmsrag/data/llm_eval/requests_v1.jsonl
+  runs_dir: lmsrag/artifacts/v2/llm_runs_v2_review          # retrieval runs copied from llm_runs_v2
+  tables_dir: reports/tables/llm_v2_review
+  bank_review: lmsrag/data/mappings/bank_skill_review.csv
+  conditions: [C3]
+  seeds: [0, 1]                                   # MDE of C3 - C2 0.070 with 2 seeds vs 0.061 with 5 (resampled H7)
+  dialogue_seeds: []                              # the task only
+  language: en
+  top_k: 5
+  retrieval:
+    C2: bge_ce
+    C3: adaptive_old                              # Adaptive-Linear without CF (service since 07/12/2026)
+    candidate_k: 50
+    depth: 10
+  zpd_target: 0.7
+  max_steps: 4
+  generator:
+    backend: openrouter
+    model: qwen/qwen3-32b
+    reasoning: {enabled: false}                   # as think: false in H7; the prompt also starts with /no_think
+    # DeepInfra fp8 only: the flex endpoint (about 20 % cheaper; OpenRouter does not pick it unless named), else the
+    # standard one; the same weights, so a fallback does not change the model. Checked 10/12/2026 on a few calls.
+    provider: &deepinfra {order: [deepinfra/fp8/flex, deepinfra/fp8], allow_fallbacks: false, require_parameters: true}
+    # H7 sampling: temperature and top_p as configs/llm_eval.yaml, top_k 20 and no repeat penalty from the Ollama
+    # qwen3 defaults H7 ran with (ollama.com/library/qwen3, params blob); seed is added per run
+    options: {temperature: 0.7, top_p: 0.9, top_k: 20, num_predict: 1024}
+    # Dev pilot 10/12/2026 (20 requests, C2 and C3): with the schema enforced by DeepInfra's grammar, qwen3-32b
+    # looped on blank lines or "$ $ $" until the token limit (12 and 8 cut calls, 4 and 1 failed records); the schema
+    # given in the prompt instead gave 20/20 and 20/20 with no cut call. H7's Ollama grammar bounds whitespace.
+    constrained: false
+    retry_seed_step: 1000                         # a repair attempt k uses seed + 1000 k (H7: the same seed)
+  solver:
+    backend: openrouter
+    model: deepseek/deepseek-v4-flash-0731         # dated snapshot; another family than the generator
+    reasoning: {enabled: false}
+    provider: *deepinfra
+    options: {temperature: 0.0, num_predict: 1024}
+    runs: 1
+    cascade:                                      # only when the first answer differs from the key
+      reasoning: {enabled: true}
+      options: {temperature: 0.0, num_predict: 8192}
+  judge:
+    backend: openrouter
+    model: deepseek/deepseek-v4-flash-0731
+    reasoning: {enabled: false}
+    provider: *deepinfra
+    options: {temperature: 0.0, num_predict: 256, seed: 0}
+    batch_claims: true                            # all the claims of a task in one call
+    # chosen 10/12/2026 by the prereg rule on d_grounding_dev (reports/tables/llm_v2/d_v2_instruments.json):
+    # accuracy human_v1.2 0.796, entailment 0.102 (flags 92 % of the claims the humans found supported), NLI 0.602
+    grounding_rubric: human_v1.2
+    difficulty: true                              # H7d: 1-5 rating, rubric of the human difficulty sheet
+  nli_model: cross-encoder/nli-deberta-v3-base
+  nli_threshold: 0.5
+  embedder: BAAI/bge-small-en-v1.5
+  duplicate_threshold: 0.9
+  copy: {min_common_tokens: 12, rouge_l_threshold: 0.8, min_run_numbers: 2}
+  grounding_primary: judge                        # judge human_v1.2 0.796 > NLI 0.602 on dev (d_v2_instruments.json)
+  bootstrap: {n: 2000, seed: 2026}
