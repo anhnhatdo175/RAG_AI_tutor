@@ -21,14 +21,28 @@ class edit_form extends \moodleform {
     protected function definition() {
         $mform = $this->_form;
 
-        foreach (['courseid' => PARAM_INT, 'taskid' => PARAM_ALPHANUMEXT, 'action' => PARAM_ALPHA] as $name => $type) {
+        foreach ([
+            'courseid' => PARAM_INT,
+            'taskid' => PARAM_ALPHANUMEXT,
+            'action' => PARAM_ALPHA,
+            'filter' => PARAM_ALPHA,
+            'taskpage' => PARAM_INT,
+        ] as $name => $type) {
             $mform->addElement('hidden', $name);
             $mform->setType($name, $type);
         }
 
         $mform->addElement('header', 'editheader', get_string('edittask', 'local_aitutor'));
 
-        $mform->addElement('textarea', 'prompt', get_string('prompt', 'local_aitutor'), ['rows' => 6, 'cols' => 80]);
+        $answerrequired = !empty($this->_customdata['answerrequired']);
+        $promptoptions = ['rows' => 6, 'cols' => 80];
+        $answeroptions = ['size' => 40];
+        if ($answerrequired) {
+            $promptoptions['placeholder'] = get_string('prompt_placeholder', 'local_aitutor');
+            $answeroptions['placeholder'] = get_string('answerkey_placeholder', 'local_aitutor');
+        }
+
+        $mform->addElement('textarea', 'prompt', get_string('prompt', 'local_aitutor'), $promptoptions);
         $mform->setType('prompt', PARAM_TEXT);
         $mform->addRule('prompt', null, 'required', null, 'client');
 
@@ -39,9 +53,12 @@ class edit_form extends \moodleform {
         $mform->addElement('textarea', 'reason', get_string('reason', 'local_aitutor'), ['rows' => 2, 'cols' => 80]);
         $mform->setType('reason', PARAM_TEXT);
 
-        $mform->addElement('text', 'answerkey', get_string('answerkey', 'local_aitutor'), ['size' => 40]);
+        $mform->addElement('text', 'answerkey', get_string('answerkey', 'local_aitutor'), $answeroptions);
         $mform->setType('answerkey', PARAM_RAW_TRIMMED);
         $mform->addHelpButton('answerkey', 'answerkey', 'local_aitutor');
+        if ($answerrequired) {
+            $mform->addRule('answerkey', null, 'required', null, 'client');
+        }
 
         $this->add_action_buttons(true, get_string('savechanges'));
     }
@@ -57,6 +74,9 @@ class edit_form extends \moodleform {
         $errors = parent::validation($data, $files);
         if (trim((string)$data['prompt']) === '') {
             $errors['prompt'] = get_string('required');
+        }
+        if (!empty($this->_customdata['answerrequired']) && trim((string)($data['answerkey'] ?? '')) === '') {
+            $errors['answerkey'] = get_string('required');
         }
         if (count(self::hint_lines((string)$data['hints'])) > 10) {
             $errors['hints'] = get_string('toomanyhints', 'local_aitutor');

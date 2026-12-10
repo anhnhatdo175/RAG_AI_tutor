@@ -13,6 +13,7 @@ from sqlalchemy.pool import StaticPool
 
 from lmsrag import config
 from lmsrag.layer1_data.learner_state import LearnerState
+from lmsrag.service import flow
 from lmsrag.service import models_v2 as M
 from lmsrag.service.app import create_app
 from lmsrag.service.db import DatabaseStateStore, ServiceDatabase, task_citations
@@ -320,11 +321,18 @@ def test_feedback_starts_a_skill_from_its_prior() -> None:
 
 
 # ---------------------------------------------------------------- the service on v2
+RATED = (1.7, 1.7, 2.0, 2.4, 2.6)  # a generator that writes about level 2 whatever it is asked (as qwen3-32b)
+
+
+def fixed_curve(pipeline_: M.V2Pipeline, rated=RATED) -> flow.GeneratorCurve:
+    return flow.GeneratorCurve.from_levels("test", rated, flow.level_medians(pipeline_.recommender.exercise_bank))
+
+
 @pytest.fixture
 def v2_service():
     database = memory_database()
     pipeline = v2_pipeline(DatabaseStateStore(database))
-    engine = ServiceEngine(database, pipeline, LEARNER_SALT)
+    engine = ServiceEngine(database, pipeline, LEARNER_SALT, curve=fixed_curve(pipeline))
     app = create_app(service_engine=engine, service_token=SERVICE_TOKEN)
     with TestClient(app) as client:
         yield client, pipeline, database
@@ -339,6 +347,11 @@ def test_service_flow_on_v2(v2_service) -> None:
     client, pipeline, database = v2_service
     assert client.get("/health").json() == {"status": "ok", "models": "v2"}
 
+    catalog = client.get("/skills", headers=auth())
+    assert catalog.status_code == 200
+    assert catalog.json()["skills"] == ["Mean", "Unit-Rate"]
+    assert client.get("/skills").status_code == 401
+
     # the grade has no meaning on corpus v2 and is ignored
     generated = client.post("/generate", headers=auth(), json={
         "teacher_id": "t1", "course_id": "c1", "skill_tag": "Unit-Rate", "difficulty": 0.46, "count": 2,
@@ -350,6 +363,8 @@ def test_service_flow_on_v2(v2_service) -> None:
     assert "answer_key" not in generated.text
     refs = [call.candidate_tasks[0]["item_id"] for call in pipeline.generator.contexts[-2:]]
     assert refs[0] != refs[1]  # one source exercise per task of a batch
+    # ... and one template: Khan exercises of one problem type differ only in their numbers
+    assert flow.seed_template(refs[0]) != flow.seed_template(refs[1])
     citation = tasks[0]["citations"][0]
     assert citation["chunk_id"].endswith("#0") and citation["doc_id"] == citation["chunk_id"].split("#")[0]
     with database.engine.connect() as connection:
@@ -371,7 +386,12 @@ def test_service_flow_on_v2(v2_service) -> None:
     reason = ranked.json()["ranked"][0]["reason"]
     assert reason["mastery_source"] == "skill_prior" and reason["cold_start"] is True
     assert reason["cf_score"] is None and reason["semantic_score"] is None and reason["profile_score"] is None
-    assert reason["p_hat"] == pytest.approx(M.calibrated_p_hat(0.6, 0, 1 - 0.46, COEF), abs=1e-9)
+    # a new task starts from the generator curve's expected difficulty at 0.46, not from the request
+    estimate = fixed_curve(pipeline).expected_at(0.46)
+    assert tasks[0]["source"] == "generated" and tasks[0]["difficulty"] == 0.46
+    assert tasks[0]["difficulty_estimate"] == pytest.approx(estimate)
+    assert ranked.json()["ranked"][0]["difficulty"] == pytest.approx(estimate)
+    assert reason["p_hat"] == pytest.approx(M.calibrated_p_hat(0.6, 0, 1 - estimate, COEF), abs=1e-9)
     assert reason["zpd_band"] == M.zpd_band(reason["p_hat"], 0.5, 0.8)
 
     submitted = client.post("/submit", headers=auth(), json={
@@ -389,6 +409,224 @@ def test_service_flow_on_v2(v2_service) -> None:
     items = recommended.json()["recommendations"]
     assert len({item["item_id"] for item in items}) == len(items)  # a two-skill exercise appears once
     assert all(item["reason"]["cf_score"] is None for item in items)
+
+
+def test_v2_unrepresented_difficulty_returns_needs_review(v2_service) -> None:
+    client, _, _ = v2_service
+    generated = client.post("/generate", headers=auth(), json={
+        "teacher_id": "t1",
+        "course_id": "c1",
+        "skill_tag": "Unit-Rate",
+        "difficulty": 1.0,
+        "count": 1,
+        "mode": "practice",
+    })
+    assert generated.status_code == 200, generated.text
+    task = generated.json()["tasks"][0]
+    assert task["status"] == "needs_review"
+    assert task["prompt"] == ""
+    assert "answer_key" not in generated.text
+
+
+# ---------------------------------------------------------------- the class flow (lmsrag.service.flow)
+CLASS = [f"learner-{i}" for i in range(6)]
+
+
+def round_body(course: str = "c1", **extra) -> dict:
+    return {"teacher_id": "t1", "course_id": course, "skill_tag": "Unit-Rate", "user_ids": CLASS, **extra}
+
+
+def test_round_plan_cold_class_is_served_by_the_bank(v2_service) -> None:
+    client, pipeline, _ = v2_service
+    plan = client.post("/rounds/plan", headers=auth(), json={"course_id": "c1", "skill_tag": "Unit-Rate",
+                                                             "user_ids": CLASS})
+    assert plan.status_code == 200, plan.text
+    plan = plan.json()["plan"]
+    # the pool starts with the skill's gradable bank exercises (12 Unit-Rate exercises, one also tagged Mean)
+    assert plan["pool_bank"] == 12 and plan["pool_generated"] == 0
+    assert plan["band"] == [0.5, 0.8] and plan["need"] == flow.NEED and plan["class_size"] == 6
+    # cold learners at the prior: no bank exercise has p_hat in the band, so all six lack tasks, three groups
+    assert plan["lacking"] == 6
+    # d* of a cold learner is below anything this generator writes: the bank serves the three groups (one decision,
+    # one entry), nothing is generated
+    assert [(group["action"], group["reason"], group["learners"]) for group in plan["groups"]] == \
+        [("bank", "out_of_reach", 6)]
+    assert plan["to_generate"] == 0 and plan["curve"]["model"] == "test"
+    assert client.post("/rounds/plan", headers=auth(), json={"course_id": "c1", "skill_tag": "Nope",
+                                                             "user_ids": CLASS}).status_code == 404
+
+
+def test_round_adds_the_bank_and_generates_for_groups_in_reach(v2_service) -> None:
+    client, pipeline, database = v2_service
+    engine = client.app.state.service_engine
+    engine.curve = fixed_curve(pipeline, rated=(1.0, 2.0, 3.0, 4.0, 5.0))  # an exact generator
+    before = len(pipeline.generator.contexts)
+    response = client.post("/rounds", headers=auth(), json=round_body(tasks_per_group=2, mode="practice"))
+    assert response.status_code == 200, response.text
+    body = response.json()
+    plan, returned = body["plan"], body["tasks"]
+    # the three groups ask for the same level (all learners are cold): one request of two tasks
+    assert [(group["action"], group["level"], group["learners"]) for group in plan["groups"]] == \
+        [("generate", 1, 6)]
+    assert plan["to_generate"] == 2 and len(pipeline.generator.contexts) - before == 2
+    bank = [task for task in returned if task["source"] == "bank"]
+    generated = [task for task in returned if task["source"] == "generated"]
+    assert len(bank) == 12 and all(task["status"] == "approved" and task["mode"] == "practice" for task in bank)
+    assert all(task["task_id"].startswith("bank-") and task["response_type"] == "numeric" for task in bank)
+    assert len(generated) == 2 and all(task["status"] == "draft" for task in generated)
+    level1 = flow.level_medians(pipeline.recommender.exercise_bank)[0]
+    assert all(task["difficulty"] == pytest.approx(level1) for task in generated)
+    assert all(task["difficulty_estimate"] == pytest.approx(engine.curve.expected[0]) for task in generated)
+    assert "answer_key" not in response.text
+
+    # a second round does not add the bank twice
+    again = client.post("/rounds", headers=auth(), json=round_body(tasks_per_group=1))
+    assert again.status_code == 200, again.text
+    assert sorted(task["task_id"] for task in again.json()["tasks"] if task["source"] == "bank") == \
+        sorted(task["task_id"] for task in bank)
+    assert again.json()["plan"]["pool_bank"] == 12
+
+
+def test_answers_move_a_generated_tasks_difficulty_not_a_bank_exercises(v2_service) -> None:
+    client, pipeline, database = v2_service
+    engine = client.app.state.service_engine
+    engine.curve = fixed_curve(pipeline, rated=(1.0, 2.0, 3.0, 4.0, 5.0))
+    returned = client.post("/rounds", headers=auth(), json=round_body(tasks_per_group=1)).json()["tasks"]
+    task = next(task for task in returned if task["source"] == "generated")
+    bank_task = next(task for task in returned if task["source"] == "bank")
+    assert client.post(f"/tasks/{task['task_id']}/review", headers=auth(), json={"action": "approve"}).status_code == 200
+
+    start = task["difficulty_estimate"]
+    p_hat = M.calibrated_p_hat(0.6, 0, 1 - start, COEF)  # learner-0 at the Unit-Rate prior, no answer yet
+    answer = client.post("/submit", headers=auth(), json={"user_id": "learner-0", "task_id": task["task_id"],
+                                                           "answer": "42", "idempotency_key": "a1"})
+    assert answer.status_code == 200 and answer.json()["correct"] is True
+    first = client.get(f"/tasks/{task['task_id']}", headers=auth()).json()["task"]
+    assert first["answers"] == 1
+    assert first["difficulty_estimate"] == pytest.approx(flow.item_step(start, 0, 1.0, p_hat, COEF[2]))
+    assert first["difficulty_estimate"] < start
+    # the same answer sent again (Moodle's retry) changes nothing
+    client.post("/submit", headers=auth(), json={"user_id": "learner-0", "task_id": task["task_id"],
+                                                 "answer": "42", "idempotency_key": "a1"})
+    assert client.get(f"/tasks/{task['task_id']}", headers=auth()).json()["task"]["answers"] == 1
+    # a wrong answer through /sync: K = max(k_min, k0 / 2) = 0.5, and the task looks harder again
+    p_hat = M.calibrated_p_hat(0.6, 0, 1 - first["difficulty_estimate"], COEF)
+    synced = client.post("/sync", headers=auth(), json={"events": [{"user_id": "learner-1", "task_id": task["task_id"],
+                                                                    "answer": "7", "idempotency_key": "s1"}]})
+    assert synced.status_code == 200 and synced.json()["accepted"] == 1
+    second = client.get(f"/tasks/{task['task_id']}", headers=auth()).json()["task"]
+    assert second["answers"] == 2
+    assert second["difficulty_estimate"] == pytest.approx(
+        flow.item_step(first["difficulty_estimate"], 1, 0.0, p_hat, COEF[2]))
+
+    # a bank exercise keeps its difficulty; the learner's mastery still moves
+    gold = pipeline.recommender.exercise_bank
+    key = next(item["gold_answer"] for item in gold if item["item_id"] == bank_task["item_id"])
+    graded = client.post("/submit", headers=auth(), json={"user_id": "learner-2", "task_id": bank_task["task_id"],
+                                                           "answer": str(key), "idempotency_key": "b1"})
+    assert graded.status_code == 200 and graded.json()["correct"] is True
+    after = client.get(f"/tasks/{bank_task['task_id']}", headers=auth()).json()["task"]
+    assert after["answers"] == 0 and after["difficulty_estimate"] == pytest.approx(bank_task["difficulty"])
+
+
+def test_rank_orders_the_class_pool_and_skips_exercises_answered_elsewhere(v2_service) -> None:
+    client, pipeline, _ = v2_service
+    first = client.post("/rounds", headers=auth(), json=round_body("c1")).json()["tasks"]
+    other = client.post("/rounds", headers=auth(), json=round_body("c2")).json()["tasks"]
+    bank1 = {task["item_id"]: task for task in first if task["source"] == "bank"}
+    bank2 = {task["item_id"]: task for task in other if task["source"] == "bank"}
+    assert bank1.keys() == bank2.keys() and all(bank1[k]["task_id"] != bank2[k]["task_id"] for k in bank1)
+
+    ranked = client.post("/tasks/rank", headers=auth(), json={
+        "user_id": "learner-3", "task_ids": [task["task_id"] for task in bank1.values()], "k": 50})
+    assert ranked.status_code == 200, ranked.text
+    rows = ranked.json()["ranked"]
+    assert len(rows) == 12 and all(row["reason"]["source"] == "bank" for row in rows)
+    # a bank exercise reads its template's history success rate when it has one (as /recommend does)
+    by_item = {item["item_id"]: item for item in pipeline.recommender.exercise_bank}
+    for row in rows:
+        item = by_item[next(k for k, task in bank1.items() if task["task_id"] == row["task_id"])]
+        expected = M.expected_correct(item.get("p_correct_hist"), item["difficulty"])
+        assert row["reason"]["p_hat"] == pytest.approx(M.calibrated_p_hat(0.6, 0, expected, COEF))
+    fits = [row["reason"]["zpd_score"] for row in rows]
+    assert fits == sorted(fits, reverse=True)
+
+    # learner-3 answers an exercise in course c1: course c2's copy of it is no longer offered
+    item_id, task = next(iter(bank1.items()))
+    key = by_item[item_id]["gold_answer"]
+    assert client.post("/submit", headers=auth(), json={"user_id": "learner-3", "task_id": task["task_id"],
+                                                        "answer": str(key), "idempotency_key": "x1"}).status_code == 200
+    ranked = client.post("/tasks/rank", headers=auth(), json={
+        "user_id": "learner-3", "task_ids": [task["task_id"] for task in bank2.values()], "k": 50}).json()
+    assert bank2[item_id]["task_id"] in ranked["skipped"] and len(ranked["ranked"]) == 11
+
+
+def test_a_skill_without_gradable_bank_exercises_still_gets_tasks(v2_service, monkeypatch) -> None:
+    client, pipeline, _ = v2_service
+    engine = client.app.state.service_engine
+    monkeypatch.setattr(engine, "_bank_candidates", lambda skill: [])  # e.g. a skill whose keys are all choices
+    before = len(pipeline.generator.contexts)
+    body = client.post("/rounds", headers=auth(), json=round_body(tasks_per_group=1)).json()
+    assert body["plan"]["pool_bank"] == 0
+    assert [(group["action"], group["reason"], group["level"]) for group in body["plan"]["groups"]] == \
+        [("generate", "no_bank", 1)]
+    assert len(pipeline.generator.contexts) - before == 1 and len(body["tasks"]) == 1
+
+
+def test_a_round_asks_only_for_levels_the_skill_has_a_reference_at(v2_service, monkeypatch) -> None:
+    """Found on the demo Moodle: Area-Rectangle has exercises at levels 1-2 only, the round asked for level 5 and all
+    five tasks failed ("No unused exercise of corpus v2 matches the skill and difficulty")."""
+    client, pipeline, _ = v2_service
+    engine = client.app.state.service_engine
+    monkeypatch.setattr(engine, "_bank_candidates", lambda skill: [])
+    difficulties = sorted(item["difficulty"] for item in pipeline.recommender.exercise_bank
+                          if item["skill_tag"] == "Unit-Rate")
+    seed, far = difficulties[len(difficulties) // 2], 1.5  # no exercise lies near 1.5
+    exact = fixed_curve(pipeline, rated=(1.0, 2.0, 3.0, 4.0, 5.0))
+    engine.curve = flow.GeneratorCurve(model="test", rated_level=exact.rated_level,
+                                       requested=(far, far, seed, far, far), expected=exact.expected)
+    before = len(pipeline.generator.contexts)
+    body = client.post("/rounds", headers=auth(), json=round_body(tasks_per_group=1)).json()
+    near = len({flow.seed_template(item["item_id"]) for item in pipeline.recommender.exercise_bank
+                 if item["skill_tag"] == "Unit-Rate" and abs(item["difficulty"] - seed) <= M.DIFFICULTY_WINDOW + 1e-12})
+    assert body["plan"]["seeds_per_level"] == [0, 0, near, 0, 0]
+    assert [(group["action"], group["level"]) for group in body["plan"]["groups"]] == [("generate", 3)]
+    assert len(pipeline.generator.contexts) - before == 1
+    assert [task["status"] for task in body["tasks"]] == ["draft"]  # generated from a reference, not a failure
+
+    # no reference near any level and no gradable bank: the round asks for nothing and says so
+    engine.curve = flow.GeneratorCurve(model="test", rated_level=exact.rated_level, requested=(far,) * 5,
+                                       expected=exact.expected)
+    body = client.post("/rounds", headers=auth(), json=round_body(tasks_per_group=1)).json()
+    assert body["plan"]["seeds_per_level"] == [0] * 5 and body["plan"]["to_generate"] == 0
+    assert [(group["action"], group["reason"]) for group in body["plan"]["groups"]] == [("none", "no_source")]
+    assert len(pipeline.generator.contexts) - before == 1 and body["tasks"] == []
+
+
+def test_a_round_asks_one_task_per_template_and_rewrites_each_once(v2_service) -> None:
+    """Found on the demo Moodle: five Area-Rectangle tasks rewritten from four exercises of one template came out
+    nearly the same (the area of a square is 64, 81 or 100; find the side)."""
+    client, pipeline, _ = v2_service
+    engine = client.app.state.service_engine
+    engine.curve = fixed_curve(pipeline, rated=(1.0, 2.0, 3.0, 4.0, 5.0))
+    before = len(pipeline.generator.contexts)
+    body = client.post("/rounds", headers=auth(), json=round_body(tasks_per_group=5)).json()
+    level1 = body["plan"]["seeds_per_level"][0]
+    assert level1 == 2  # the fixture's level-1 exercises come from templates t0 and t3
+    assert [(group["level"], group["count"]) for group in body["plan"]["groups"]] == [(1, 2)]
+    refs = [call.candidate_tasks[0]["item_id"] for call in pipeline.generator.contexts[before:]]
+    assert len(refs) == 2 and len({flow.seed_template(ref) for ref in refs}) == 2
+
+
+def test_rounds_need_a_measured_curve(v2_service) -> None:
+    client, pipeline, _ = v2_service
+    client.app.state.service_engine.curve = None  # GENERATION_MODEL without a measured curve
+    before = len(pipeline.generator.contexts)
+    body = client.post("/rounds", headers=auth(), json=round_body()).json()
+    assert [group["reason"] for group in body["plan"]["groups"]] == ["no_curve"]
+    assert body["plan"]["curve"] is None and body["plan"]["to_generate"] == 0
+    assert len(pipeline.generator.contexts) == before
+    assert len(body["tasks"]) == 12  # the bank still opens the class pool
 
 
 # ---------------------------------------------------------------- build and guard

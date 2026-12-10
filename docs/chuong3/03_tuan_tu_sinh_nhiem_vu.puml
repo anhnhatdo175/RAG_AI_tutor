@@ -1,5 +1,5 @@
 @startuml 03_tuan_tu_sinh_nhiem_vu
-' Mục 3.2: sinh nhiệm vụ (POST /generate) rồi giáo viên duyệt (POST /tasks/{id}/review).
+' Mục 3.2: vòng sinh cho cả lớp (POST /rounds, lmsrag/service/flow.py) rồi giáo viên duyệt (POST /tasks/{id}/review).
 !include _style.iuml
 autonumber
 hide footbox
@@ -17,33 +17,40 @@ box "Dịch vụ REST (FastAPI)" #White
   participant "LLMGenerator" as GEN
   database "PostgreSQL" as DB
 end box
-participant "Ollama\n(Kaggle, qwen3:8b)" as LLM
+participant "LLM sinh\n(qwen3-32b)" as LLM
 
-GV -> TP : chọn kỹ năng, mức khó, số bài, chế độ
-TP -> CL : generate(teacher, course, skill, difficulty, count, mode)
-CL -> API : POST /generate\nAuthorization: Bearer
-API -> ENG : generate(...)
-ENG -> ENG : băm id giáo viên, khóa (HMAC)
-loop count lần
-  ENG -> PIPE : prepare_activity(target_skill, target_difficulty,\nexclude_item_ids)
-  PIPE -> PIPE : chọn bài gốc chưa dùng,\nđộ khó gần mục tiêu nhất
-  PIPE -> RET : retrieve(skill, mastery, level,\nexclude_doc_ids = {bài gốc})
-  RET --> PIPE : top-5 chunk (BGE top-50, cross-encoder,\n0,35·ngữ nghĩa + 0,65·hồ sơ × ZPD)
-  PIPE -> GEN : generate(GenerationContext)
-  loop tối đa 3 lần nếu JSON sai schema
-    GEN -> LLM : prompt + JSON schema
-    LLM --> GEN : JSON
-    GEN -> GEN : kiểm tra schema, safety,\nkhông lộ đáp án
+GV -> TP : chọn kỹ năng, chế độ, số bài mỗi nhóm\n(mức: theo dữ liệu lớp)
+TP -> CL : round(teacher, course, skill,\nhọc sinh của khóa, K, mode)
+CL -> API : POST /rounds\nAuthorization: Bearer
+API -> ENG : run_round(...)
+ENG -> DB : mastery của từng học sinh,\nkho của lớp (ngân hàng + bài sinh đã duyệt), bài đã làm
+ENG -> ENG : mỗi học sinh: số bài chưa làm có p̂ trong [0,5; 0,8];\nthiếu khi < 5; d* = độ khó có p̂ = 0,7
+ENG -> ENG : học sinh thiếu bài, xếp theo d*: tối đa 3 nhóm;\nd* nhóm = trung vị
+ENG -> ENG : đường cong độ khó đã đo của bộ sinh:\nmức có độ khó kỳ vọng gần d* nhất, lệch ≤ 0,10?
+ENG -> DB : lần đầu: thêm bài ngân hàng tự chấm được\ncủa kỹ năng vào kho (approved)
+loop mỗi nhóm bộ sinh đạt được (nhóm cùng mức gộp lại)
+  loop K lần
+    ENG -> PIPE : prepare_activity(skill, độ khó yêu cầu của mức,\nexclude_item_ids)
+    PIPE -> PIPE : chọn bài gốc chưa dùng,\nđộ khó gần mức yêu cầu nhất (≤ 0,10)
+    PIPE -> RET : retrieve(skill, mastery, level,\nexclude_doc_ids = {bài gốc})
+    RET --> PIPE : top-5 chunk (BGE top-50, cross-encoder,\n0,35·ngữ nghĩa + 0,65·hồ sơ × ZPD)
+    PIPE -> GEN : generate(GenerationContext)
+    loop tối đa 3 lần nếu JSON sai schema
+      GEN -> LLM : prompt + JSON schema
+      LLM --> GEN : JSON
+      GEN -> GEN : kiểm tra schema, safety,\nkhông lộ đáp án
+    end
+    GEN --> PIPE : generation (status ok / needs_review)
+    PIPE --> ENG : LearningActivity (+ answer_key nội bộ)
+    ENG -> DB : INSERT tasks (draft hoặc needs_review), task_citations,\nassignments, task_difficulty (bắt đầu từ độ khó kỳ vọng)
   end
-  GEN --> PIPE : generation (status ok / needs_review)
-  PIPE --> ENG : LearningActivity (+ answer_key nội bộ)
-  ENG -> DB : INSERT tasks (draft hoặc needs_review),\ntask_citations, assignments
-  ENG -> DB : INSERT decision_log (retrieval, generation ms)
 end
-ENG --> API : danh sách task công khai (không có answer_key)
+note right of ENG : nhóm bộ sinh không đạt được:\nkhông sinh, ngân hàng phục vụ
+ENG -> DB : INSERT decision_log (kế hoạch, retrieval, generation ms)
+ENG --> API : kế hoạch + bài ngân hàng của kho + bài mới\n(không có answer_key)
 API --> CL : 200 JSON
 CL --> TP : lưu local_aitutor_task
-TP --> GV : danh sách bài Draft
+TP --> GV : tóm tắt vòng sinh; danh sách bài Draft
 
 == Duyệt bài ==
 GV -> TP : duyệt / sửa / từ chối
@@ -59,5 +66,5 @@ else reject
 end
 ENG --> CL : task sau duyệt
 CL --> TP : cập nhật trạng thái
-TP --> GV : bài Approved, học sinh thấy được
+TP --> GV : bài Approved vào kho của lớp
 @enduml

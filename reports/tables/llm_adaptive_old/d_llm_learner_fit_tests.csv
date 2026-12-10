@@ -1,0 +1,5 @@
+metric,left,right,groups,left_mean,right_mean,diff,ci_low,ci_high,p,p_holm
+mastery_order,C3,C2,0,,,,,,,
+mastery_order,C3,C1,0,,,,,,,
+same_task,C3,C2,99,0.0539,0.0465,0.0074,-0.0108,0.0256,0.46,0.46
+same_task,C3,C1,99,0.0539,0.4209,-0.367,-0.4155,-0.3192,0.0,0.0

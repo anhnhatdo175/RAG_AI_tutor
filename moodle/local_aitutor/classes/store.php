@@ -10,22 +10,95 @@ namespace local_aitutor;
  * @license    http://www.gnu.org/copyleft/gpl.html GNU GPL v3 or later
  */
 class store {
-    /** Difficulty sent to the service for each level: the exercise bank uses 0.3, 0.6 and 0.9
-     * and the service matches source exercises within 0.10. */
-    const LEVELS = [1 => 0.3, 2 => 0.6, 3 => 0.9];
+    /** Quintile centres of the normalized difficulty rank used by the v2 exercise bank. */
+    const LEVELS = [1 => 0.1, 2 => 0.3, 3 => 0.5, 4 => 0.7, 5 => 0.9];
+
+    /** Task ids of bank exercises in the class pool start with this (the service's /rounds). */
+    const BANK_PREFIX = 'bank-';
 
     /**
-     * Service difficulty for a level 1..3.
+     * Whether a task is a bank exercise of the class pool (approved by the service, nothing to review).
+     *
+     * @param string $taskid
+     * @return bool
+     */
+    public static function is_bank(string $taskid): bool {
+        return strpos($taskid, self::BANK_PREFIX) === 0;
+    }
+
+    /**
+     * SQL condition that leaves out the bank exercises of the class pool (the teacher's review list).
+     *
+     * @return array [sql, params]
+     */
+    public static function not_bank_sql(): array {
+        global $DB;
+        return [$DB->sql_like('taskid', ':bankprefix', true, true, true), ['bankprefix' => self::BANK_PREFIX . '%']];
+    }
+
+    /**
+     * Badge for a bank exercise, empty for a generated task.
+     *
+     * @param string $taskid
+     * @return string HTML
+     */
+    public static function bank_badge(string $taskid): string {
+        return self::is_bank($taskid)
+            ? self::badge(get_string('source_bank', 'local_aitutor'), 'secondary', 'me-1 mr-1') . ' '
+            : '';
+    }
+
+    /**
+     * What a generation round did, in words: who lacked tasks, and what each group got.
+     *
+     * @param array $plan the plan returned by /rounds
+     * @param int $new generated tasks
+     * @param int $review generated tasks that need the teacher before approval
+     * @param int $bank bank exercises in the class pool
+     * @return string
+     */
+    public static function round_summary(array $plan, int $new, int $review, int $bank): string {
+        $text = get_string('roundsummary', 'local_aitutor', (object)[
+            'lacking' => (int)($plan['lacking'] ?? 0),
+            'size' => (int)($plan['class_size'] ?? 0),
+            'bank' => $bank,
+            'new' => $new,
+            'review' => $review,
+        ]);
+        foreach ($plan['groups'] ?? [] as $group) {
+            $a = (object)[
+                'learners' => (int)($group['learners'] ?? 0),
+                'dstar' => format_float((float)($group['d_star'] ?? 0), 2),
+                'level' => (int)($group['level'] ?? 0),
+                'count' => (int)($group['count'] ?? 0),
+            ];
+            if (($group['action'] ?? '') === 'generate' && ($group['reason'] ?? '') === 'no_bank') {
+                $text .= ' ' . get_string('roundgroup_nobank', 'local_aitutor', $a);
+            } else if (($group['action'] ?? '') === 'generate') {
+                $text .= ' ' . get_string('roundgroup_generate', 'local_aitutor', $a);
+            } else if (($group['reason'] ?? '') === 'no_source') {
+                $text .= ' ' . get_string('roundgroup_nosource', 'local_aitutor', $a);
+            } else if (($group['reason'] ?? '') === 'no_curve') {
+                $text .= ' ' . get_string('roundgroup_nocurve', 'local_aitutor', $a);
+            } else {
+                $text .= ' ' . get_string('roundgroup_bank', 'local_aitutor', $a);
+            }
+        }
+        return $text;
+    }
+
+    /**
+     * Service difficulty for a level 1..5.
      *
      * @param int $level
      * @return float
      */
     public static function difficulty_for_level(int $level): float {
-        return self::LEVELS[min(3, max(1, $level))];
+        return self::LEVELS[min(5, max(1, $level))];
     }
 
     /**
-     * Nearest level 1..3 for a service difficulty.
+     * Nearest level 1..5 for a service difficulty.
      *
      * @param float $difficulty
      * @return int
@@ -486,7 +559,7 @@ class store {
     }
 
     /**
-     * Open tasks in the order the service recommends for this learner (Layer 4 hybrid score).
+     * Open tasks in the order returned by the service's active Layer 4 ranker.
      *
      * @param int $courseid
      * @param int $userid

@@ -141,6 +141,13 @@ còn template dùng được: Ordering Integers (1,19% lượt 2009 / 0,80% lư�
 `exercise_bank_v2.jsonl`: bài Khan và GSM8K có đáp án chấm tự động, cùng trường với chunk nhưng `text` chỉ gồm đề
 (`chunk_id` = `<doc_id>#q`). Đáp án Khan chấm theo `answer_type`; GSM8K là số.
 
+**Rà soát kỹ năng** (10/12/2026). `lmsrag/data/mappings/bank_skill_review.csv` ghi quyết định giữ hoặc bỏ cho từng
+(kỹ năng, template Khan, dạng bài) và từng (kỹ năng, bài GSM8K) mà judge của H7 v2 cho là lệch kỹ năng. Bảng bỏ 546
+trong 4.105 cặp bài–kỹ năng khỏi ngân hàng của kỹ năng đó (425 là bài GSM8K của Unit-Rate không có đơn giá). Bảng chỉ áp vào bước chọn bài từ ngân hàng
+(`lmsrag.corpus.bank_review`: bài tham chiếu ZPD, bài service gợi ý), nên file kho này và các chunk không đổi. Chi
+tiết và số liệu ở thẻ `llm_eval.md`, mục 5. Lần dựng corpus sau nên chuyển các quyết định theo dạng bài vào
+`khan_types` của bảng kỹ năng.
+
 ## Cách chia và seed
 
 Kho không chia theo history/validation/test. Build không có bước ngẫu nhiên: khử gần trùng dùng `MinHash` của

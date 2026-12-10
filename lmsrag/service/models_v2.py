@@ -15,9 +15,15 @@ mastery (Layer 1, 6)  EMA started at the skill prior, the P2-03 choice on Junyi 
                       corpus' Khan templates). The per-skill alphas of ``ema_skill`` belong to Junyi exercises, so
                       the canonical skills of the service use its global alpha
 p_hat, ZPD (Layer 4)  item-aware calibrated EMA ``p_hat(u, i)`` (P2-03 ``+item``) and the ZPD band of P2-04;
-                      tasks are ordered by ``|p_hat - 0.7|``, the ZPD task selection of condition C3 (P3-03)
+                      tasks are ordered by ``|p_hat - 0.7|``, the ZPD task selection of condition C3 (P3-03). A
+                      skill's bank leaves out the exercises the bank review found off-skill
+                      (``lmsrag.corpus.bank_review``, ``lmsrag/data/mappings/bank_skill_review.csv``)
 generation (Layer 5)  the same ``LLMGenerator``; its documents are the top 5 of the retriever without the
                       reference exercise's own document, and each cites one chunk (as condition C3)
+class flow            ``lmsrag.service.flow`` (C6b): a generation round per session for the class, groups by d*,
+                      requests only at levels the generator's measured curve reaches; the class pool is the skill's
+                      gradable bank plus the approved generated tasks; a generated task's difficulty moves with
+                      every graded answer (item-side Elo)
 ====================  ===========================================================================================
 
 ``python -m lmsrag.service.models_v2 build`` writes ``<v2>/models/service_v2.json`` from the P2-03 and P2-04 tables
@@ -46,6 +52,7 @@ import pandas as pd
 
 from lmsrag import config
 from lmsrag.application import LearningActivity, NoLearningContentError, split_generation
+from lmsrag.corpus.bank_review import REVIEW_PATH, BankReview
 from lmsrag.layer1_data.learner_state import LearnerState
 from lmsrag.layer5_generation import GenerationContext, LLMGenerator
 from lmsrag.layer6_feedback import FeedbackLoop
@@ -261,7 +268,7 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
 class V2Content:
     """Corpus v2 chunks and the exercise bank in the shapes the service engine reads."""
 
-    def __init__(self, chunks: list[dict[str, Any]], bank: list[dict[str, Any]]):
+    def __init__(self, chunks: list[dict[str, Any]], bank: list[dict[str, Any]], review: BankReview | None = None):
         self.frame = pd.DataFrame(chunks)
         self.frame["chunk_id"] = self.frame["chunk_id"].astype(str)
         self.worked = worked_examples(self.frame)
@@ -274,7 +281,9 @@ class V2Content:
             self.chunk_ids_by_doc.setdefault(chunk["doc_id"], []).append(index)
             self.chunk_ids_by_doc[chunk["chunk_id"]] = [index]
         self.meta_by_chunk = {chunk["chunk_id"]: chunk for chunk in self.meta}
-        # One bank entry per (exercise, skill tag), like Corpus.bank_of in the LLM evaluation.
+        # One bank entry per (exercise, skill tag), like Corpus.bank_of in the LLM evaluation, without the (exercise,
+        # skill) pairs the bank review drops.
+        review = review or BankReview()
         self.bank = [
             {
                 "item_id": str(item["chunk_id"]),
@@ -293,11 +302,13 @@ class V2Content:
             }
             for item in bank
             for tag in (item.get("skill_tags") or [item["skill_tag"]])
+            if not review.drops(tag, item["chunk_id"], item.get("khan_slug"), item.get("problem_type"))
         ]
 
     @classmethod
-    def load(cls, corpus_path: Path, bank_path: Path) -> "V2Content":
-        return cls(_read_jsonl(corpus_path), _read_jsonl(bank_path))
+    def load(cls, corpus_path: Path, bank_path: Path, review_path: Path | None = REVIEW_PATH) -> "V2Content":
+        review = BankReview.load(review_path) if review_path is not None else None
+        return cls(_read_jsonl(corpus_path), _read_jsonl(bank_path), review)
 
 
 # ---------------------------------------------------------------- Layer 3
@@ -482,10 +493,12 @@ class V2Recommender:
 
     def score_items(self, *, user_id: int, state: LearnerState, query_vector: Any, target_skill: str,
                     items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Course tasks of one skill. A generated task has no answer history, so ``e_i = 1 - difficulty``."""
+        """Course tasks of one skill (the class pool). A bank exercise reads its template's history success rate,
+        as ``recommend`` does; a generated task has no answer history, so ``e_i = 1 - difficulty``, where the
+        difficulty is the system's current one (the engine passes the item-side estimate)."""
         rows = [
             {**item, **self._score(state, target_skill, item["difficulty"],
-                                   expected_correct(None, item["difficulty"]))}
+                                   expected_correct(item.get("p_correct_hist"), item["difficulty"]))}
             for item in items
         ]
         rows.sort(key=lambda row: (-row["ranking_score"], str(row.get("task_id", row.get("item_id", "")))))

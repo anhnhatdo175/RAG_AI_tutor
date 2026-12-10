@@ -34,6 +34,10 @@ services:
       LLM_BACKEND: ${LLM_BACKEND:-ollama}
       GENERATION_MODEL: ${GENERATION_MODEL:-qwen3:8b}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      # LLM_BACKEND=openrouter: moodle/dev.sh exports the key from lmsrag/.env. The budget caps what one service
+      # process may spend (generation and tutor replies stop and fall back once it is used up).
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_BUDGET_USD: ${OPENROUTER_BUDGET_USD:-1.0}
       HF_HOME: /data/huggingface
     extra_hosts:
       - "host.docker.internal:host-gateway"

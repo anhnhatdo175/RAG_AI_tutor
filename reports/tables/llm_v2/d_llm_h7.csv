@@ -1,0 +1,4 @@
+hypothesis,metric,left,right,requests,left_mean,right_mean,diff,ci_low,ci_high,p,p_holm,supported
+H7a,task_correct,C3,C2,300,0.8117,0.8717,-0.06,-0.0983,-0.025,0.002,0.004,False
+H7b,task_correct,C3,C1,300,0.8117,0.9617,-0.15,-0.19,-0.1117,0.0,0.0,False
+H7c,grounding_judge,C3,C2,289,0.8679,0.8968,-0.0289,-0.0544,-0.002,0.034,0.034,False

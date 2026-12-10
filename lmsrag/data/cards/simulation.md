@@ -218,6 +218,300 @@ dòng `proposed` thêm sau P2-08. Đây là kết quả mô phỏng, chưa phả
 - **Lượt đến thành thạo là chỉ số yếu ở 50 lượt:** 37–67% học sinh chưa đạt, nên trung bình gần như là số lượt bị cắt
   ở 50. Kết luận nên dựa vào trúng ZPD và tăng θ; chỉ số này giữ theo kế hoạch, kèm tỷ lệ chưa đạt.
 
+## Thí nghiệm theo lớp (C6, thăm dò)
+
+`lmsrag/sim/classes.py`, cấu hình ở mục `class_groups` của `sim.yaml`. Thiết kế đặt ngày 10/12/2026, **sau** H6 và không
+đăng ký trước, nên đây là phân tích thăm dò: không thuộc H6, không vào họ Holm. Mọi bảng có `label` = "Kết quả mô
+phỏng (thăm dò)".
+
+- **Câu hỏi.** Dịch vụ hiện sinh bài cho cả lớp theo mức giáo viên chọn, rồi xếp các bài đã duyệt cho từng học sinh
+  theo p̂ (Chương 3). Phương án B để hệ thống gợi ý mức: với mỗi học sinh tính độ khó d* mà tại đó p̂ = 0,7, chia lớp
+  thành G nhóm, sinh K bài cho mỗi nhóm, giáo viên duyệt, rồi mỗi học sinh nhận bài đã duyệt có p̂ gần 0,7 nhất. Chia
+  nhóm mất bao nhiêu so với sinh riêng cho từng học sinh? Được bao nhiêu so với một mức cho cả lớp? Kết quả phụ thuộc
+  bao nhiêu vào việc bộ sinh giữ đúng độ khó được yêu cầu?
+- **Thế giới.** World của H6 (bài, tham số thật, học sinh, quy tắc học) cộng thêm bài sinh. Với mỗi kỹ năng có một lưới
+  độ khó yêu cầu 0,05; 0,10; …; 0,95, mỗi điểm 150 bản. Bài sinh là bài điền đáp án (g = 0,02, s = 0,05), với
+  a_i ~ LogNormal(0; 0,3) rút từ một luồng ngẫu nhiên riêng. `difficulty` công khai của bài sinh là độ khó được yêu
+  cầu: hệ thống tin bộ sinh, giống dịch vụ. Độ khó thật có hai trường hợp:
+  - `exact`: đúng bằng độ khó yêu cầu (bộ sinh lý tưởng);
+  - `observed`: như qwen3:8b trên phiếu chấm độ khó của người (`d_difficulty_eval`, 100 bài, trung bình hai người
+    chấm): mức thật = 1,459 + 0,136 × mức yêu cầu + N(0; 0,716²), cắt về [1; 5].
+
+  Mức và độ khó đổi qua lại bằng nội suy tuyến tính qua trung vị `difficulty` của từng mức trong ngân hàng (0,157 /
+  0,413 / 0,626 / 0,727 / 0,875). Bộ eval LLM đổi mức thành trung vị độ khó của các worked example cùng kỹ năng, nên đây
+  là một xấp xỉ chung cho mọi kỹ năng. Độ khó thật đổi sang b bằng chính ánh xạ difficulty → b của world. Bài sinh
+  không làm đổi μ_k, học sinh, hay bài trung vị dùng cho "lượt đến thành thạo": `env.py` bỏ qua bài sinh khi tìm bài
+  trung vị, và test kiểm điều này.
+- **Lớp.** 40 học sinh liên tiếp thành một lớp (25 lớp), cùng luyện một kỹ năng trong 50 lượt, chia 10 buổi × 5 lượt.
+  Kỹ năng của lớp được rút theo seed trong các kỹ năng mà dưới một nửa lớp đã thành thạo trước lượt 1
+  (`class_skill: majority_unmastered`, bản theo lớp của `uniform_unmastered` ở H6). Học sinh đã thành thạo vẫn ở trong
+  lớp, như ở lớp thật. Đầu mỗi buổi là một vòng sinh của giáo viên (kế hoạch của chính sách). Sau đó mỗi học sinh làm 5
+  bài, chọn trong các bài mà kế hoạch đã mở cho học sinh đó.
+- **Phía hệ thống** (mọi chính sách trừ `fixed` và oracle): dùng mô hình học sinh của `ProposedPolicy` (P2-08) với đúng
+  tham số của H6, cập nhật trực tuyến: θ̂ theo Elo, b̂ = 0,5 · logit(difficulty), p̂ = σ(θ̂ − b̂); d*(θ̂) là nghiệm của
+  p̂ = 0,7. Học sinh nhận bài có p̂ gần 0,7 nhất, cộng phạt 0,05 cho mỗi lần đã gặp bài đó (luật chọn của
+  `ProposedPolicy`). Test kiểm rằng `bank` chọn đúng từng bài như `ProposedPolicy`.
+- **Chính sách** (K = 5 bài cho mỗi nhóm mỗi buổi):
+
+| Chính sách | Kế hoạch mỗi buổi | Bài giáo viên duyệt mỗi buổi |
+|---|---|---:|
+| `fixed` | Baseline H6: bài ngân hàng mức 3, chọn ngẫu nhiên | 0 |
+| `bank` | Không sinh; mỗi học sinh chọn trong toàn bộ ngân hàng của kỹ năng (`proposed` của H6, chạy theo lớp) | 0 |
+| `teacher_level1`…`5` | Dịch vụ hiện nay: giáo viên chọn một mức cho cả lớp, không có dữ liệu; độ khó = `LEVELS` trong `store.php` (0,1 / 0,3 / 0,5 / 0,7 / 0,9); form mặc định chọn mức 3 | 5 |
+| `class_gen` | Phương án B với G = 1: d* tại trung vị θ̂ của cả lớp | 5 |
+| `group2_gen`, `group3_gen` | Phương án B với G = 2 / 3: xếp lớp theo θ̂, chia đều, d* tại trung vị θ̂ của từng nhóm | 10 / 15 |
+| `individual_gen` | K bài cho từng học sinh tại d* của chính học sinh đó, đưa vào kho chung của lớp | 200 |
+| `individual_own` | Như trên, nhưng chỉ học sinh đó được dùng | 200 |
+| `group3_bank` | Như `group3_gen`, nhưng lấy K bài ngân hàng gần d* nhất thay cho bài sinh | 15 |
+| `group3_gen_observed` | `group3_gen` với bộ sinh `observed` | 15 |
+| *`oracle_bank`, `oracle_gen`* | *Tham chiếu: bài có P thật gần 0,7 nhất trong ngân hàng / trong ngân hàng cộng một bài `exact` mỗi điểm lưới* | – |
+
+  Trừ `individual_own`, mọi bài trong kho của lớp mở cho mọi học sinh của lớp, vì dịch vụ xếp tất cả bài đã duyệt của
+  khóa học cho từng học sinh.
+- **Chỉ số:** như H6, thêm `believed_hit_rate`: tỷ lệ lượt mà p̂ của hệ thống đặt bài trong [0,6; 0,8]. Đặt cạnh
+  `zpd_hit_rate` (tính theo P thật), chỉ số này cho biết hệ thống tự tin quá mức đến đâu.
+- **Báo cáo:** học sinh cùng lớp dùng chung bài, nên khoảng 95% bootstrap lấy lại **lớp** (1.000 lần trong từng seed),
+  không lấy lại học sinh. Chênh lệch được ghép cặp theo lớp. Khi vế thứ hai của một so sánh là một danh sách (các mức
+  giáo viên), lấy chính sách có trúng ZPD trung bình cao nhất trong quy tắc đó. Lựa chọn này làm sau khi chạy, tức là
+  có lợi cho phía giáo viên.
+- **Quy trình:** chạy thử trên world 2027 (200 học sinh, seed 0) để kiểm mã và thời gian. Sau lần chạy thử, hai điểm
+  thiết kế được sửa trước khi chạm vào world 2026. (1) Bài sinh riêng cho từng học sinh được đưa vào kho chung của lớp,
+  như dịch vụ; bản kho riêng giữ lại với tên `individual_own`, vì lần thử cho thấy kho riêng thua kho chung. (2) Thêm đủ
+  năm mức giáo viên thay vì chỉ mức 3, kèm so sánh với mức tốt nhất. World 2026 chạy một lần với thiết kế đã chốt.
+
+### Kết quả trên world 2026 (chạy một lần ngày 10/12/2026)
+
+Bảng `c6_class_groups.csv` và `c6_class_groups_vs.csv`: 25 lớp × 40 học sinh × 5 seed, chạy hết 295 giây. Máy chạy
+không đọc được parquet (pyarrow bị Windows chặn), nên tỷ lệ đúng Junyi lấy từ `a6_sim_calibration.csv`. μ_k lệch tối
+đa 4,3·10⁻⁵ so với world dựng từ parquet. 9,8% học sinh đã thành thạo kỹ năng của lớp từ trước lượt 1. Đây là kết quả
+mô phỏng thăm dò.
+
+| Chính sách | Bài GV duyệt mỗi buổi | Trúng ZPD (flat / info / zpd) | Hệ thống tưởng trúng (zpd) | Tăng θ (info / zpd) |
+|---|---:|---|---:|---|
+| `fixed` | 0 | 0,209 / 0,265 / 0,205 | 0,310 | 1,45 / 1,38 |
+| `bank` | 0 | 0,239 / 0,304 / 0,253 | 0,463 | 1,48 / 1,48 |
+| `teacher_level1` | 5 | 0,111 / 0,154 / 0,125 | 0,122 | 1,15 / 1,25 |
+| `teacher_level2` | 5 | 0,184 / 0,240 / 0,191 | 0,259 | 1,38 / 1,37 |
+| `teacher_level3` (mặc định) | 5 | 0,207 / 0,266 / 0,207 | 0,350 | 1,45 / 1,38 |
+| `teacher_level4` | 5 | 0,228 / 0,290 / 0,221 | 0,364 | 1,51 / 1,39 |
+| `teacher_level5` | 5 | 0,266 / 0,327 / 0,236 | 0,302 | 1,66 / 1,34 |
+| `class_gen` | 5 | 0,284 / 0,371 / 0,298 | 0,598 | 1,62 / 1,58 |
+| `group2_gen` | 10 | 0,304 / 0,403 / 0,338 | 0,712 | 1,64 / 1,67 |
+| `group3_gen` | 15 | 0,307 / 0,407 / 0,346 | 0,741 | 1,64 / 1,69 |
+| `individual_gen` | 200 | 0,306 / 0,406 / 0,357 | 0,781 | 1,62 / 1,72 |
+| `individual_own` | 200 | 0,295 / 0,396 / 0,345 | 0,771 | 1,61 / 1,70 |
+| `group3_bank` | 15 | 0,238 / 0,302 / 0,247 | 0,437 | 1,49 / 1,47 |
+| `group3_gen_observed` | 15 | 0,194 / 0,257 / 0,210 | 0,620 | 1,40 / 1,41 |
+| *`oracle_bank` (trần)* | – | *0,547 / 0,617 / 0,536* | *0,433* | *1,86 / 2,03* |
+| *`oracle_gen` (trần)* | – | *0,685 / 0,758 / 0,692* | *0,451* | *1,98 / 2,27* |
+
+Khoảng 95% của trúng ZPD rộng khoảng ±0,010–0,022 ở các chính sách và ±0,035 ở oracle (đủ trong CSV). Với `flat`,
+tăng θ bằng nhau ở mọi dòng (2,71), như ở H6. Chênh lệch trúng ZPD, ghép cặp theo lớp, khoảng 95% trong ngoặc:
+
+| So sánh | flat | info | zpd |
+|---|---|---|---|
+| `group3_gen` − `teacher_level3` | +0,100 [0,095; 0,105] | +0,141 [0,136; 0,147] | +0,139 [0,134; 0,145] |
+| `group3_gen` − mức GV tốt nhất (mức 5 ở cả ba quy tắc) | +0,041 [0,032; 0,050] | +0,080 [0,070; 0,091] | +0,111 [0,098; 0,124] |
+| `group3_gen` − `class_gen` | +0,023 [0,019; 0,028] | +0,036 [0,030; 0,042] | +0,048 [0,040; 0,057] |
+| `group3_gen` − `individual_gen` | +0,001 [−0,002; 0,003] | +0,001 [−0,001; 0,003] | −0,010 [−0,013; −0,007] |
+| `individual_gen` − `individual_own` | +0,012 [0,010; 0,014] | +0,011 [0,009; 0,013] | +0,011 [0,009; 0,013] |
+| `group3_gen` − `group3_bank` | +0,069 [0,057; 0,082] | +0,105 [0,090; 0,121] | +0,100 [0,086; 0,114] |
+| `group3_gen` − `bank` | +0,068 [0,055; 0,083] | +0,103 [0,086; 0,121] | +0,094 [0,078; 0,111] |
+| `group3_gen_observed` − `group3_gen` | −0,113 [−0,118; −0,108] | −0,150 [−0,156; −0,144] | −0,136 [−0,141; −0,131] |
+| `bank` − `fixed` (H6 theo lớp) | +0,030 [0,020; 0,040] | +0,039 [0,027; 0,051] | +0,048 [0,035; 0,062] |
+
+- **Phương án B hơn cách giao bài hiện nay.** So với mức mặc định của form (mức 3), ba nhóm trúng ZPD hơn 10–14 điểm
+  phần trăm. So với mức cố định tốt nhất nhìn lại sau khi chạy (mức 5), vẫn hơn 4–11 điểm. Chỉ một mức cho cả lớp
+  nhưng chọn theo dữ liệu (`class_gen`) đã cao hơn mọi mức cố định về trung bình; chia nhóm thêm 2–5 điểm nữa.
+- **Chia nhóm gần như không mất gì so với sinh riêng.** Ba nhóm bằng sinh riêng cho từng học sinh trong khoảng 1 điểm
+  (bằng nhau với `flat` và `info`, kém 1,0 điểm với `zpd`), trong khi giáo viên duyệt 15 bài mỗi buổi thay vì 200.
+  Hai nhóm đã đạt gần hết (kém ba nhóm không quá 0,8 điểm). Kho chung của lớp đáng giá hơn việc sinh riêng: cùng là bài
+  sinh riêng, để chung kho hơn để riêng 1,1–1,2 điểm.
+- **Phần lợi đến từ bài sinh lấp chỗ trống của ngân hàng.** Cùng kế hoạch ba nhóm nhưng dùng bài ngân hàng gần d* nhất
+  thì kém 7–10,5 điểm. Xếp toàn bộ ngân hàng cho từng học sinh (`bank`) cũng kém 7–10 điểm. Trần oracle tăng từ
+  0,54–0,62 (chỉ ngân hàng) lên 0,69–0,76 khi có bài sinh.
+- **Mọi lợi ích phụ thuộc vào việc bộ sinh giữ đúng độ khó.** Với bộ sinh `observed` (độ nén mức của qwen3:8b), ba nhóm
+  mất 11–15 điểm và rơi về ngang `fixed` (0,194 / 0,257 / 0,210 so với 0,209 / 0,265 / 0,205). Trong khi đó hệ thống
+  vẫn tưởng mình trúng 61–66%, nên không thể tự phát hiện lỗi này qua p̂ của chính nó. Vì vậy phép đo độ khớp độ khó
+  của bộ sinh (H7d) là điều kiện để dùng phương án B.
+- **Tăng θ chỉ theo trúng ZPD khi việc học đạt đỉnh gần P = 0,7.** Với `zpd`, ba nhóm tăng θ hơn mức 3 là 0,31
+  [0,29; 0,33]. Với `info` (học nhiều nhất ở P = 0,5), mức 5 lại tăng θ hơn ba nhóm một chút: −0,020 [−0,032; −0,008],
+  dù trúng ZPD thấp hơn. Kết luận chắc chắn nhất là về độ khớp bài (trúng ZPD); lợi về học còn tùy giả định về cách học.
+- **Hệ thống tự tin quá mức, nên chỉ đọc chênh lệch, không đọc mức tuyệt đối.** Các chính sách dùng dữ liệu tưởng trúng
+  0,60–0,81 trong khi trúng thật 0,28–0,41. Khoảng cách này đến từ mô hình học sinh (θ̂ Elo, b̂ suy từ difficulty), không
+  phải từ nguồn bài: ba nhóm mới lấp được 21% / 29% / 29% khoảng cách từ `fixed` lên `oracle_gen`.
+- **H6 lặp lại trên lớp.** `bank` − `fixed` = +0,030 / +0,039 / +0,048, sát với `proposed` − `fixed` của H6 trên world
+  2026 (+0,033 / +0,042 / +0,052).
+
+Giới hạn riêng của C6:
+
+- Thiết kế đặt sau H6; hai điểm được sửa sau lần chạy thử trên world 2027 (xem Quy trình).
+- `observed` mô tả qwen3:8b, không phải qwen3-32b của dịch vụ mới. Độ lệch 0,716 còn gồm cả nhiễu của người chấm.
+  Cập nhật 10/12/2026, sau H7 v2 (`lmsrag/data/cards/llm_eval.md` mục 5): đo bằng judge độ khó đã hiệu chỉnh về thang
+  người, qwen3-32b có đường cong 1,715 + 0,083 × mức yêu cầu (870 bài practice, độ lệch 0,625). Mức trung bình ở mức
+  yêu cầu 3/4/5 là 1,96/2,06/2,12, so với 1,86/2,02/2,13 của qwen3:8b. Đường cong trung bình lệch không quá 0,1 mức,
+  nên `observed` vẫn mô tả được mô hình mới, và không chạy lại C6, C6b. Thêm vào đó, đường cong được khớp theo
+  `target_level` của yêu cầu, chỉ gồm các mức 3–5, nhưng mô phỏng dùng nó trên cả thang 1–5.
+- Bài sinh được coi là hợp lệ (đáp án đúng, đúng kỹ năng). Trong thực tế bộ giải sẽ loại bớt một số bài.
+- Giáo viên mô phỏng giữ một mức suốt 10 buổi. Giáo viên thật tự điều chỉnh theo cảm nhận, nên mức tốt nhất nhìn lại
+  chỉ là cận trên của một giáo viên giữ mức cố định.
+- Mỗi lớp luyện một kỹ năng; không tính độ trễ của việc sinh và duyệt. Các giới hạn của H6 bên dưới vẫn áp dụng.
+
+## Thí nghiệm luồng (C6b, thăm dò)
+
+`lmsrag/sim/classes.py --section class_flow`, cấu hình ở mục `class_flow` của `sim.yaml`. Mục này kế thừa world, lớp,
+lưới và bộ sinh của `class_groups`. Điểm (a)–(c) đặt ngày 10/12/2026, sau C6 và trước mọi lần chạy C6b; điểm (d) thêm
+sau lần chạy thử trên world 2027. Không đăng ký trước, nên đây cũng là phân tích thăm dò, không vào họ Holm. C6b kiểm
+các điểm của luồng đề xuất rút ra từ C6:
+
+- **(a) Ngân hàng trước, chỉ sinh khi thiếu.** Kho của lớp bắt đầu bằng toàn bộ ngân hàng của kỹ năng (`pool_bank`).
+  Đầu mỗi buổi, học sinh nào có ít hơn `session_turns` bài chưa làm mà p̂ nằm trong [0,6; 0,8] thì được tính là thiếu
+  (`trigger: gap`). Chỉ những học sinh này được xếp theo θ̂ và chia thành min(3, ⌈số thiếu × 3 / 40⌉) nhóm, nên vài học
+  sinh thiếu chỉ tạo một nhóm.
+- **(b) Tầng 6 cập nhật độ khó bài.** Sau mỗi câu trả lời, b̂ của bài dịch theo Elo phía bài:
+  b̂ ← b̂ − max(k_min, k0 / (1 + n_i)) · (y − p̂), với n_i là số lần bài đã được trả lời trong lớp. `generated`: chỉ cập
+  nhật bài sinh; `all`: cập nhật mọi bài. k0 và k_min được chọn trên world 2027 bằng `--tune-item`. Luật chọn ghi trước:
+  trúng ZPD trung bình cao nhất qua ba quy tắc học và hai chính sách `flow_gap_item`, `flow_gap_item_observed`, seed 0–1,
+  1.000 học sinh; hòa thì lấy điểm đứng trước trong lưới. Kết quả (10/12/2026, `c6b_class_flow_item_tuning_tune.csv`,
+  136 giây): k0 = 1,0, k_min = 0,3, trúng ZPD trung bình 0,317. Cả chín điểm của lưới nằm trong 0,303–0,317, nên kết quả
+  ít nhạy với k. k_min = 0,3 là biên của lưới; giữ đúng luật, không mở rộng lưới.
+- **(c) Sinh dày hay thưa.** Một vòng sinh mỗi 5, 10 hoặc 25 lượt, với K bằng số lượt của buổi, nên số bài sinh trên
+  mỗi lượt như nhau.
+- **(d) Biết đường cong của bộ sinh** (thêm sau lần chạy thử, xem Quy trình). Hệ thống biết độ khó thật trung bình của
+  bộ sinh tại từng điểm lưới: trung bình mọi bản của điểm đó trong world (150 bản × 83 kỹ năng), tức là thứ H7d sẽ
+  đo. Khi cần bài ở d*, hệ
+  thống yêu cầu điểm lưới có trung bình gần d* nhất, và b̂ ban đầu của bài mới lấy từ trung bình đó thay cho độ khó yêu
+  cầu. Nếu không điểm nào có trung bình cách d* trong 0,10 (`curve_tolerance`), nhóm đó không được sinh bài và dùng
+  ngân hàng. Với bộ sinh `exact`, đường cong trùng lưới, và test kiểm rằng khi đó (d) không đổi gì.
+- **Chỉ số mới:** `generated_per_class` (số bài sinh giáo viên phải duyệt cho một lớp trong 50 lượt) và
+  `generation_rounds` (số buổi có sinh bài).
+
+| Chính sách | Kho của lớp | Khi nào sinh | Cập nhật độ khó bài |
+|---|---|---|---|
+| `bank` | ngân hàng | không sinh | không |
+| `group3_gen` | bài sinh | 3 nhóm, mọi buổi (như C6) | không |
+| `group3_genbank` | ngân hàng + bài sinh | 3 nhóm, mọi buổi | không |
+| `flow_gap` | ngân hàng + bài sinh | khi có học sinh thiếu bài | không |
+| `flow_gap_item` | ngân hàng + bài sinh | khi có học sinh thiếu bài | bài sinh |
+| `flow_gap_item_all` | ngân hàng + bài sinh | khi có học sinh thiếu bài | mọi bài |
+| `flow_gap_item_s10`, `flow_gap_item_s25` | như `flow_gap_item` | mỗi 10 / 25 lượt, K = 10 / 25 | bài sinh |
+| `group3_gen_observed`, `group3_gen_item_observed`, `flow_gap_observed`, `flow_gap_item_observed` | như dòng cùng tên bỏ `_observed` (`group3_gen_item_observed` là `group3_gen` có cập nhật bài sinh) | như dòng đó | như dòng đó; bộ sinh `observed` thay cho `exact` |
+| `flow_gap_item_curve_observed` | ngân hàng + bài sinh | khi có học sinh thiếu bài và bộ sinh đạt được d* (d) | bài sinh; bộ sinh `observed` |
+| *`oracle_gen`* | *tham chiếu như C6* | – | – |
+
+Mọi tùy chọn mới mặc định tắt. Sau khi thêm chúng, bản chạy thử C6 trên world 2027 cho kết quả giống hệt trước khi sửa
+(288/288 dòng, 162/162 dòng so sánh).
+
+- **Quy trình:** chọn k0, k_min trên world 2027 (mục (b)), rồi chạy thử trên world 2027 (200 học sinh, seed 0). Lần chạy
+  thử cho thấy với bộ sinh `observed`, luồng có cập nhật bài vẫn dưới `bank` (trúng ZPD 0,187 / 0,245 / 0,208 so với
+  0,217 / 0,282 / 0,229). Lý do: mỗi vòng, b̂ của bài mới lại bắt đầu từ độ khó yêu cầu, mà độ khó này sai với
+  `observed`. Vì vậy (d) được thêm trước khi chạm vào world 2026. Lần chạy thử lại sau đó chỉ để kiểm mã, không sửa gì
+  thêm. World 2026 chạy một lần với thiết kế đã chốt.
+
+### Kết quả C6b trên world 2026 (chạy một lần ngày 10/12/2026)
+
+Bảng `c6b_class_flow.csv` và `c6b_class_flow_vs.csv`: cùng world, lớp và seed với C6 (25 lớp × 40 học sinh × 5 seed),
+chạy hết 263 giây, tỷ lệ đúng Junyi lấy từ `a6_sim_calibration.csv` như C6. Bốn dòng chung với C6 (`bank`, `group3_gen`,
+`group3_gen_observed`, `oracle_gen`) cho đúng từng số của C6. Đây là kết quả mô phỏng thăm dò.
+
+| Chính sách | Trúng ZPD (flat / info / zpd) | Hệ thống tưởng trúng (zpd) | Tăng θ (info / zpd) | Bài sinh mỗi lớp | Buổi có sinh bài |
+|---|---|---:|---|---:|---:|
+| `bank` | 0,239 / 0,304 / 0,253 | 0,463 | 1,48 / 1,48 | 0 | 0 |
+| `group3_gen` | 0,307 / 0,407 / 0,346 | 0,741 | 1,64 / 1,69 | 150 | 10 |
+| `group3_genbank` | 0,308 / 0,409 / 0,356 | 0,774 | 1,63 / 1,72 | 150 | 10 |
+| `flow_gap` | 0,307 / 0,409 / 0,358 | 0,777 | 1,62 / 1,73 | 91 | 9,3 |
+| `flow_gap_item` | 0,334 / 0,441 / 0,388 | 0,833 | 1,69 / 1,78 | 97 | 9,3 |
+| `flow_gap_item_all` | 0,341 / 0,443 / 0,391 | 0,839 | 1,69 / 1,79 | 97 | 9,3 |
+| `flow_gap_item_s10` | 0,328 / 0,432 / 0,378 | 0,820 | 1,67 / 1,76 | 111 | 4,7 |
+| `flow_gap_item_s25` | 0,303 / 0,406 / 0,352 | 0,762 | 1,64 / 1,71 | 135 | 1,8 |
+| `group3_gen_observed` | 0,194 / 0,257 / 0,210 | 0,620 | 1,40 / 1,41 | 150 | 10 |
+| `group3_gen_item_observed` | 0,218 / 0,294 / 0,241 | 0,685 | 1,47 / 1,49 | 150 | 10 |
+| `flow_gap_observed` | 0,217 / 0,284 / 0,242 | 0,677 | 1,43 / 1,48 | 100 | 9,3 |
+| `flow_gap_item_observed` | 0,230 / 0,309 / 0,261 | 0,726 | 1,49 / 1,54 | 108 | 9,3 |
+| `flow_gap_item_curve_observed` | 0,249 / 0,323 / 0,274 | 0,547 | 1,50 / 1,54 | 16 | 3,1 |
+| *`oracle_gen` (trần)* | *0,685 / 0,758 / 0,692* | *0,451* | *1,98 / 2,27* | – | – |
+
+"Bài sinh mỗi lớp" là số bài giáo viên duyệt cho một lớp trong 50 lượt. "Buổi có sinh bài" đếm trên 10 buổi (5 với
+`_s10`, 2 với `_s25`). Hai cột này lấy theo quy tắc `zpd`; hai quy tắc kia lệch không quá 4 bài và 0,3 buổi. Khoảng
+95% của trúng ZPD rộng khoảng ±0,012–0,022 ở các chính sách và ±0,033 ở oracle (đủ trong CSV). Với `flat`, tăng θ bằng
+nhau ở mọi dòng, như ở C6. Chênh lệch trúng ZPD, ghép cặp theo lớp, khoảng 95% trong ngoặc; cột cuối là chênh lệch số
+bài sinh mỗi lớp:
+
+| So sánh | flat | info | zpd | Bài sinh |
+|---|---|---|---|---:|
+| (a) `group3_genbank` − `group3_gen` | +0,001 [−0,002; 0,004] | +0,002 [−0,002; 0,005] | +0,010 [0,005; 0,015] | 0 |
+| (a) `flow_gap` − `group3_genbank` | −0,001 [−0,003; 0,002] | +0,000 [−0,002; 0,002] | +0,002 [−0,000; 0,004] | −59 |
+| (b) `flow_gap_item` − `flow_gap` | +0,027 [0,023; 0,032] | +0,032 [0,027; 0,037] | +0,029 [0,025; 0,034] | +7 |
+| (b) `flow_gap_item_all` − `flow_gap_item` | +0,006 [0,003; 0,010] | +0,001 [−0,002; 0,005] | +0,003 [−0,001; 0,007] | 0 |
+| (b) `group3_gen_item_observed` − `group3_gen_observed` | +0,024 [0,021; 0,027] | +0,037 [0,033; 0,041] | +0,031 [0,027; 0,035] | 0 |
+| (b) `flow_gap_item_observed` − `flow_gap_observed` | +0,013 [0,010; 0,016] | +0,025 [0,021; 0,030] | +0,020 [0,016; 0,024] | +8 |
+| `flow_gap_item` − `bank` | +0,095 [0,082; 0,111] | +0,137 [0,120; 0,156] | +0,135 [0,120; 0,152] | +97 |
+| `flow_gap_item` − `group3_gen` | +0,027 [0,023; 0,032] | +0,034 [0,030; 0,039] | +0,041 [0,036; 0,046] | −53 |
+| `flow_gap_item_observed` − `bank` | −0,010 [−0,021; 0,002] | +0,004 [−0,010; 0,019] | +0,009 [−0,004; 0,023] | +108 |
+| (c) `flow_gap_item_s10` − `flow_gap_item` | −0,006 [−0,009; −0,003] | −0,009 [−0,013; −0,005] | −0,010 [−0,013; −0,006] | +14 |
+| (c) `flow_gap_item_s25` − `flow_gap_item` | −0,031 [−0,037; −0,026] | −0,036 [−0,042; −0,030] | −0,036 [−0,042; −0,030] | +38 |
+| (d) `flow_gap_item_curve_observed` − `flow_gap_item_observed` | +0,019 [0,011; 0,027] | +0,014 [0,005; 0,023] | +0,013 [0,004; 0,021] | −92 |
+| (d) `flow_gap_item_curve_observed` − `bank` | +0,010 [0,002; 0,017] | +0,018 [0,008; 0,029] | +0,022 [0,013; 0,031] | +16 |
+
+- **(a) Ngân hàng trước, chỉ sinh khi thiếu: giữ độ khớp, bớt 39% bài phải duyệt.** Đưa ngân hàng vào kho của lớp chỉ
+  đổi trúng ZPD trong khoảng 1 điểm phần trăm (+0,1 / +0,2 / +1,0; chỉ `zpd` có khoảng không chứa 0). Chỉ sinh cho học
+  sinh thiếu bài lệch không quá 0,2 điểm (cả ba khoảng chứa 0), trong khi giáo viên duyệt 91 bài mỗi lớp thay vì 150.
+- **(b) Cập nhật độ khó bài sinh là phần lợi lớn nhất của luồng.** Trong luồng với bộ sinh `exact`, cập nhật thêm
+  2,7–3,2 điểm. Với `observed`, cập nhật thêm 1,3–2,5 điểm trong luồng và 2,4–3,7 điểm khi kho chỉ có bài sinh. Cập
+  nhật cả bài ngân hàng chỉ thêm 0,1–0,6 điểm (chỉ `flat` có khoảng không chứa 0).
+- **Luồng đầy đủ (`flow_gap_item`) hơn ba nhóm của C6 mà ít bài hơn.** Hơn `group3_gen` 2,7–4,1 điểm, trong khi giáo
+  viên duyệt 97 bài mỗi lớp thay vì 150 (ít hơn 35%). Hơn `bank` 9,5–13,7 điểm.
+- **(c) Sinh mỗi buổi (5 lượt) tốt nhất trong ba mức thử.** Một vòng mỗi 10 lượt kém 0,6–1,0 điểm; mỗi 25 lượt kém
+  3,1–3,6 điểm. Sinh thưa không bớt bài phải duyệt mà còn tăng (111 và 135 bài mỗi lớp so với 97): học sinh bị tính là
+  thiếu khi có ít hơn 10 hoặc 25 bài phù hợp chưa làm, và mỗi nhóm nhận 10 hoặc 25 bài. Lý do khả dĩ cho phần kém: lô
+  bài được chọn theo θ̂ ở đầu buổi, nên buổi càng dài thì bài về cuối buổi càng lệch khỏi học sinh. Đổi lại, giáo viên
+  chỉ duyệt 4,7 hoặc 1,8 lần thay vì 9,3 lần. Nếu cái giá của giáo viên tính theo số lần duyệt chứ không theo số bài,
+  mỗi 10 lượt là mức dung hòa (kém khoảng 1 điểm).
+- **(d) Với lỗi độ khó của qwen3:8b, luồng chỉ ngang ngân hàng; biết đường cong của bộ sinh thì hơn ngân hàng một chút
+  với rất ít bài.** Không biết đường cong, luồng với `observed` bằng `bank` (−1,0 / +0,4 / +0,9 điểm, cả ba khoảng chứa
+  0), dù giáo viên duyệt 108 bài mỗi lớp. Biết đường cong, trúng ZPD tăng 1,3–1,9 điểm, số bài giảm còn 16, và luồng hơn
+  `bank` 1,0–2,2 điểm (khoảng không chứa 0). Mức này vẫn kém xa luồng với `exact` (0,249 / 0,323 / 0,274 so với 0,334 /
+  0,441 / 0,388). Lý do: độ khó thật trung bình của `observed` chỉ nằm trong khoảng 0,32–0,43 dù yêu cầu 0,05 hay 0,95,
+  nên chỉ nhóm có d* trong khoảng 0,22–0,53 được sinh bài. Như vậy, đo đường cong của bộ sinh (H7d) có ích ngay cả khi
+  bộ sinh kém, vì nó cho biết lúc nào không nên sinh. Nhưng phần lợi lớn chỉ đến khi bộ sinh bám được độ khó yêu cầu.
+- **Hệ thống vẫn tự tin quá mức, nên chỉ đọc chênh lệch.** Với `zpd`, các luồng tưởng trúng 0,55–0,84 trong khi trúng
+  thật 0,24–0,39. Cập nhật độ khó bài làm cả hai cùng tăng (0,777 → 0,833 và 0,358 → 0,388). Biết đường cong thu hẹp
+  khoảng cách giữa hai số từ 0,46 xuống 0,27, vì b̂ ban đầu của bài mới đúng về trung bình. Luồng đầy đủ lấp 26% / 36% /
+  38% khoảng cách từ `fixed` (C6) lên `oracle_gen`, so với 21% / 29% / 29% của ba nhóm.
+- **Tăng θ** (info / zpd) theo cùng chiều với trúng ZPD ở các chênh lệch lớn: (b) +0,06 / +0,06; luồng so với ba nhóm
+  +0,05 / +0,09, so với `bank` +0,21 / +0,30; (c) mỗi 25 lượt −0,04 / −0,08. Ở các chênh lệch nhỏ thì không chắc: (a)
+  làm tăng θ với `info` giảm 0,005–0,007 (khoảng không chứa 0) dù trúng ZPD không đổi, còn (d) tăng trúng ZPD 1,3–1,9
+  điểm mà tăng θ không khác rõ (khoảng chứa 0). Như ở C6, kết luận chắc nhất là về độ khớp bài.
+- **Hàm ý cho luồng** (thăm dò, trên mô phỏng): kho của lớp bắt đầu bằng ngân hàng, và chỉ sinh cho học sinh thiếu bài;
+  Tầng 6 cập nhật b̂ của bài sinh theo Elo phía bài (k0 = 1,0, k_min = 0,3); một vòng sinh mỗi buổi, hoặc mỗi 10 lượt
+  nếu số lần duyệt đắt hơn số bài; trước khi dùng một bộ sinh, đo đường cong độ khó của nó và chỉ yêu cầu những mức nó
+  đạt được.
+- **Trong dịch vụ** (10/12/2026): `lmsrag/service/flow.py`, endpoint `/rounds` và `/rounds/plan`, bảng `task_difficulty`.
+  Các tham số giữ như C6b: 3 nhóm, K = 5, cần 5 bài, dung sai 0,10, k0 = 1,0, k_min = 0,3. Khác mô phỏng ở năm điểm:
+  - d* tính từ p̂ hiệu chỉnh của dịch vụ (P2-03 `+item`), không từ θ̂ Elo;
+  - bước Elo phía bài đặt trên thang logit của p̂: logit e += K (y − p̂) / c_e;
+  - nhóm cùng quyết định được gộp thành một yêu cầu;
+  - kho chỉ có bài ngân hàng có đáp án là số. Kỹ năng không có bài nào như vậy (32/79) thì nhóm ngoài tầm vẫn được sinh ở
+    mức gần nhất có bài mẫu;
+  - chỉ yêu cầu mức mà kỹ năng có bài mẫu trong khoảng 0,10 quanh độ khó yêu cầu, vì bộ sinh viết lại một bài mẫu (mô
+    phỏng không có giới hạn này). Không có mức nào như vậy và không có ngân hàng thì nhóm không được sinh (`no_source`).
+    Mỗi yêu cầu xin tối đa một bài cho mỗi dạng bài mẫu (bài Khan cùng dạng chỉ khác con số), và mỗi bài trong một đợt
+    viết lại một dạng khác nhau.
+  `test_service_flow.py` kiểm tra cách chia nhóm trùng `plan_groups` của mô phỏng.
+
+Giới hạn riêng của C6b:
+
+- Điểm (a)–(c) đặt sau khi đã thấy kết quả C6; (d) thêm sau lần chạy thử. k0, k_min chọn trên world 2027, và k_min
+  nằm ở biên lưới.
+- (d) biết đúng đường cong của bộ sinh, không có sai số đo. Thực tế đường cong phải ước lượng từ khoảng 100 bài có
+  người chấm, kèm nhiễu của người chấm và của mẫu. Vì vậy (d) là cận lạc quan của việc đo đường cong.
+- Cập nhật độ khó bài chỉ dùng câu trả lời của một lớp. Dịch vụ có thể gộp câu trả lời của nhiều lớp, nên bài sẽ được
+  hiệu chỉnh nhanh hơn ở đây.
+- Điều kiện "thiếu bài" dùng p̂ của hệ thống, mà p̂ tự tin quá mức (C6). Vì vậy hệ thống có thể tưởng học sinh đủ bài
+  trong khi thực tế không.
+- Các giới hạn của C6 vẫn áp dụng: `observed` là qwen3:8b (qwen3-32b đo ở H7 v2 có đường cong gần như trùng, xem giới
+  hạn của C6); bài sinh được coi là hợp lệ; mỗi lớp một kỹ năng; không tính độ trễ của việc sinh và duyệt.
+
 ## Giới hạn
 
 - **Độ khó công khai của bài bậc 2 và 3 được coi là đúng.** b của các bài này suy ra trực tiếp từ `difficulty`, nên
@@ -239,5 +533,10 @@ python -m lmsrag.sim.calibrate --config configs/sim.yaml                      # 
 python -m lmsrag.sim.design_check --config configs/sim.yaml                    # P1-09: chọn cách giao kỹ năng, khoảng 5 phút
 python -m lmsrag.sim.run --config configs/sim.yaml --world tune                 # P1-09, khoảng 3,5 phút
 python -m lmsrag.sim.run --config configs/sim.yaml --world final                # P1-09, một lần sau Mốc B
-python -m pytest lmsrag/tests/test_sim.py lmsrag/tests/test_sim_run.py -q
+python -m lmsrag.sim.classes --world final                                      # C6 (thăm dò), khoảng 5 phút
+python -m lmsrag.sim.classes --world tune --section class_flow --tune-item      # C6b: chọn k0, k_min, khoảng 2,5 phút
+python -m lmsrag.sim.classes --world final --section class_flow                 # C6b (thăm dò), khoảng 4,5 phút
+# máy không đọc được parquet (pyarrow bị chặn): thêm vào mỗi lệnh classes ở trên tỷ lệ đúng Junyi từ bảng hiệu chỉnh
+python -m lmsrag.sim.classes --world final --junyi-targets reports/tables/a6_sim_calibration.csv
+python -m pytest lmsrag/tests/test_sim.py lmsrag/tests/test_sim_run.py lmsrag/tests/test_sim_classes.py -q
 ```

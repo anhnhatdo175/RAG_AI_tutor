@@ -90,6 +90,28 @@ class client {
     }
 
     /**
+     * GET /skills: canonical skills with mapped source exercises in the active corpus.
+     *
+     * @return string[]
+     * @throws client_exception
+     */
+    public function skills(): array {
+        $response = $this->request('GET', '/skills');
+        if (!isset($response['skills']) || !is_array($response['skills'])) {
+            throw new client_exception('badresponse', 'Missing skills list');
+        }
+        foreach ($response['skills'] as $skill) {
+            if (!is_string($skill)) {
+                throw new client_exception('badresponse', 'Invalid skills list');
+            }
+        }
+        $skills = $response['skills'];
+        $skills = array_values(array_unique(array_filter(array_map('trim', $skills), 'strlen')));
+        sort($skills, SORT_NATURAL | SORT_FLAG_CASE);
+        return $skills;
+    }
+
+    /**
      * POST /generate.
      *
      * @param int $teacherid Moodle user id of the teacher
@@ -116,6 +138,54 @@ class client {
         }
         $response = $this->request('POST', '/generate', $body);
         return $response['tasks'] ?? [];
+    }
+
+    /**
+     * POST /rounds: one generation round for the class (vòng sinh). The service counts, for each learner, the
+     * unseen tasks of the class pool whose predicted success is in the ZPD band; the learners short of them are
+     * grouped by mastery (at most three groups), and a group gets new tasks only at a level the generator's
+     * measured difficulty curve reaches; the bank serves the others. The first round of a skill adds its
+     * gradable bank exercises to the class pool (approved: they have an answer key).
+     *
+     * @param int $teacherid Moodle user id of the teacher
+     * @param int $courseid Moodle course id
+     * @param string $skilltag
+     * @param int[] $userids Moodle user ids of the class's learners
+     * @param int $pergroup tasks per group, 1..10
+     * @param string $mode practice or socratic
+     * @return array ['plan' => round plan, 'tasks' => bank tasks of the pool and the new drafts]
+     */
+    public function round(int $teacherid, int $courseid, string $skilltag, array $userids, int $pergroup = 5,
+            string $mode = 'practice'): array {
+        $aliases = [];
+        foreach ($userids as $userid) {
+            $aliases[self::pseudonym('user', (int)$userid)] = true;
+        }
+        $response = $this->request('POST', '/rounds', [
+            'teacher_id' => self::pseudonym('user', $teacherid),
+            'course_id' => self::pseudonym('course', $courseid),
+            'skill_tag' => $skilltag,
+            'user_ids' => array_slice(array_keys($aliases), 0, 500),
+            'tasks_per_group' => max(1, min(10, $pergroup)),
+            'mode' => $mode === 'socratic' ? 'socratic' : 'practice',
+        ]);
+        return ['plan' => $response['plan'] ?? [], 'tasks' => $response['tasks'] ?? []];
+    }
+
+    /**
+     * GET /tasks/{id}/review: the answer key for a teacher editing an unapproved task.
+     *
+     * @param string $taskid
+     * @return string|null
+     * @throws client_exception
+     */
+    public function review_answer_key(string $taskid): ?string {
+        $response = $this->request('GET', '/tasks/' . rawurlencode($taskid) . '/review');
+        if (!array_key_exists('answer_key', $response) ||
+                ($response['answer_key'] !== null && !is_string($response['answer_key']))) {
+            throw new client_exception('badresponse', 'Missing or invalid answer key');
+        }
+        return $response['answer_key'];
     }
 
     /**
@@ -187,7 +257,7 @@ class client {
     }
 
     /**
-     * POST /tasks/rank: order a course's approved tasks for one learner (Layer 4: mastery, ZPD, CF).
+     * POST /tasks/rank: order approved course tasks using the active service's Layer 4 ranker.
      *
      * Tasks the service cannot offer (not approved, already answered) come back in "skipped".
      *
@@ -203,8 +273,8 @@ class client {
         }
         $response = $this->request('POST', '/tasks/rank', [
             'user_id' => self::pseudonym('user', $userid),
-            'task_ids' => array_slice($taskids, 0, 500),
-            'k' => max(1, min(500, $k)),
+            'task_ids' => array_slice($taskids, 0, 2000),
+            'k' => max(1, min(2000, $k)),
         ], true, self::QUICK_TIMEOUT);
         return $response['ranked'] ?? [];
     }

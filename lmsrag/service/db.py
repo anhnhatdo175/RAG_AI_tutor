@@ -81,6 +81,21 @@ assignments = Table(
     UniqueConstraint("task_id", "course_hash", name="uq_assignments_task_course"),
 )
 
+# Where a course task comes from and the system's current difficulty of it (lmsrag.service.flow). ``bank`` tasks keep
+# their bank difficulty; a ``generated`` task starts at the generator curve's expected difficulty and moves with every
+# graded answer (item-side Elo). A table of its own, so databases created before it gain it without a migration.
+task_difficulty = Table(
+    "task_difficulty",
+    metadata,
+    Column("task_id", String(64), ForeignKey("tasks.task_id", ondelete="CASCADE"), primary_key=True),
+    Column("source", String(20), nullable=False),
+    Column("requested", Float, nullable=False),
+    Column("initial", Float, nullable=False),
+    Column("estimate", Float, nullable=False),
+    Column("answers", Integer, nullable=False, default=0),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+)
+
 submissions = Table(
     "submissions",
     metadata,

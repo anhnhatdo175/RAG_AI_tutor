@@ -15,6 +15,7 @@ box "Dịch vụ REST (FastAPI)" #White
   participant "Grader" as GR
   database "PostgreSQL" as DB
 end box
+participant "LLM\n(qwen3-32b, OpenRouter)" as LLM
 
 HS -> PP : gửi câu trả lời cho bước hiện tại
 PP -> CL : tutor(user, task, session, message)
@@ -28,17 +29,24 @@ else hợp lệ
   alt phiên đã kết thúc
     ENG --> CL : 409 Conflict
   else còn lượt
-    ENG -> GR : chấm câu trả lời so với answer_key
+    ENG -> GR : chấm tin nhắn so với đáp án cuối\n(giá trị tương đương: x = 7/4, 1,75, 7/4)
     GR --> ENG : điểm 0 hoặc 1
-    ENG -> SOC : submit(session, score)
-    alt đúng, còn câu hỏi tiếp
-      SOC --> ENG : next_step + câu hỏi kế tiếp
-    else đúng, hết câu hỏi
-      SOC --> ENG : correct, kết thúc
-    else sai, còn lượt
-      SOC --> ENG : hint (gợi ý theo cấp, không lộ đáp án)
-    else đạt giới hạn 4 lượt
-      SOC --> ENG : limit_reached, kết thúc
+    alt đúng đáp án cuối
+      ENG -> ENG : correct, kết thúc
+    else chưa phải đáp án cuối
+      ENG -> LLM : đánh giá bước rồi trả lời\n(tài liệu của bài, không truy xuất lại)
+      LLM --> ENG : step_correct + tutor_message
+      ENG -> ENG : từ chối câu trả lời lộ đáp án (tối đa 3 lần)
+      alt bước đúng, chưa đủ 12 tin nhắn
+        ENG -> ENG : next_step, không tính là lượt sai
+      else bước sai, hoặc LLM không trả lời được
+        ENG -> SOC : submit(session, 0)
+        alt còn lượt sai (dưới 4)
+          SOC --> ENG : hint (câu của LLM; gợi ý theo cấp nếu LLM lỗi)
+        else đủ 4 lượt sai, hoặc đủ 12 tin nhắn
+          SOC --> ENG : limit_reached, kết thúc
+        end
+      end
     end
     ENG -> DB : INSERT tutor_turns (học sinh, trợ giảng)
     ENG -> DB : INSERT decision_log
@@ -46,5 +54,5 @@ else hợp lệ
   end
 end
 CL --> PP : lưu local_aitutor_turn
-PP --> HS : câu hỏi tiếp / gợi ý / kết thúc
+PP --> HS : bước đúng / gợi ý / kết thúc
 @enduml

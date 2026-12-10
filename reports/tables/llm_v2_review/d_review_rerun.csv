@@ -1,0 +1,53 @@
+request_id,seed,skill_tag,mode,mastery,has_reference,has_task_after,task_correct_after,skill_judge_after,has_task_before,task_correct_before,skill_judge_before,group
+eval-Write-Linear-Equation-from-Slope-and-y-intercept-m80-socratic,0,Write-Linear-Equation-from-Slope-and-y-intercept,socratic,0.8,False,False,False,,True,False,False,skill left with no exercise
+eval-Write-Linear-Equation-from-Slope-and-y-intercept-m30-socratic,0,Write-Linear-Equation-from-Slope-and-y-intercept,socratic,0.3,False,False,False,,True,False,False,skill left with no exercise
+eval-Write-Linear-Equation-from-Slope-and-y-intercept-m55-socratic,0,Write-Linear-Equation-from-Slope-and-y-intercept,socratic,0.55,False,False,False,,True,False,False,skill left with no exercise
+eval-Properties-and-Classification-Circle-m80-socratic,0,Properties-and-Classification-Circle,socratic,0.8,True,True,True,True,True,True,False,reference changed
+eval-Properties-and-Classification-Circle-m30-socratic,0,Properties-and-Classification-Circle,socratic,0.3,True,True,True,True,True,True,False,reference changed
+eval-Pattern-Finding-m55-socratic,0,Pattern-Finding,socratic,0.55,True,True,True,True,True,True,False,reference changed
+eval-Percent-Discount-m55-socratic,0,Percent-Discount,socratic,0.55,True,True,True,True,True,True,True,reference changed
+eval-Percent-Discount-m30-socratic,0,Percent-Discount,socratic,0.3,True,True,True,True,True,True,True,reference changed
+eval-Pattern-Finding-m30-socratic,0,Pattern-Finding,socratic,0.3,True,True,True,True,True,True,True,reference changed
+eval-Division-Fractions-m55-socratic,0,Division-Fractions,socratic,0.55,True,True,True,True,True,True,True,reference changed
+eval-Finding-Slope-From-Equation-m80-socratic,0,Finding-Slope-From-Equation,socratic,0.8,True,True,True,True,True,True,False,reference changed
+eval-Finding-Slope-From-Equation-m30-socratic,0,Finding-Slope-From-Equation,socratic,0.3,True,True,True,True,True,True,False,reference changed
+eval-Properties-and-Classification-Circle-m55-socratic,0,Properties-and-Classification-Circle,socratic,0.55,True,False,False,,True,False,True,reference changed
+eval-Write-Linear-Equation-from-Slope-and-y-intercept-m30-practice,0,Write-Linear-Equation-from-Slope-and-y-intercept,practice,0.3,False,False,False,,True,True,False,skill left with no exercise
+eval-Write-Linear-Equation-from-Slope-and-y-intercept-m55-practice,0,Write-Linear-Equation-from-Slope-and-y-intercept,practice,0.55,False,False,False,,True,False,False,skill left with no exercise
+eval-Write-Linear-Equation-from-Slope-and-y-intercept-m80-practice,0,Write-Linear-Equation-from-Slope-and-y-intercept,practice,0.8,False,False,False,,True,False,False,skill left with no exercise
+eval-Properties-and-Classification-Circle-m55-practice,0,Properties-and-Classification-Circle,practice,0.55,True,True,True,True,True,True,True,reference changed
+eval-Percent-Discount-m30-practice,0,Percent-Discount,practice,0.3,True,True,True,True,True,True,True,reference changed
+eval-Finding-Slope-From-Equation-m30-practice,0,Finding-Slope-From-Equation,practice,0.3,True,True,True,True,True,True,False,reference changed
+eval-Division-Fractions-m55-practice,0,Division-Fractions,practice,0.55,True,True,True,True,True,True,True,reference changed
+eval-Percent-Discount-m55-practice,0,Percent-Discount,practice,0.55,True,True,True,True,False,False,,reference changed
+eval-Finding-Slope-From-Equation-m80-practice,0,Finding-Slope-From-Equation,practice,0.8,True,True,True,True,True,True,False,reference changed
+eval-Properties-and-Classification-Circle-m30-practice,0,Properties-and-Classification-Circle,practice,0.3,True,True,True,True,True,True,True,reference changed
+eval-Properties-and-Classification-Circle-m80-practice,0,Properties-and-Classification-Circle,practice,0.8,True,True,True,True,True,False,False,reference changed
+eval-Pattern-Finding-m30-practice,0,Pattern-Finding,practice,0.3,True,True,True,True,True,True,True,reference changed
+eval-Pattern-Finding-m55-practice,0,Pattern-Finding,practice,0.55,True,True,True,True,True,True,False,reference changed
+eval-Write-Linear-Equation-from-Slope-and-y-intercept-m30-socratic,1,Write-Linear-Equation-from-Slope-and-y-intercept,socratic,0.3,False,False,False,,True,False,False,skill left with no exercise
+eval-Write-Linear-Equation-from-Slope-and-y-intercept-m55-socratic,1,Write-Linear-Equation-from-Slope-and-y-intercept,socratic,0.55,False,False,False,,True,False,False,skill left with no exercise
+eval-Write-Linear-Equation-from-Slope-and-y-intercept-m80-socratic,1,Write-Linear-Equation-from-Slope-and-y-intercept,socratic,0.8,False,False,False,,True,False,False,skill left with no exercise
+eval-Properties-and-Classification-Circle-m30-socratic,1,Properties-and-Classification-Circle,socratic,0.3,True,True,True,True,True,True,False,reference changed
+eval-Division-Fractions-m55-socratic,1,Division-Fractions,socratic,0.55,True,True,True,True,True,True,True,reference changed
+eval-Properties-and-Classification-Circle-m55-socratic,1,Properties-and-Classification-Circle,socratic,0.55,True,True,True,True,True,True,True,reference changed
+eval-Properties-and-Classification-Circle-m80-socratic,1,Properties-and-Classification-Circle,socratic,0.8,True,True,True,True,True,True,True,reference changed
+eval-Percent-Discount-m30-socratic,1,Percent-Discount,socratic,0.3,True,True,True,True,True,False,False,reference changed
+eval-Pattern-Finding-m55-socratic,1,Pattern-Finding,socratic,0.55,True,True,True,True,True,True,False,reference changed
+eval-Finding-Slope-From-Equation-m80-socratic,1,Finding-Slope-From-Equation,socratic,0.8,True,True,False,True,True,True,False,reference changed
+eval-Pattern-Finding-m30-socratic,1,Pattern-Finding,socratic,0.3,True,True,True,True,True,True,True,reference changed
+eval-Finding-Slope-From-Equation-m30-socratic,1,Finding-Slope-From-Equation,socratic,0.3,True,True,True,True,True,False,False,reference changed
+eval-Write-Linear-Equation-from-Slope-and-y-intercept-m30-practice,1,Write-Linear-Equation-from-Slope-and-y-intercept,practice,0.3,False,False,False,,True,False,False,skill left with no exercise
+eval-Write-Linear-Equation-from-Slope-and-y-intercept-m55-practice,1,Write-Linear-Equation-from-Slope-and-y-intercept,practice,0.55,False,False,False,,True,False,False,skill left with no exercise
+eval-Write-Linear-Equation-from-Slope-and-y-intercept-m80-practice,1,Write-Linear-Equation-from-Slope-and-y-intercept,practice,0.8,False,False,False,,True,False,False,skill left with no exercise
+eval-Percent-Discount-m55-socratic,1,Percent-Discount,socratic,0.55,True,False,False,,True,True,True,reference changed
+eval-Finding-Slope-From-Equation-m30-practice,1,Finding-Slope-From-Equation,practice,0.3,True,True,True,True,True,True,False,reference changed
+eval-Properties-and-Classification-Circle-m55-practice,1,Properties-and-Classification-Circle,practice,0.55,True,True,True,True,True,True,True,reference changed
+eval-Percent-Discount-m30-practice,1,Percent-Discount,practice,0.3,True,True,True,True,True,True,False,reference changed
+eval-Properties-and-Classification-Circle-m80-practice,1,Properties-and-Classification-Circle,practice,0.8,True,True,True,True,True,True,False,reference changed
+eval-Properties-and-Classification-Circle-m30-practice,1,Properties-and-Classification-Circle,practice,0.3,True,True,True,True,True,True,False,reference changed
+eval-Finding-Slope-From-Equation-m80-practice,1,Finding-Slope-From-Equation,practice,0.8,True,True,True,True,True,False,False,reference changed
+eval-Pattern-Finding-m30-practice,1,Pattern-Finding,practice,0.3,True,True,True,True,True,True,True,reference changed
+eval-Division-Fractions-m55-practice,1,Division-Fractions,practice,0.55,True,True,True,True,True,True,True,reference changed
+eval-Percent-Discount-m55-practice,1,Percent-Discount,practice,0.55,True,True,True,True,True,False,True,reference changed
+eval-Pattern-Finding-m55-practice,1,Pattern-Finding,practice,0.55,True,True,True,True,True,True,False,reference changed

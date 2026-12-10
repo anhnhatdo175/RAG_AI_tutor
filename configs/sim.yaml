@@ -43,3 +43,109 @@ closed_loop:
   mastery_threshold: 0.95
   n_resamples: 1000
   compare_to: fixed     # H6: proposed vs fixed difficulty, per learning rule
+# C6 exploratory class experiment (lmsrag/sim/classes.py), set 10/12/2026 after H6, before any run; not pre-registered.
+# Uses the world, eta and learning rules above and closed_loop.proposed_params as the system's learner model.
+class_groups:
+  n_learners: 1000           # 25 classes of 40
+  class_size: 40
+  class_skill: majority_unmastered   # a skill fewer than half of the class have mastered before turn 1
+  turns: 50
+  session_turns: 5           # 10 sessions, a generation round at the start of each
+  tasks_per_group: 5         # K
+  seeds: [0, 1, 2, 3, 4]
+  fixed_level: 3
+  zpd_band: [0.6, 0.8]
+  mastery_threshold: 0.95
+  n_resamples: 1000          # classes resampled within each seed
+  # requested difficulties per skill; copies >= sessions x K x most groups, so no generated item is handed out twice
+  grid: {low: 0.05, high: 0.95, step: 0.05, copies: 150}
+  generators:
+    exact: {kind: exact}     # true difficulty = requested
+    # qwen3:8b on the human difficulty sheet (d_difficulty_eval: 100 tasks, mean of two raters):
+    # rated level = 1.459 + 0.136 x requested level, residual sd 0.716
+    observed: {intercept: 1.459, slope: 0.136, resid_sd: 0.716}
+  policies:
+    fixed: {kind: fixed}                   # H6 baseline: random level-3 bank item
+    bank: {kind: bank}                     # H6 proposed on classes: per learner from the bank, nothing generated
+    # the service today: the teacher picks one level for the class, without data; difficulty = store.php LEVELS[level]
+    # (the generate form preselects level 3)
+    teacher_level1: {kind: groups, groups: 1, source: gen, generator: exact, difficulty: 0.1}
+    teacher_level2: {kind: groups, groups: 1, source: gen, generator: exact, difficulty: 0.3}
+    teacher_level3: {kind: groups, groups: 1, source: gen, generator: exact, difficulty: 0.5}
+    teacher_level4: {kind: groups, groups: 1, source: gen, generator: exact, difficulty: 0.7}
+    teacher_level5: {kind: groups, groups: 1, source: gen, generator: exact, difficulty: 0.9}
+    # proposal B: levels suggested from the learners' theta_hat, G groups
+    class_gen: {kind: groups, groups: 1, source: gen, generator: exact}
+    group2_gen: {kind: groups, groups: 2, source: gen, generator: exact}
+    group3_gen: {kind: groups, groups: 3, source: gen, generator: exact}
+    individual_gen: {kind: individual, pool: class, source: gen, generator: exact}
+    individual_own: {kind: individual, pool: own, source: gen, generator: exact}
+    group3_bank: {kind: groups, groups: 3, source: bank}
+    group3_gen_observed: {kind: groups, groups: 3, source: gen, generator: observed}
+  references:
+    oracle_bank: {kind: oracle, source: bank}
+    oracle_gen: {kind: oracle, source: gen, generator: exact}
+  compare:
+    - [group3_gen, teacher_level3]       # proposal B against the service with the form's default level
+    # against the best single level in hindsight (chosen after the run, in favour of the teacher)
+    - [group3_gen, [teacher_level1, teacher_level2, teacher_level3, teacher_level4, teacher_level5]]
+    - [group3_gen, class_gen]            # three groups against one data-driven level per class
+    - [group3_gen, individual_gen]       # what grouping costs against a task set per learner
+    - [individual_gen, individual_own]   # what the shared class pool adds
+    - [group3_gen, group3_bank]          # generated tasks against the nearest bank items
+    - [group3_gen, bank]                 # against per-learner ranking of the whole bank
+    - [group3_gen_observed, group3_gen]  # what the generator's difficulty error costs
+    - [bank, fixed]                      # H6's comparison, on classes
+# C6b exploratory flow experiment (lmsrag/sim/classes.py --section class_flow), set 10/12/2026 after C6 and before any
+# run; not pre-registered. Same world, classes, grid and generators as class_groups. (a) bank first, generate only for
+# learners who lack tasks; (b) Tầng 6 updates the difficulty of a task from the answers; (c) how often to generate.
+class_flow:
+  base: class_groups
+  output: c6b_class_flow
+  # item update, Elo on the item side: b_hat -= max(k_min, k0 / (1 + n_i)) (y - p_hat). Chosen on world 2027 by
+  # --tune-item; rule written before the run: highest mean ZPD hit rate over the three rules and the two policies of
+  # item_tuning, seeds 0-1, 1000 learners; ties: first in grid order. Chosen 10/12/2026 (c6b_class_flow_item_tuning_
+  # tune.csv): mean 0.317; the grid spans 0.303-0.317; k_min 0.3 is the edge of the grid, kept as the rule says
+  item_elo: {k0: 1.0, k_min: 0.3}
+  item_tuning: {k0: [0.5, 1.0, 2.0], k_min: [0.02, 0.1, 0.3], seeds: [0, 1],
+                policies: [flow_gap_item, flow_gap_item_observed]}
+  policies:
+    bank: {kind: bank}                     # nothing generated
+    group3_gen: {kind: groups, groups: 3, source: gen, generator: exact}          # C6's three groups
+    group3_genbank: {kind: groups, groups: 3, source: gen, generator: exact, pool_bank: true}
+    flow_gap: {kind: groups, groups: 3, source: gen, generator: exact, pool_bank: true, trigger: gap}
+    flow_gap_item: {kind: groups, groups: 3, source: gen, generator: exact, pool_bank: true, trigger: gap,
+                    item_update: generated}
+    flow_gap_item_all: {kind: groups, groups: 3, source: gen, generator: exact, pool_bank: true, trigger: gap,
+                        item_update: all}
+    flow_gap_item_s10: {kind: groups, groups: 3, source: gen, generator: exact, pool_bank: true, trigger: gap,
+                        item_update: generated, session_turns: 10, tasks_per_group: 10}
+    flow_gap_item_s25: {kind: groups, groups: 3, source: gen, generator: exact, pool_bank: true, trigger: gap,
+                        item_update: generated, session_turns: 25, tasks_per_group: 25}
+    group3_gen_observed: {kind: groups, groups: 3, source: gen, generator: observed}   # C6
+    group3_gen_item_observed: {kind: groups, groups: 3, source: gen, generator: observed, item_update: generated}
+    flow_gap_observed: {kind: groups, groups: 3, source: gen, generator: observed, pool_bank: true, trigger: gap}
+    flow_gap_item_observed: {kind: groups, groups: 3, source: gen, generator: observed, pool_bank: true,
+                             trigger: gap, item_update: generated}
+    # (d), added 10/12/2026 after the trial run on world 2027 (200 learners, seed 0), before world 2026: there the
+    # flow with the observed generator stayed below bank even with item updates, because every new batch starts from
+    # the requested difficulty. Here the system knows the generator's mean curve (what H7d would measure)
+    flow_gap_item_curve_observed: {kind: groups, groups: 3, source: gen, generator: observed, pool_bank: true,
+                                   trigger: gap, item_update: generated, generator_curve: true}
+  curve_tolerance: 0.10      # no request when no grid point's mean true difficulty is within 0.10 of d*
+  references:
+    oracle_gen: {kind: oracle, source: gen, generator: exact}
+  compare:
+    - [group3_genbank, group3_gen]                     # (a) the bank in the class pool
+    - [flow_gap, group3_genbank]                       # (a) generating only for learners who lack tasks
+    - [flow_gap_item, flow_gap]                        # (b) item update, exact generator
+    - [flow_gap_item_all, flow_gap_item]               # (b) updating every task, not only generated ones
+    - [group3_gen_item_observed, group3_gen_observed]  # (b) item update without the bank, observed generator
+    - [flow_gap_item_observed, flow_gap_observed]      # (b) item update in the flow, observed generator
+    - [flow_gap_item_observed, bank]                   # the flow with qwen3:8b's error against no generation
+    - [flow_gap_item, bank]                            # the flow against no generation
+    - [flow_gap_item, group3_gen]                      # the flow against C6's three groups
+    - [flow_gap_item_s10, flow_gap_item]               # (c) a round every 10 turns, 10 tasks per group
+    - [flow_gap_item_s25, flow_gap_item]               # (c) a round every 25 turns, 25 tasks per group
+    - [flow_gap_item_curve_observed, flow_gap_item_observed]  # (d) knowing the generator's curve
+    - [flow_gap_item_curve_observed, bank]             # (d) is the flow then at least as good as no generation?

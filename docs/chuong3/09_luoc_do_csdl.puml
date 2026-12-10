@@ -1,5 +1,5 @@
 @startuml 09_luoc_do_csdl
-' Mục 3.3: lược đồ CSDL của dịch vụ (sql/001_init.sql, 10 bảng). id người dùng Moodle chỉ lưu dạng HMAC.
+' Mục 3.3: lược đồ CSDL của dịch vụ (sql/001_init.sql, 11 bảng). id người dùng Moodle chỉ lưu dạng HMAC.
 !include _style.iuml
 
 entity learners {
@@ -33,6 +33,14 @@ entity task_citations {
   task_id <<FK>>
   chunk_id, source, doc_id
   UNIQUE (task_id, chunk_id)
+}
+entity task_difficulty {
+  * task_id <<PK, FK>>
+  --
+  source : bank | generated
+  requested, initial, estimate : DOUBLE
+  answers : INTEGER
+  updated_at
 }
 entity assignments {
   * id : BIGSERIAL <<PK>>
@@ -94,6 +102,7 @@ learners ||--o{ tutor_turns
 learners |o--o{ decision_log
 tasks ||--o{ task_citations
 tasks ||--o{ assignments
+tasks ||--o| task_difficulty
 tasks ||--o{ submissions
 tasks ||--o{ tutor_turns
 task_citations }o..|| chunks : chunk_id

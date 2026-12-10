@@ -39,6 +39,19 @@ CREATE TABLE IF NOT EXISTS assignments (
     CONSTRAINT uq_assignments_task_course UNIQUE (task_id, course_hash)
 );
 
+-- Where a course task comes from and the system's current difficulty of it (lmsrag/service/flow.py): a bank
+-- exercise keeps its bank difficulty; a generated task starts at the generator curve's expected difficulty and
+-- moves with every graded answer (item-side Elo, k0 1.0, k_min 0.3).
+CREATE TABLE IF NOT EXISTS task_difficulty (
+    task_id VARCHAR(64) PRIMARY KEY REFERENCES tasks(task_id) ON DELETE CASCADE,
+    source VARCHAR(20) NOT NULL,
+    requested DOUBLE PRECISION NOT NULL,
+    initial DOUBLE PRECISION NOT NULL,
+    estimate DOUBLE PRECISION NOT NULL,
+    answers INTEGER NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS submissions (
     id BIGSERIAL PRIMARY KEY,
     task_id VARCHAR(64) NOT NULL REFERENCES tasks(task_id),

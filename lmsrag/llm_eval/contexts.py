@@ -18,6 +18,10 @@ predicted success ``p_hat`` is closest to ``zpd_target`` (0.7), with the ``p_hat
 synthetic learners of P3-02 have no history, so the CF part of P2-07 has nothing to use; the request mastery is the
 whole profile. The selected exercise becomes the reference task and sets the target difficulty, and its own chunk is
 removed from the documents so the model cannot copy it.
+
+A run config may name a bank review (``bank_review``, ``lmsrag.corpus.bank_review``): the bank of a skill then leaves
+out the exercises reviewed as not practising it. H7 and H7 v2 ran without one. A skill left with no bank exercise
+gives C3 no reference task: ``NoBankExercise``, which the service answers with ``needs_review``.
 """
 from __future__ import annotations
 
@@ -28,18 +32,24 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from lmsrag.corpus.bank_review import BankReview
 from lmsrag.layer5_generation import GenerationContext
 
 CONDITIONS = ("C1", "C2", "C3")
+
+
+class NoBankExercise(ValueError):
+    """The skill has no bank exercise (left after the bank review), so C3 has no reference task."""
 DOC_FIELDS = ("doc_id", "chunk_id", "source", "skill_tag", "difficulty", "difficulty_level", "text")
 
 
 @dataclass
 class Corpus:
-    """Worked-example chunks and the exercise bank of corpus v2, indexed by skill."""
+    """Worked-example chunks and the exercise bank of corpus v2, indexed by skill; ``review`` filters the bank."""
 
     worked: pd.DataFrame
     bank: pd.DataFrame
+    review: BankReview | None = None
 
     def __post_init__(self) -> None:
         for name, frame in (("worked", self.worked), ("bank", self.bank)):
@@ -49,11 +59,12 @@ class Corpus:
         self._by_id = self.worked.set_index("chunk_id", drop=False)
 
     @classmethod
-    def load(cls, chunks_path, bank_path) -> "Corpus":
+    def load(cls, chunks_path, bank_path, review_path=None) -> "Corpus":
         chunks = pd.read_json(chunks_path, lines=True, dtype={"chunk_id": str, "doc_id": str})
         worked = chunks[chunks["content_type"] == "worked_example"].sort_values("chunk_id").reset_index(drop=True)
         bank = pd.read_json(bank_path, lines=True, dtype={"chunk_id": str, "doc_id": str})
-        return cls(worked, bank.sort_values("chunk_id").reset_index(drop=True))
+        review = BankReview.load(review_path) if review_path else None
+        return cls(worked, bank.sort_values("chunk_id").reset_index(drop=True), review)
 
     def _of_skill(self, frame: pd.DataFrame, skill_tag: str) -> pd.DataFrame:
         return frame[frame["skill_tags"].map(lambda tags: skill_tag in tags)]
@@ -62,7 +73,8 @@ class Corpus:
         return self._of_skill(self.worked, skill_tag)
 
     def bank_of(self, skill_tag: str) -> pd.DataFrame:
-        return self._of_skill(self.bank, skill_tag)
+        bank_skill = self._of_skill(self.bank, skill_tag)
+        return self.review.keep_frame(bank_skill, skill_tag) if self.review is not None else bank_skill
 
     def doc(self, chunk_id: str, skill_tag: str) -> dict[str, Any]:
         """A retrieved chunk as the generator sees it; ``doc_id`` is the chunk id, so a citation names one chunk."""
@@ -117,6 +129,25 @@ def zpd_select(bank_skill: pd.DataFrame, mastery: float, target: float = 0.7) ->
     }
 
 
+def yardstick(bank_skill: pd.DataFrame, condition: str, target_difficulty: float,
+              reference_item_id: str | None = None) -> dict[str, Any] | None:
+    """H7d (v2): the bank exercise that stands for the requested difficulty of a record, rated by the same judge as
+    the generated task. C3: its reference task (the prompt showed it). C1, C2: the skill's bank exercise whose
+    ``difficulty`` is closest to the target (ties: smaller chunk id); the prompt did not show it."""
+    if bank_skill.empty:
+        return None
+    ids = bank_skill["chunk_id"].astype(str)
+    if condition == "C3" and reference_item_id is not None and (ids == str(reference_item_id)).any():
+        row = bank_skill[ids == str(reference_item_id)].iloc[0]
+    else:
+        gap = (bank_skill["difficulty"].astype(float) - float(target_difficulty)).abs().round(12)
+        row = bank_skill.assign(_gap=gap.to_numpy(), _id=ids.to_numpy()).sort_values(["_gap", "_id"]).iloc[0]
+    level = row.get("difficulty_level")
+    return {"item_id": str(row["chunk_id"]), "difficulty": round(float(row["difficulty"]), 4),
+            "difficulty_level": int(level) if level is not None and not pd.isna(level) else None,
+            "text": str(row.get("text", ""))}
+
+
 def build_context(
     request: dict[str, Any],
     condition: str,
@@ -160,7 +191,11 @@ def build_context(
         docs_pool = [corpus.doc(chunk_id, skill) for chunk_id in ranked]
     if condition == "C3":
         profile = dict(request["learner_profile"])
-        selected = zpd_select(corpus.bank_of(skill), float(request["mastery"]), zpd_target)
+        bank_skill = corpus.bank_of(skill)
+        if bank_skill.empty:
+            reviewed = " after the bank review" if corpus.review is not None else ""
+            raise NoBankExercise(f"{skill} has no bank exercise{reviewed}: no reference task")
+        selected = zpd_select(bank_skill, float(request["mastery"]), zpd_target)
         selected["skill_tag"] = skill
         candidates = [{key: value for key, value in selected.items() if key != "p_hat"}]
         target_difficulty = selected["difficulty"]
