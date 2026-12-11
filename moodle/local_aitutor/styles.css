@@ -1286,3 +1286,36 @@
     padding-left: 0;
     padding-right: 0;
 }
+
+/* Search and filters above a task list (teacher and learner). */
+.aitutor-filterbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+    margin: 0 0 1rem;
+}
+.aitutor-filterbar .aitutor-filterbar__search {
+    flex: 1 1 16rem;
+    max-width: 26rem;
+    margin: 0;
+}
+.aitutor-filterbar__field {
+    flex: 0 1 auto;
+}
+.aitutor-filterbar__field select {
+    min-width: 9rem;
+    max-width: 16rem;
+    border-radius: var(--at-radius-sm);
+}
+.aitutor-filterbar__clear[hidden] {
+    display: none;
+}
+/* The filters apply as they change when JS runs; the button stays for the keyboard and without JS. */
+.aitutor-tasklist {
+    transition: opacity .15s ease;
+}
+.aitutor-tasklist.is-loading {
+    opacity: .55;
+    pointer-events: none;
+}

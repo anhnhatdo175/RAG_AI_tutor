@@ -28,11 +28,14 @@ $filter = optional_param('filter', 'all', PARAM_ALPHA);
 if (!array_key_exists($filter, $filters)) {
     $filter = 'all';
 }
+// Search and filters (text, skill, mode) on top of the status filter.
+$query = local_aitutor_list_query(false);
+[$querysql, $queryparams] = local_aitutor_list_sql($query);
 
 [$course, $context, $url] = local_aitutor_setup_page($courseid, '/local/aitutor/teacher.php', [],
     'local/aitutor:manage', 'teacherpage');
 $listurl = new moodle_url('/local/aitutor/teacher.php', ['courseid' => $course->id] +
-    ($filter === 'all' ? [] : ['filter' => $filter]) +
+    ($filter === 'all' ? [] : ['filter' => $filter]) + $query +
     ($taskpage === 0 ? [] : ['taskpage' => $taskpage]));
 $client = local_aitutor_client_or_notify();
 
@@ -50,13 +53,13 @@ if (in_array($action, ['approve', 'reject'], true) && $taskid !== '' && $client)
         $statusfilter = $filters[$filter];
         [$notbank, $notbankparams] = store::not_bank_sql();
         if ($statusfilter === null) {
-            $remaining = $DB->count_records_select('local_aitutor_task', "courseid = :courseid AND {$notbank}",
-                ['courseid' => $course->id] + $notbankparams);
+            $remaining = $DB->count_records_select('local_aitutor_task', "courseid = :courseid AND {$notbank}{$querysql}",
+                ['courseid' => $course->id] + $notbankparams + $queryparams);
         } else {
             [$statussql, $statusparams] = $DB->get_in_or_equal($statusfilter, SQL_PARAMS_NAMED, 'status');
             $remaining = $DB->count_records_select('local_aitutor_task',
-                "courseid = :courseid AND {$notbank} AND status " . $statussql,
-                ['courseid' => $course->id] + $notbankparams + $statusparams);
+                "courseid = :courseid AND {$notbank} AND status " . $statussql . $querysql,
+                ['courseid' => $course->id] + $notbankparams + $statusparams + $queryparams);
         }
         $lastpage = max(0, (int)ceil($remaining / $perpage) - 1);
         if ($taskpage > $lastpage) {
@@ -93,7 +96,7 @@ if ($action === 'edit' && $taskid !== '') {
         'hints' => implode("\n", store::decode($task->hints)),
         'reason' => $task->reason,
         'answerkey' => $answerkey ?? '',
-    ]);
+    ] + $query);
     if ($editform->is_cancelled()) {
         redirect($listurl);
     }
@@ -147,7 +150,7 @@ if ($client) {
     }
 }
 $generateform = new generate_form(new moodle_url('/local/aitutor/teacher.php'), ['skills' => $skills]);
-$generateform->set_data(['courseid' => $course->id, 'filter' => $filter, 'taskpage' => $taskpage]);
+$generateform->set_data(['courseid' => $course->id, 'filter' => $filter, 'taskpage' => $taskpage] + $query);
 if (($data = $generateform->get_data()) && $client) {
     core_php_time_limit::raise(900);
     try {
@@ -212,7 +215,9 @@ $rejectquestion = json_encode(get_string('reject_confirm', 'local_aitutor'));
 $rejectlabel = json_encode(get_string('review_reject', 'local_aitutor'));
 local_aitutor_page_js(<<<JS
 var form = document.querySelector('form[data-aitutor="generate"]');
-var list = '#aitutor-tasks';
+var list = '#aitutor-tasklist';
+// Status chips, paging, search and filters: in place.
+soft.list(list, 'form[data-aitutor-filterform]');
 var failed = function() {
     var box = document.querySelector('#user-notifications');
     if (box) {
@@ -256,8 +261,15 @@ document.addEventListener('click', function(e) {
                 throw new Error('no task list');
             }
         }).catch(function() {
-            // Do not follow the link again: the action may already be done. Show the current state instead.
-            window.location.reload();
+            // Do not follow the link again: the action may already be done. Show the current state instead,
+            // in place if the list can be loaded, else by loading the page again.
+            return soft.load(window.location.href).then(function(page) {
+                if (!soft.swap(page.doc, list)) {
+                    throw new Error('no task list');
+                }
+            }).catch(function() {
+                window.location.reload();
+            });
         });
     }, function() {
         // Cancelled.
@@ -308,7 +320,7 @@ window.addEventListener('submit', function(e) {
             return;
         }
         soft.notices(page.doc);
-        soft.swap(page.doc, list);
+        soft.swap(page.doc, '#aitutor-tasks');
     }).catch(failed).finally(function() {
         clearInterval(timer);
         box.remove();
@@ -319,15 +331,19 @@ window.addEventListener('submit', function(e) {
 JS
 );
 
-// Task list (the JS above swaps #aitutor-tasks after approve, reject and generate).
+// Task list. The JS above swaps #aitutor-tasks after generate and #aitutor-tasklist after approve and reject;
+// the status chips, the paging, the search and the filters swap #aitutor-tasklist too (soft.list).
 echo html_writer::start_tag('section', ['class' => 'aitutor-section', 'id' => 'aitutor-tasks']);
 // The bank exercises of the class pool need no review: the list holds the generated tasks, and one line
 // says how many bank exercises the learners also see.
 [$notbank, $notbankparams] = store::not_bank_sql();
+$taskcount = $DB->count_records_select('local_aitutor_task', "courseid = :courseid AND {$notbank}",
+    ['courseid' => $course->id] + $notbankparams);
+// The counts of the status chips follow the search and filters.
 $statuscounts = $DB->get_records_sql(
     "SELECT status, COUNT(id) AS taskcount FROM {local_aitutor_task}
-      WHERE courseid = :courseid AND {$notbank} GROUP BY status",
-    ['courseid' => $course->id] + $notbankparams
+      WHERE courseid = :courseid AND {$notbank}{$querysql} GROUP BY status",
+    ['courseid' => $course->id] + $notbankparams + $queryparams
 );
 $allcount = array_sum(array_map(static fn($record) => (int)$record->taskcount, $statuscounts));
 $bankcount = $DB->count_records_select('local_aitutor_task', 'courseid = :courseid AND ' .
@@ -337,10 +353,15 @@ if ($bankcount) {
     echo html_writer::div(ui::icon('i/info') . html_writer::span(get_string('bankpoolinfo', 'local_aitutor', $bankcount)),
         'aitutor-note mb-3');
 }
-if (!$allcount) {
+if (!$taskcount) {
     echo ui::card(ui::empty_state('i/grading', get_string('empty_teacher_title', 'local_aitutor'),
         get_string('notasks', 'local_aitutor')));
 } else {
+    $skilltags = $DB->get_fieldset_sql("SELECT DISTINCT skilltag FROM {local_aitutor_task}
+        WHERE courseid = :courseid AND {$notbank}", ['courseid' => $course->id] + $notbankparams);
+    echo local_aitutor_filter_bar(new moodle_url('/local/aitutor/teacher.php'), $query, $skilltags,
+        ['courseid' => $course->id, 'filter' => $filter], false);
+    echo html_writer::start_div('aitutor-tasklist', ['id' => 'aitutor-tasklist']);
     // Filter chips with the count of each group; "to review" is what the teacher has to act on.
     $pills = '';
     foreach ($filters as $name => $statuses) {
@@ -351,7 +372,7 @@ if (!$allcount) {
             }
         }
         $pillurl = new moodle_url('/local/aitutor/teacher.php', ['courseid' => $course->id] +
-            ($name === 'all' ? [] : ['filter' => $name]));
+            ($name === 'all' ? [] : ['filter' => $name]) + $query);
         $current = $name === $filter;
         $label = ($current ? ui::icon('t/check') : '') . html_writer::span(get_string('filter_' . $name, 'local_aitutor')) .
             html_writer::span($count, 'aitutor-filter__count' . ($name === 'todo' && $count ? ' is-alert' : ''));
@@ -363,17 +384,17 @@ if (!$allcount) {
     $statuses = $filters[$filter];
     if ($statuses === null) {
         $filteredcount = $allcount;
-        $select = "courseid = :courseid AND {$notbank}";
-        $params = ['courseid' => $course->id] + $notbankparams;
+        $select = "courseid = :courseid AND {$notbank}{$querysql}";
+        $params = ['courseid' => $course->id] + $notbankparams + $queryparams;
     } else {
         $statuscondition = $DB->get_in_or_equal($statuses, SQL_PARAMS_NAMED, 'status');
-        $select = "courseid = :courseid AND {$notbank} AND status " . $statuscondition[0];
-        $params = ['courseid' => $course->id] + $notbankparams + $statuscondition[1];
+        $select = "courseid = :courseid AND {$notbank} AND status " . $statuscondition[0] . $querysql;
+        $params = ['courseid' => $course->id] + $notbankparams + $statuscondition[1] + $queryparams;
         $filteredcount = $DB->count_records_select('local_aitutor_task', $select, $params);
     }
 
     if (!$filteredcount) {
-        echo ui::card(ui::empty_state('i/filter', get_string('nofiltered', 'local_aitutor')));
+        echo ui::card(ui::empty_state('i/filter', get_string($query ? 'nomatch' : 'nofiltered', 'local_aitutor')));
     } else {
         $lastpage = max(0, (int)ceil($filteredcount / $perpage) - 1);
         $taskpage = min($taskpage, $lastpage);
@@ -413,7 +434,7 @@ if (!$allcount) {
                 }
                 foreach ($names as $name => [$style, $icon]) {
                     $params = ['courseid' => $course->id, 'taskid' => $task->taskid, 'action' => $name] +
-                        ($filter === 'all' ? [] : ['filter' => $filter]) +
+                        ($filter === 'all' ? [] : ['filter' => $filter]) + $query +
                         ($taskpage === 0 ? [] : ['taskpage' => $taskpage]);
                     if ($name !== 'edit') {
                         $params['sesskey'] = sesskey();
@@ -461,6 +482,7 @@ if (!$allcount) {
         echo html_writer::div($cards, 'aitutor-taskcards');
         echo $OUTPUT->paging_bar($filteredcount, $taskpage, $perpage, $listurl, 'taskpage');
     }
+    echo html_writer::end_div();
 }
 echo html_writer::end_tag('section');
 

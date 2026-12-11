@@ -26,6 +26,8 @@ Danh sách bài tập của giáo viên chia 10 bài mỗi trang; bộ lọc tr�
 
 Danh sách bài học viên cũng chia 10 bài mỗi trang. Tiến độ vẫn tính trên toàn bộ bài đã duyệt của khóa, và số trang được giữ khi mở bài rồi quay lại danh sách.
 
+Cả hai danh sách có ô tìm bài (tìm trong đề và tên kỹ năng) và bộ lọc theo kỹ năng, chế độ (luyện tập/Socratic); danh sách học viên lọc thêm theo trạng thái của chính học viên (chưa làm, đã làm, làm đúng, làm sai). Tìm kiếm, bộ lọc, chip trạng thái, phân trang và duyệt/loại bài đều cập nhật danh sách tại chỗ, không tải lại trang; địa chỉ trang đổi theo nên nút Back và tải lại vẫn ra đúng danh sách. Nội dung được thay bằng script báo cho bộ lọc văn bản của Moodle (`core_filters/events`), nên MathJax định dạng công thức ngay, không cần tải lại trang.
+
 Nhãn mức trên thẻ bài (1–5) là mức gần nhất trong các tâm ngũ phân vị `[0.1, 0.3, 0.5, 0.7, 0.9]` của độ khó chuẩn hóa trong corpus v2, tính từ độ khó mà hệ thống dùng: với bài sinh là độ khó ước lượng (khởi đầu từ đường cong của mô hình sinh, sau đó cập nhật theo bài làm), không phải mức được yêu cầu. Nhãn vùng ZPD (*Vừa sức*, *Hơi khó*, …) lấy nguyên từ service; plugin không tự tính. Bài sinh thất bại (LLM trả JSON hỏng, tự báo thiếu ngữ cảnh, để lộ đáp án trong gợi ý sau 3 lần thử, hoặc không còn bài gốc) được giữ ở **Cần duyệt** với đề trống thay vì tạo nội dung không có căn cứ; hãy nhập đề và đáp án mới hoặc loại bài.
 
 Các mục "nên có" đã làm: trang hồ sơ năng lực, giáo viên sửa hoặc loại bài trước khi giao, hiện lý do giao bài và nguồn trích dẫn, tác vụ định kỳ gửi bài làm quiz sang `/sync`.
