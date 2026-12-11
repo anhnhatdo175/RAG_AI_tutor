@@ -14,6 +14,7 @@ require_once(__DIR__ . '/lib.php');
 use local_aitutor\client_exception;
 use local_aitutor\form\edit_form;
 use local_aitutor\form\generate_form;
+use local_aitutor\output\ui;
 use local_aitutor\store;
 
 $courseid = required_param('courseid', PARAM_INT);
@@ -115,18 +116,26 @@ if ($action === 'edit' && $taskid !== '') {
         }
     }
     echo $OUTPUT->header();
-    echo $OUTPUT->heading(get_string('edittask', 'local_aitutor'));
+    echo ui::page_header($course, $context, 'teacher');
+    echo html_writer::div(ui::button($listurl, get_string('backtotasks', 'local_aitutor'), 'text', 't/left'), 'aitutor-back');
+    echo html_writer::start_div('aitutor-card aitutor-edit');
+    echo ui::head(get_string('edittask', 'local_aitutor'), get_string('edittask_help', 'local_aitutor'), 'i/edit');
+    echo ui::chips([store::status_badge((string)$task->status), store::socratic_badge($task->mode ?? 'practice'),
+        ui::chip(s($task->skilltag), 'neutral', 'i/competencies'),
+        ui::chip(store::level_label((float)$task->difficulty), 'neutral', 'i/chartbar')], 'mb-3');
     if ($answerrequired) {
-        echo $OUTPUT->notification(get_string('review_empty_task', 'local_aitutor'),
-            \core\output\notification::NOTIFY_WARNING);
+        echo html_writer::div(ui::icon('i/warning') . html_writer::span(get_string('review_empty_task', 'local_aitutor')),
+            'aitutor-note aitutor-note--warning mb-3');
     }
     $editform->display();
+    echo html_writer::end_div();
     echo $OUTPUT->footer();
     exit;
 }
 
-// Generate tasks.
-$skills = null;
+// Generate tasks: one way, the generation round (vòng sinh). The skills come from the service's corpus only:
+// without the catalog nothing can be generated, so the form is not shown.
+$skills = [];
 if ($client) {
     try {
         $skills = $client->skills();
@@ -137,55 +146,36 @@ if ($client) {
         \core\notification::warning(get_string('skill_catalog_unavailable', 'local_aitutor', $e->getMessage()));
     }
 }
-$generateform = new generate_form(new moodle_url('/local/aitutor/teacher.php'), [
-    'showgrade' => !$client || $client->uses_grade(),
-    'skills' => $skills,
-]);
+$generateform = new generate_form(new moodle_url('/local/aitutor/teacher.php'), ['skills' => $skills]);
 $generateform->set_data(['courseid' => $course->id, 'filter' => $filter, 'taskpage' => $taskpage]);
 if (($data = $generateform->get_data()) && $client) {
     core_php_time_limit::raise(900);
-    $skill = trim((string)$data->skilltag);
-    $mode = (string)($data->mode ?? 'practice');
     try {
-        if ((int)$data->level === generate_form::LEVEL_FROM_CLASS) {
-            // Vòng sinh: the service plans from the class's data which learners lack tasks, groups them and
-            // generates only where the generator reaches the level; the skill's bank opens the class pool.
-            $learners = get_enrolled_users($context, 'local/aitutor:practice', 0, 'u.id', null, 0, 0, true);
-            if (!$learners) {
-                redirect($listurl, get_string('nolearners', 'local_aitutor'), null,
-                    \core\output\notification::NOTIFY_ERROR);
-            }
-            $result = $client->round((int)$USER->id, (int)$course->id, $skill, array_keys($learners),
-                (int)$data->count, $mode);
-            $new = 0;
-            $review = 0;
-            $bank = 0;
-            foreach ($result['tasks'] as $task) {
-                $isbank = ($task['source'] ?? '') === 'bank';
-                $bank += $isbank ? 1 : 0;
-                if ($isbank && $DB->record_exists('local_aitutor_task', ['taskid' => (string)$task['task_id']])) {
-                    continue;
-                }
-                store::save_task($course->id, $task, $USER->id);
-                if (!$isbank) {
-                    $new++;
-                    $review += ($task['status'] ?? '') === 'needs_review' ? 1 : 0;
-                }
-            }
-            $message = store::round_summary($result['plan'], $new, $review, $bank);
-            redirect($listurl, $message, null, $review ? \core\output\notification::NOTIFY_WARNING
-                : \core\output\notification::NOTIFY_SUCCESS);
+        // The service plans from the class's data which learners lack tasks, groups them and generates only
+        // where the generator reaches the group's level; the skill's bank opens the class pool.
+        $learners = get_enrolled_users($context, 'local/aitutor:practice', 0, 'u.id', null, 0, 0, true);
+        if (!$learners) {
+            redirect($listurl, get_string('nolearners', 'local_aitutor'), null,
+                \core\output\notification::NOTIFY_ERROR);
         }
-        // A fixed level for the whole class, chosen by the teacher.
-        $tasks = $client->generate((int)$USER->id, (int)$course->id, $skill,
-            store::difficulty_for_level((int)$data->level), (int)$data->count, trim((string)($data->grade ?? '')),
-            $mode);
+        $result = $client->round((int)$USER->id, (int)$course->id, trim((string)$data->skilltag),
+            array_keys($learners), (int)$data->count, (string)$data->mode);
+        $new = 0;
         $review = 0;
-        foreach ($tasks as $task) {
+        $bank = 0;
+        foreach ($result['tasks'] as $task) {
+            $isbank = ($task['source'] ?? '') === 'bank';
+            $bank += $isbank ? 1 : 0;
+            if ($isbank && $DB->record_exists('local_aitutor_task', ['taskid' => (string)$task['task_id']])) {
+                continue;
+            }
             store::save_task($course->id, $task, $USER->id);
-            $review += ($task['status'] ?? '') === 'needs_review' ? 1 : 0;
+            if (!$isbank) {
+                $new++;
+                $review += ($task['status'] ?? '') === 'needs_review' ? 1 : 0;
+            }
         }
-        $message = get_string('generated', 'local_aitutor', (object)['count' => count($tasks), 'review' => $review]);
+        $message = store::round_summary($result['plan'], $new, $review, $bank);
         redirect($listurl, $message, null, $review ? \core\output\notification::NOTIFY_WARNING
             : \core\output\notification::NOTIFY_SUCCESS);
     } catch (client_exception $e) {
@@ -194,15 +184,32 @@ if (($data = $generateform->get_data()) && $client) {
 }
 
 echo $OUTPUT->header();
-echo $OUTPUT->heading(get_string('teacherpage', 'local_aitutor'));
-$generateform->display();
+echo ui::page_header($course, $context, 'teacher', get_string('subtitle_teacher', 'local_aitutor'));
+// The flow in three steps, then the form.
+$steps = '';
+foreach ([1, 2, 3] as $n) {
+    $steps .= html_writer::tag('li', html_writer::span($n, 'aitutor-steps__n') .
+        html_writer::span(get_string('step' . $n, 'local_aitutor')));
+}
+echo html_writer::start_div('aitutor-card aitutor-generate');
+echo ui::head(get_string('generateheader', 'local_aitutor'), '', 'i/grading');
+echo html_writer::tag('ol', $steps, ['class' => 'aitutor-steps']);
+if ($skills) {
+    $generateform->display();
+} else {
+    echo html_writer::div(ui::icon('i/warning') . html_writer::span(get_string('generate_unavailable',
+        'local_aitutor')), 'aitutor-note aitutor-note--warning');
+}
+echo html_writer::end_div();
 
 // Generate, approve and reject change the page in place: no reload, the form keeps its values and the
-// list keeps its scroll position. /generate blocks until every task is generated (30-60 s each on Kaggle),
-// so the button shows a notice and is locked: a second click would generate the whole batch again.
-$waitmessage = json_encode(get_string('generating', 'local_aitutor', '{COUNT}'));
+// list keeps its scroll position. /rounds blocks until every task of the round is generated (30-60 s each),
+// so the button shows a notice and is locked: a second click would run the round again.
 $roundmessage = json_encode(get_string('roundrunning', 'local_aitutor'));
 $failmessage = json_encode(get_string('softfailed', 'local_aitutor'));
+$rejecttitle = json_encode(get_string('reject_confirm_title', 'local_aitutor'));
+$rejectquestion = json_encode(get_string('reject_confirm', 'local_aitutor'));
+$rejectlabel = json_encode(get_string('review_reject', 'local_aitutor'));
 local_aitutor_page_js(<<<JS
 var form = document.querySelector('form[data-aitutor="generate"]');
 var list = '#aitutor-tasks';
@@ -214,6 +221,20 @@ var failed = function() {
     }
 };
 
+// Reject asks first: a rejected task cannot be approved again from this page.
+var confirmReject = function(link) {
+    return new Promise(function(resolve, reject) {
+        require(['core/notification'], function(Notification) {
+            var ask = Notification.deleteCancelPromise || Notification.saveCancelPromise;
+            if (!ask) {
+                return window.confirm({$rejectquestion}) ? resolve() : reject();
+            }
+            ask({$rejecttitle}, {$rejectquestion}, {$rejectlabel}, {triggerElement: link}).then(resolve, reject);
+            return null;
+        });
+    });
+};
+
 // Approve and reject: fetch the action link, then take the new list and notification from the page it returns.
 document.addEventListener('click', function(e) {
     var link = e.target.closest(list + ' a[href*="action=approve"], ' + list + ' a[href*="action=reject"]');
@@ -221,20 +242,26 @@ document.addEventListener('click', function(e) {
         return;
     }
     e.preventDefault();
-    var row = link.closest('tr');
-    if (row.dataset.busy) {
+    var card = link.closest('[data-aitutor-task]');
+    if (card.dataset.busy) {
         return;
     }
-    row.dataset.busy = '1';
-    row.style.opacity = '0.5';
-    soft.load(link.href).then(function(page) {
-        soft.notices(page.doc);
-        if (!soft.swap(page.doc, list)) {
-            throw new Error('no task list');
-        }
-    }).catch(function() {
-        // Do not follow the link again: the action may already be done. Show the current state instead.
-        window.location.reload();
+    var rejecting = link.href.indexOf('action=reject') !== -1;
+    (rejecting ? confirmReject(link) : Promise.resolve()).then(function() {
+        card.dataset.busy = '1';
+        card.classList.add('is-busy');
+        return soft.load(link.href).then(function(page) {
+            soft.notices(page.doc);
+            if (!soft.swap(page.doc, list)) {
+                throw new Error('no task list');
+            }
+        }).catch(function() {
+            // Do not follow the link again: the action may already be done. Show the current state instead.
+            window.location.reload();
+        });
+    }, function() {
+        // Cancelled.
+        return null;
     });
 });
 
@@ -254,26 +281,21 @@ window.addEventListener('submit', function(e) {
     e.preventDefault();
     busy = true;
     var data = soft.formData(form, e.submitter);
-    var count = form.querySelector('select[name="count"]');
-    var level = form.querySelector('select[name="level"]');
     var box = document.createElement('div');
-    box.className = 'alert alert-info d-flex align-items-center mt-3';
+    box.className = 'aitutor-waiting aitutor-waiting--card';
     box.setAttribute('role', 'status');
-    var spinner = document.createElement('span');
-    spinner.className = 'spinner-border spinner-border-sm me-2';
-    spinner.setAttribute('aria-hidden', 'true');
-    var text = document.createElement('span');
-    text.textContent = level && level.value === '0' ? {$roundmessage}
-        : {$waitmessage}.replace('{COUNT}', count ? count.value : '1');
-    var clock = document.createElement('span');
-    clock.className = 'ms-2 text-muted';
-    box.append(spinner, text, clock);
+    box.innerHTML = '<div class="aitutor-progress aitutor-progress--indeterminate" aria-hidden="true">' +
+        '<div class="aitutor-progress__bar"></div></div><div class="aitutor-waiting__text"><span></span>' +
+        '<span class="aitutor-waiting__clock">0:00</span></div>';
+    var text = box.querySelector('.aitutor-waiting__text span');
+    text.textContent = {$roundmessage};
+    var clock = box.querySelector('.aitutor-waiting__clock');
     form.appendChild(box);
     soft.buttons(form, true);
     var started = Date.now();
     var timer = setInterval(function() {
         var s = Math.floor((Date.now() - started) / 1000);
-        clock.textContent = '(' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + ')';
+        clock.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
     }, 1000);
     soft.load(form.action, {method: 'POST', body: data}).then(function(page) {
         var invalid = Array.from(page.doc.querySelectorAll('form[data-aitutor="generate"] [id^="id_error_"]'))
@@ -298,8 +320,7 @@ JS
 );
 
 // Task list (the JS above swaps #aitutor-tasks after approve, reject and generate).
-echo $OUTPUT->heading(get_string('tasklist', 'local_aitutor'), 3);
-echo html_writer::start_div('', ['id' => 'aitutor-tasks']);
+echo html_writer::start_tag('section', ['class' => 'aitutor-section', 'id' => 'aitutor-tasks']);
 // The bank exercises of the class pool need no review: the list holds the generated tasks, and one line
 // says how many bank exercises the learners also see.
 [$notbank, $notbankparams] = store::not_bank_sql();
@@ -311,13 +332,16 @@ $statuscounts = $DB->get_records_sql(
 $allcount = array_sum(array_map(static fn($record) => (int)$record->taskcount, $statuscounts));
 $bankcount = $DB->count_records_select('local_aitutor_task', 'courseid = :courseid AND ' .
     $DB->sql_like('taskid', ':bankprefix'), ['courseid' => $course->id, 'bankprefix' => store::BANK_PREFIX . '%']);
+echo ui::head(get_string('tasklist', 'local_aitutor'), '', 'i/competencies');
 if ($bankcount) {
-    echo html_writer::div(get_string('bankpoolinfo', 'local_aitutor', $bankcount), 'small text-muted mb-2');
+    echo html_writer::div(ui::icon('i/info') . html_writer::span(get_string('bankpoolinfo', 'local_aitutor', $bankcount)),
+        'aitutor-note mb-3');
 }
 if (!$allcount) {
-    echo $OUTPUT->notification(get_string('notasks', 'local_aitutor'), 'info');
+    echo ui::card(ui::empty_state('i/grading', get_string('empty_teacher_title', 'local_aitutor'),
+        get_string('notasks', 'local_aitutor')));
 } else {
-    // Filter pills with the count of each group; "to review" is what the teacher has to act on.
+    // Filter chips with the count of each group; "to review" is what the teacher has to act on.
     $pills = '';
     foreach ($filters as $name => $statuses) {
         $count = $statuses === null ? $allcount : 0;
@@ -328,14 +352,13 @@ if (!$allcount) {
         }
         $pillurl = new moodle_url('/local/aitutor/teacher.php', ['courseid' => $course->id] +
             ($name === 'all' ? [] : ['filter' => $name]));
-        $badge = $name === 'todo' && $count ? 'bg-warning text-dark badge-warning' : 'bg-secondary badge-secondary';
-        $label = get_string('filter_' . $name, 'local_aitutor') . ' ' .
-            html_writer::span($count, "badge {$badge} ms-1 ml-1");
-        $pills .= html_writer::tag('li', html_writer::link($pillurl, $label,
-            ['class' => 'nav-link' . ($name === $filter ? ' active' : ''),
-                'aria-current' => $name === $filter ? 'page' : null]), ['class' => 'nav-item']);
+        $current = $name === $filter;
+        $label = ($current ? ui::icon('t/check') : '') . html_writer::span(get_string('filter_' . $name, 'local_aitutor')) .
+            html_writer::span($count, 'aitutor-filter__count' . ($name === 'todo' && $count ? ' is-alert' : ''));
+        $pills .= html_writer::link($pillurl, $label, ['class' => 'aitutor-filter' . ($current ? ' is-selected' : ''),
+            'aria-current' => $current ? 'page' : null]);
     }
-    echo html_writer::tag('ul', $pills, ['class' => 'nav nav-pills mb-3', 'aria-label' => get_string('filter')]);
+    echo html_writer::tag('nav', $pills, ['class' => 'aitutor-filters', 'aria-label' => get_string('filter')]);
 
     $statuses = $filters[$filter];
     if ($statuses === null) {
@@ -350,7 +373,7 @@ if (!$allcount) {
     }
 
     if (!$filteredcount) {
-        echo $OUTPUT->notification(get_string('nofiltered', 'local_aitutor'), 'info');
+        echo ui::card(ui::empty_state('i/filter', get_string('nofiltered', 'local_aitutor')));
     } else {
         $lastpage = max(0, (int)ceil($filteredcount / $perpage) - 1);
         $taskpage = min($taskpage, $lastpage);
@@ -363,13 +386,6 @@ if (!$allcount) {
             '*', $taskpage * $perpage, $perpage);
         echo $OUTPUT->paging_bar($filteredcount, $taskpage, $perpage, $listurl, 'taskpage');
 
-        $table = new html_table();
-        $table->head = [
-            get_string('prompt', 'local_aitutor'),
-            get_string('status'),
-            get_string('attempts', 'local_aitutor'),
-            get_string('actions'),
-        ];
         // Same prompt as another task that is not rejected: the service can return near copies.
         $promptcount = [];
         $allprompts = $DB->get_records_sql(
@@ -382,57 +398,70 @@ if (!$allcount) {
                 $promptcount[$key] = ($promptcount[$key] ?? 0) + 1;
             }
         }
-        $buttons = ['approve' => 'btn-success', 'edit' => 'btn-outline-secondary', 'reject' => 'btn-outline-danger'];
+        // One card per task: chips, the whole prompt (the teacher reviews it), the tutor's first question,
+        // the sources, and the review actions while the task waits for review.
+        $buttons = ['approve' => ['filled', 't/check'], 'edit' => ['outlined', 'i/edit'], 'reject' => ['text', 't/block']];
+        $cards = '';
         foreach ($tasks as $task) {
             $actions = [];
             $key = store::prompt_key((string)$task->prompt);
-            if (in_array($task->status, ['draft', 'needs_review'], true)) {
+            $todo = in_array($task->status, ['draft', 'needs_review'], true);
+            if ($todo) {
                 $names = $buttons;
                 if ($key === '') {
                     unset($names['approve']);
                 }
-                foreach ($names as $name => $style) {
+                foreach ($names as $name => [$style, $icon]) {
                     $params = ['courseid' => $course->id, 'taskid' => $task->taskid, 'action' => $name] +
                         ($filter === 'all' ? [] : ['filter' => $filter]) +
                         ($taskpage === 0 ? [] : ['taskpage' => $taskpage]);
                     if ($name !== 'edit') {
                         $params['sesskey'] = sesskey();
                     }
-                    $actions[] = html_writer::link(new moodle_url('/local/aitutor/teacher.php', $params),
-                        get_string('review_' . $name, 'local_aitutor'), ['class' => "btn btn-sm {$style} mb-1"]);
+                    $actions[] = ui::button(new moodle_url('/local/aitutor/teacher.php', $params),
+                        get_string('review_' . $name, 'local_aitutor'), $style, $icon,
+                        $name === 'reject' ? ['class' => 'aitutor-btn-danger'] : []);
                 }
             }
             $attempts = $DB->count_records('local_aitutor_attempt', ['taskid' => $task->taskid]);
-            $prompt = shorten_text(format_string($task->prompt), 160);
-            $meta = store::socratic_badge($task->mode ?? 'practice') . html_writer::span(s($task->skilltag) . ' · ' .
-                store::level_label((float)$task->difficulty), 'text-muted');
-            $cell = html_writer::div($meta, 'small mb-1') . html_writer::div($prompt);
+            $chips = ui::chips([
+                store::status_badge($task->status),
+                store::socratic_badge($task->mode ?? 'practice'),
+                ui::chip(s($task->skilltag), 'neutral', 'i/competencies'),
+                ui::chip(store::level_label((float)$task->difficulty), 'neutral', 'i/chartbar'),
+                $key !== '' && $task->status !== 'rejected' && $promptcount[$key] > 1
+                    ? ui::chip(get_string('duplicateprompt', 'local_aitutor'), 'warning', 't/copy') : '',
+            ]);
+            $body = html_writer::div($chips . html_writer::span(get_string('attempts', 'local_aitutor') . ': ' . $attempts,
+                'aitutor-muted text-nowrap'), 'aitutor-taskcard__head');
+            if ($key !== '') {
+                $body .= html_writer::div(ui::rich((string)$task->prompt), 'aitutor-prompt aitutor-prompt--sm');
+            } else if ($task->status === 'draft') {
+                // Generation failed: say what to do (a task that needs review gets the longer note below).
+                $body .= html_writer::div(ui::icon('i/warning') . html_writer::span(get_string('emptyprompt',
+                    'local_aitutor')), 'aitutor-note aitutor-note--warning');
+            }
             if (($task->mode ?? '') === 'socratic' && (string)($task->question ?? '') !== '') {
-                $cell .= html_writer::div(get_string('firstquestion', 'local_aitutor') . ': ' .
-                    s(shorten_text((string)$task->question, 140)), 'small');
+                $body .= html_writer::div(ui::icon('t/message') . html_writer::span(html_writer::tag('strong',
+                    get_string('firstquestion', 'local_aitutor') . ': ') . s(shorten_text((string)$task->question, 200))),
+                    'aitutor-note');
             }
             if ($sources = store::citations_html($task, true)) {
-                $cell .= html_writer::div($sources, 'small text-muted mt-1');
+                $body .= html_writer::div($sources, 'aitutor-taskcard__sources');
             }
             if ($task->status === 'needs_review') {
-                $cell .= html_writer::div(get_string('needsreview_help', 'local_aitutor'), 'small text-muted');
+                $body .= html_writer::div(ui::icon('i/warning') . html_writer::span(get_string('needsreview_help',
+                    'local_aitutor')), 'aitutor-note aitutor-note--warning');
             }
-            if ($key !== '' && $task->status !== 'rejected' && $promptcount[$key] > 1) {
-                $cell .= html_writer::span(get_string('duplicateprompt', 'local_aitutor'),
-                    'badge bg-warning text-dark mt-1');
+            if ($actions) {
+                $body .= html_writer::div(implode('', $actions), 'aitutor-actions');
             }
-            $table->data[] = [
-                $cell,
-                store::status_badge($task->status),
-                $attempts,
-                html_writer::div(implode(' ', $actions), 'd-flex flex-wrap gap-1'),
-            ];
+            $cards .= ui::card($body, 'aitutor-taskcard' . ($todo ? ' is-todo' : ''), ['data-aitutor-task' => $task->taskid]);
         }
-        $table->size = ['', '7rem', '5rem', '15rem'];
-        echo html_writer::table($table);
+        echo html_writer::div($cards, 'aitutor-taskcards');
         echo $OUTPUT->paging_bar($filteredcount, $taskpage, $perpage, $listurl, 'taskpage');
     }
 }
-echo html_writer::end_div();
+echo html_writer::end_tag('section');
 
 echo $OUTPUT->footer();

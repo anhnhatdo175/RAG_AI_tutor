@@ -3,6 +3,7 @@
     python -m lmsrag.sim.classes --world final                                   # C6, section class_groups
     python -m lmsrag.sim.classes --world tune --section class_flow --tune-item   # C6b: choose item_elo on world 2027
     python -m lmsrag.sim.classes --world final --section class_flow              # C6b
+    python -m lmsrag.sim.classes --world final --section class_calibration       # C6c
     ... --junyi-targets reports/tables/a6_sim_calibration.csv                    # machines that cannot read the parquet
 
 C6 (section ``class_groups``, 10/12/2026, after H6, not pre-registered). The service generates tasks for a class at
@@ -17,14 +18,30 @@ class pool starts with the whole bank and a session generates only for the learn
 updates the system's difficulty of a task from the answers to it. (c) How often to generate. (d), added after the
 trial run on world 2027: the system knows the generator's mean difficulty curve (``generator_curve`` below).
 
+C6c (section ``class_calibration``, 11/12/2026, after C6b, not pre-registered): a calibration phase at cold start. The
+first ``calibration.turns`` answers of a learner go to the task with p_hat nearest ``calibration.target`` (0.5, where
+an answer tells the most about theta), the rest to the task nearest 0.7. Does a better theta_hat later pay for the
+calibration turns spent outside the ZPD?
+
 World. The H6 world (items, true parameters, learners, learning rules) plus generated items: for every skill a grid of
 requested difficulties with ``copies`` items per point, typed answers (g = 0.02, s = 0.05), a_i ~ LogNormal(0, 0.3)
 from a stream of their own. Their public ``difficulty`` is the requested one: the system believes the generator, as
 the service does (the generator writes the target into the task). Their true difficulty is the requested one
-(``exact``) or what qwen3:8b did on the human difficulty sheet (``observed``: true level = intercept + slope x requested
-level + N(0, resid_sd), clipped to [1, 5]; fitted on ``d_difficulty_eval``, 100 tasks, mean of two raters), mapped to b
-by the world's own difficulty -> b map. Level <-> difficulty: piecewise linear through the median bank difficulty of
-each level. Generated items leave mu_k, the learners and the mastery reference item unchanged.
+(``exact``) or what qwen3:8b did on the human difficulty sheet (``observed``: mean rating = intercept + slope x
+requested level on the raters' rubric, fitted on ``d_difficulty_eval``, 100 tasks, mean of two raters; put on bank
+levels through ``scale``; true level = that + N(0, resid_sd) bank levels, clipped to [1, 5]), mapped to b by the
+world's own difficulty -> b map. Level <-> difficulty: piecewise linear through the median bank difficulty of each
+level. Generated items leave mu_k, the learners and the mastery reference item unchanged.
+
+``scale`` (fixed 11/12/2026, ``lmsrag.service.flow.rubric_scale``): the raters' 1-5 rubric is absolute and the bank's
+levels are quintiles of the corpus, so a rating is not a bank level (a level-5 bank exercise rates about 3.1).
+rating = scale.intercept + scale.slope x bank level, fitted on the P1-06 bank exercises (Khan, GSM8K). Without
+``scale`` the rating is read as a bank level, as C6 and C6b did before the fix.
+
+``kind: curve`` (added 11/12/2026): the generator the service runs, qwen3-32b with C3 prompts (H7 v2). Its mean bank
+level per requested level 1..5 is ``bank_level`` of ``lmsrag/data/service/generator_curves.json`` (judge ratings put on
+the human scale, then on bank levels), piecewise linear in between; the spread per level is the sd of those ratings
+(rubric points, read as bank levels as for ``observed``).
 
 Classes. ``class_size`` consecutive learners form a class and practise one skill for ``turns`` turns in sessions of
 ``session_turns``. ``class_skill: majority_unmastered`` draws the skill with the seed among the skills that fewer than
@@ -70,11 +87,15 @@ Options of ``groups`` (C6b; all off by default, so C6 is unchanged):
   (the bank has to serve it);
 - ``session_turns``, ``tasks_per_group``: per-policy values of the section's settings.
 
+Option of ``bank``, ``groups`` and ``individual`` (C6c; off by default): ``calibration: {turns, target}``, the choice
+rule aims at ``target`` instead of 0.7 for a learner's first ``turns`` answers. Generation rounds keep d* at 0.7.
+
 References, not policies: ``oracle`` (true P nearest 0.7 among the bank, or the bank plus one exact item per grid
 point). Metrics per learner as in ``run.py``, plus ``believed_hit_rate`` (share of turns whose task the system's p_hat
-put in ``zpd_band``), ``generated_per_class`` (generated tasks the teacher approves per class over all turns) and
-``generation_rounds`` (sessions with at least one generated task); the last two are the same for every learner of a
-class. Learners of a class share tasks, so the intervals resample classes, not learners. ``compare`` pairs are paired
+put in ``zpd_band``), ``generated_per_class`` (generated tasks the teacher approves per class over all turns),
+``generation_rounds`` (sessions with at least one generated task; this and the previous one are the same for every
+learner of a class), ``zpd_hit_late`` (ZPD hit rate over the turns from ``late_from``, default 10, on: turns 11-50 of
+50) and ``p_error_late`` (mean |p_hat - true P| of the task given, over the same turns). Learners of a class share tasks, so the intervals resample classes, not learners. ``compare`` pairs are paired
 by class; a list in place of the second policy means the one of the list with the highest mean ZPD hit rate under
 that learning rule (chosen after the run, so in favour of that side).
 Tables: ``reports/tables/<output>{suffix}.csv`` and ``<output>_vs{suffix}.csv``, ``output`` set per section.
@@ -98,7 +119,9 @@ from .run import METRICS as RUN_METRICS
 from .run import bootstrap_index, summarise
 
 LABEL = "Kết quả mô phỏng (thăm dò)"
-METRICS = RUN_METRICS + ["believed_hit_rate", "generated_per_class", "generation_rounds"]
+METRICS = RUN_METRICS + ["believed_hit_rate", "generated_per_class", "generation_rounds", "zpd_hit_late",
+                         "p_error_late"]
+LATE_FROM = 10             # the late metrics count turns from this index on (0-based): turns 11-50 of 50
 LEVELS = np.arange(1.0, 6.0)
 KINDS = ("fixed", "bank", "groups", "individual", "oracle")
 CLASS_SKILL = ("uniform", "majority_unmastered")
@@ -142,10 +165,23 @@ def grid_points(grid: dict) -> np.ndarray:
 
 
 def true_difficulty(requested: np.ndarray, z: np.ndarray, spec: dict, medians: np.ndarray) -> np.ndarray:
-    """``kind: exact``: the requested difficulty. Otherwise the level model of the module docstring."""
-    if spec.get("kind", "level_model") == "exact":
+    """``kind: exact``: the requested difficulty. ``kind: curve``: a measured mean bank level and spread per requested
+    level 1..5, piecewise linear in between. Otherwise the level model of the module docstring."""
+    kind = spec.get("kind", "level_model")
+    if kind == "exact":
         return np.asarray(requested, dtype="float64").copy()
-    level = float(spec["intercept"]) + float(spec["slope"]) * to_level(requested, medians) + float(spec["resid_sd"]) * z
+    if kind == "curve":
+        mean, sd = (np.asarray(spec[key], dtype="float64") for key in ("bank_level", "sd"))
+        if mean.shape != (5,) or sd.shape != (5,) or (sd < 0).any():
+            raise ValueError("a curve generator needs bank_level and sd for requested levels 1..5, sd >= 0")
+        req = to_level(requested, medians)
+        level = np.interp(req, LEVELS, mean) + np.interp(req, LEVELS, sd) * z
+        return to_difficulty(np.clip(level, 1.0, 5.0), medians)
+    level = float(spec["intercept"]) + float(spec["slope"]) * to_level(requested, medians)  # mean rating
+    scale = spec.get("scale")
+    if scale is not None:  # rubric -> bank level; the spread below is in bank levels either way
+        level = (level - float(scale["intercept"])) / float(scale["slope"])
+    level = level + float(spec["resid_sd"]) * z
     return to_difficulty(np.clip(level, 1.0, 5.0), medians)
 
 
@@ -400,10 +436,17 @@ def policy_options(policy: dict, cl: dict) -> dict:
         raise ValueError("generator_curve is an option of kind groups with source gen and no fixed difficulty")
     if curve and cl.get("curve_tolerance") is None:
         raise ValueError("generator_curve needs curve_tolerance in the section")
+    cal_turns, cal_target = 0, None
+    if policy.get("calibration") is not None:
+        if kind in ("fixed", "oracle"):
+            raise ValueError("calibration needs the system's choice: kind bank, groups or individual")
+        cal_turns, cal_target = int(policy["calibration"]["turns"]), float(policy["calibration"]["target"])
+        if cal_turns < 0 or not 0.0 < cal_target < 1.0:
+            raise ValueError("calibration needs turns >= 0 and 0 < target < 1")
     session, k_tasks = policy_turns(policy, cl)
     return {"kind": kind, "own": kind == "individual" and pool == "own", "trigger": trigger,
             "item_update": item_update, "pool_bank": pool_bank, "curve": curve, "session": session,
-            "k_tasks": k_tasks}
+            "k_tasks": k_tasks, "cal_turns": cal_turns, "cal_target": cal_target}
 
 
 def copies_needed(policy: dict, cl: dict) -> int:
@@ -422,8 +465,12 @@ def simulate(env: SimEnv, policy: dict, seed: int, classes, bank: dict[str, pd.D
     ``generator_curve``)."""
     o = policy_options(policy, cl)
     kind, own, session, k_tasks = o["kind"], o["own"], o["session"], o["k_tasks"]
+    cal_turns, cal_target = o["cal_turns"], o["cal_target"]
     env.reset(seed)
     turns = int(cl["turns"])
+    late = int(cl.get("late_from", LATE_FROM))
+    if not 0 <= late < turns:
+        raise ValueError(f"late_from must be in [0, turns); got {late} with {turns} turns")
     lo, hi = (float(x) for x in cl.get("zpd_band", (0.6, 0.8)))
     thr = float(cl.get("mastery_threshold", 0.95))
     points = grid_points(cl["grid"])
@@ -463,6 +510,7 @@ def simulate(env: SimEnv, policy: dict, seed: int, classes, bank: dict[str, pd.D
         at_start = mastered.astype(float)
         ttm = np.where(mastered, 0.0, float(turns))
         hits, believed = np.zeros(m), np.zeros(m)
+        hits_late, err_late = np.zeros(m), np.zeros(m)
         used: dict = {}
         beliefs = Beliefs()
         n_generated, rounds = 0, 0
@@ -531,12 +579,16 @@ def simulate(env: SimEnv, policy: dict, seed: int, classes, bank: dict[str, pd.D
                         i = int(np.argmin(np.abs(env.true_p_many(u, o_ids) - target)))
                         item, b_item = str(o_ids[i]), float(o_b[i])
                     else:
-                        k = (pools[j] if own else pools[0]).choose(0 if own else j, float(theta[j]), target, penalty)
+                        aim = cal_target if n_ans[j] < cal_turns else target
+                        k = (pools[j] if own else pools[0]).choose(0 if own else j, float(theta[j]), aim, penalty)
                         item, b_item = beliefs.ids[k], float(beliefs.b[k])
                     p = env.true_p(u, item)
                     p_hat = 1.0 / (1.0 + math.exp(-(theta[j] - b_item)))
                     hits[j] += lo <= p <= hi
                     believed[j] += lo <= p_hat <= hi
+                    if t >= late:
+                        hits_late[j] += lo <= p <= hi
+                        err_late[j] += abs(p_hat - p)
                     y = env.step(u, item)
                     theta[j] = model.update(float(theta[j]), int(n_ans[j]), b_item, y)
                     n_ans[j] += 1
@@ -552,6 +604,8 @@ def simulate(env: SimEnv, policy: dict, seed: int, classes, bank: dict[str, pd.D
         out["mastered_at_start"][members] = at_start
         out["generated_per_class"][members] = float(n_generated)
         out["generation_rounds"][members] = float(rounds)
+        out["zpd_hit_late"][members] = hits_late / (turns - late)
+        out["p_error_late"][members] = err_late / (turns - late)
     return out
 
 
@@ -681,7 +735,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--config", type=Path, default=REPO / "configs" / "sim.yaml")
     ap.add_argument("--world", choices=["tune", "final"], required=True)
-    ap.add_argument("--section", default="class_groups", help="class_groups (C6) or class_flow (C6b)")
+    ap.add_argument("--section", default="class_groups",
+                    help="class_groups (C6), class_flow (C6b) or class_calibration (C6c)")
     ap.add_argument("--tune-item", action="store_true", help="choose the section's item_elo (needs --world tune)")
     ap.add_argument("--junyi-targets", type=Path, help="per-skill Junyi accuracy table instead of the parquet log")
     ap.add_argument("--n-learners", type=int, help="override the section's n_learners (quick runs)")

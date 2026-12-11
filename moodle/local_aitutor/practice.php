@@ -14,6 +14,7 @@ require_once(__DIR__ . '/lib.php');
 use local_aitutor\client_exception;
 use local_aitutor\form\answer_form;
 use local_aitutor\form\tutor_form;
+use local_aitutor\output\ui;
 use local_aitutor\store;
 
 $courseid = required_param('courseid', PARAM_INT);
@@ -30,10 +31,11 @@ $params = ($taskid !== '' ? ['taskid' => $taskid] : []) +
 // Task list.
 if ($taskid === '') {
     echo $OUTPUT->header();
-    echo $OUTPUT->heading(get_string('practicepage', 'local_aitutor'));
+    echo ui::page_header($course, $context, 'practice', get_string('subtitle_practice', 'local_aitutor'));
     $total = $DB->count_records('local_aitutor_task', ['courseid' => $course->id, 'status' => 'approved']);
     if (!$total) {
-        echo $OUTPUT->notification(get_string('nopractice', 'local_aitutor'), 'info');
+        echo ui::card(ui::empty_state('i/edit', get_string('empty_practice_title', 'local_aitutor'),
+            get_string('nopractice', 'local_aitutor')));
         echo $OUTPUT->footer();
         exit;
     }
@@ -47,14 +49,8 @@ if ($taskid === '') {
         ['courseid' => $course->id, 'status' => 'approved'], 'timecreated ASC, id ASC', '*',
         $taskpage * $perpage, $perpage);
 
-    $table = new html_table();
-    $table->head = [
-        get_string('prompt', 'local_aitutor'),
-        get_string('skilltag', 'local_aitutor'),
-        get_string('level', 'local_aitutor'),
-        get_string('lastresult', 'local_aitutor'),
-        '',
-    ];
+    // One list item per task: a state icon, the prompt with its chips, the last result and the action.
+    $rows = '';
     foreach ($tasks as $task) {
         // A graded or pending attempt closes the task (the service takes one answer per task);
         // only a rejected attempt can be answered again.
@@ -65,25 +61,30 @@ if ($taskid === '') {
                 'timecreated DESC, id DESC', '*', 0, 1);
             $last = $last ? reset($last) : null;
         }
-        $result = store::result_badge($last);
         $taskparams = ['courseid' => $course->id, 'taskid' => $task->taskid] +
             ($taskpage === 0 ? [] : ['taskpage' => $taskpage]);
         if ($counted) {
-            $link = html_writer::link(new moodle_url('/local/aitutor/practice.php', $taskparams + ['attempt' => $counted->id]),
-                get_string('viewresult', 'local_aitutor'), ['class' => 'btn btn-outline-secondary btn-sm text-nowrap']);
+            $link = ui::button(new moodle_url('/local/aitutor/practice.php', $taskparams + ['attempt' => $counted->id]),
+                get_string('viewresult', 'local_aitutor'), 'text');
         } else {
-            $link = html_writer::link(new moodle_url('/local/aitutor/practice.php', $taskparams),
+            $link = ui::button(new moodle_url('/local/aitutor/practice.php', $taskparams),
                 $last ? get_string('tryagain', 'local_aitutor') : get_string('start', 'local_aitutor'),
-                ['class' => 'btn btn-primary btn-sm text-nowrap']);
+                $last ? 'outlined' : 'tonal', $last ? 'i/reload' : '');
         }
-        $table->data[] = [
-            store::bank_badge($task->taskid) . store::socratic_badge($task->mode ?? 'practice') .
-                shorten_text(format_string($task->prompt), 120),
-            html_writer::span(s($task->skilltag), 'text-nowrap'),
-            html_writer::span(store::level_label((float)$task->difficulty), 'text-nowrap'),
-            html_writer::span($result, 'text-nowrap'),
-            $link,
-        ];
+        if (!$last) {
+            [$tone, $icon] = ['neutral', 'i/edit'];
+        } else if ($last->status === 'graded') {
+            [$tone, $icon] = $last->correct ? ['success', 't/check'] : ['danger', 'i/invalid'];
+        } else {
+            [$tone, $icon] = ['warning', $last->status === 'rejected' ? 'i/warning' : 'i/duration'];
+        }
+        $rows .= html_writer::tag('li',
+            html_writer::span(ui::icon($icon), "aitutor-list__lead aitutor-list__lead--{$tone}") .
+            html_writer::div(
+                html_writer::div(ui::preview((string)$task->prompt, 140), 'aitutor-list__title') .
+                store::task_chips($task), 'aitutor-list__body') .
+            html_writer::div(($last ? store::result_badge($last) : '') . $link, 'aitutor-list__trail'),
+            ['class' => 'aitutor-list__item']);
     }
 
     // Keep progress over the whole course, not only the tasks on this page.
@@ -103,44 +104,47 @@ if ($taskid === '') {
             AND a.status = 'graded' AND a.correct = 1",
         ['courseid' => $course->id, 'userid' => $USER->id]
     );
-    $pct = (int)round(100 * $done / $total);
-    echo html_writer::div(
-        html_writer::div(get_string('progresssummary', 'local_aitutor',
-            (object)['done' => $done, 'total' => $total, 'correct' => $right]), 'mb-1') .
-        html_writer::div(html_writer::div('', 'progress-bar bg-success', ['style' => "width: {$pct}%"]), 'progress',
-            ['style' => 'height: 0.5rem', 'role' => 'progressbar', 'aria-valuenow' => $pct, 'aria-valuemin' => 0,
-                'aria-valuemax' => 100, 'aria-label' => get_string('progress')]),
-        'mb-3');
+    $summary = get_string('progresssummary', 'local_aitutor', (object)['done' => $done, 'total' => $total, 'correct' => $right]);
+    echo ui::stats([
+        ui::stat((string)$done, get_string('stat_done', 'local_aitutor'), 'i/edit', 'primary', '/ ' . $total,
+            ui::progress($done / $total, 'primary', $summary, 'aitutor-stat__progress')),
+        ui::stat((string)$right, get_string('stat_correct', 'local_aitutor'), 't/check', 'success'),
+        ui::stat($done ? round(100 * $right / $done) . '%' : '–', get_string('stat_accuracy', 'local_aitutor'),
+            'i/chartbar', 'info'),
+    ]);
 
-    // Recommended next tasks: the open tasks ranked by the service for this learner (Layer 4).
+    // Recommended next tasks: the open tasks ranked by the service for this learner (Layer 4). The first one is
+    // the next step; the others are alternatives.
     $recommended = store::recommended_tasks((int)$course->id, (int)$USER->id, 3);
     if ($recommended === null) {
-        echo html_writer::div(get_string('norecommendation', 'local_aitutor'), 'small text-muted mb-3');
+        echo html_writer::div(ui::icon('i/info') . html_writer::span(get_string('norecommendation', 'local_aitutor')),
+            'aitutor-note mb-4');
     } else if ($recommended) {
-        $items = '';
-        foreach ($recommended as [$rtask, $ranked]) {
-            $start = html_writer::link(new moodle_url('/local/aitutor/practice.php',
-                ['courseid' => $course->id, 'taskid' => $rtask->taskid] +
-                ($taskpage === 0 ? [] : ['taskpage' => $taskpage])),
-                get_string('start', 'local_aitutor'), ['class' => 'btn btn-primary btn-sm']);
-            $items .= html_writer::tag('li',
-                html_writer::div(
-                    html_writer::div(store::bank_badge($rtask->taskid) . store::socratic_badge($rtask->mode ?? 'practice') .
-                        html_writer::tag('strong', s(shorten_text(format_string($rtask->prompt), 110))), 'me-3 mr-3') .
-                    $start, 'd-flex justify-content-between align-items-start') .
-                html_writer::div(store::rank_summary($ranked), 'small mt-1'),
-                ['class' => 'list-group-item']);
+        $cards = '';
+        foreach (array_values($recommended) as $i => [$rtask, $ranked]) {
+            $start = ui::button(new moodle_url('/local/aitutor/practice.php',
+                ['courseid' => $course->id, 'taskid' => $rtask->taskid] + ($taskpage === 0 ? [] : ['taskpage' => $taskpage])),
+                get_string('start', 'local_aitutor'), $i === 0 ? 'filled' : 'tonal', $i === 0 ? 't/right' : '');
+            $cards .= ui::card(
+                ($i === 0 ? html_writer::div(ui::icon('i/star') . get_string('recommended_top', 'local_aitutor'),
+                    'aitutor-overline') : '') .
+                store::task_chips($rtask) .
+                html_writer::div(ui::preview((string)$rtask->prompt, $i === 0 ? 220 : 120), 'aitutor-rec__title') .
+                store::rank_summary($ranked) .
+                html_writer::div($start, 'aitutor-actions'),
+                'aitutor-rec' . ($i === 0 ? ' aitutor-rec--top aitutor-card--tonal' : ''));
         }
-        echo $OUTPUT->box(html_writer::tag('h4', get_string('recommended', 'local_aitutor')) .
-            html_writer::div(get_string('recommended_help', 'local_aitutor'), 'small text-muted mb-2') .
-            html_writer::tag('ul', $items, ['class' => 'list-group']),
-            'generalbox p-3 mb-3');
+        echo html_writer::tag('section',
+            ui::head(get_string('recommended', 'local_aitutor'), get_string('recommended_help', 'local_aitutor'), 'i/star') .
+            html_writer::div($cards, 'aitutor-recs'), ['class' => 'aitutor-section']);
     }
 
-    echo $OUTPUT->heading(get_string('alltasks', 'local_aitutor'), 4);
+    echo html_writer::start_tag('section', ['class' => 'aitutor-section']);
+    echo ui::head(get_string('alltasks', 'local_aitutor'), '', 'i/competencies', ui::chip((string)$total));
     echo $OUTPUT->paging_bar($total, $taskpage, $perpage, $listurl, 'taskpage');
-    echo html_writer::table($table);
+    echo html_writer::tag('ul', $rows, ['class' => 'aitutor-list']);
     echo $OUTPUT->paging_bar($total, $taskpage, $perpage, $listurl, 'taskpage');
+    echo html_writer::end_tag('section');
     echo $OUTPUT->footer();
     exit;
 }
@@ -209,7 +213,11 @@ if (($task->mode ?? '') === 'socratic') {
 }
 
 echo $OUTPUT->header();
-echo $OUTPUT->heading(get_string('practicepage', 'local_aitutor'));
+echo ui::page_header($course, $context, 'practice');
+
+$listurl = new moodle_url('/local/aitutor/practice.php', ['courseid' => $course->id] +
+    ($taskpage === 0 ? [] : ['taskpage' => $taskpage]));
+echo html_writer::div(ui::button($listurl, get_string('backtolist', 'local_aitutor'), 'text', 't/left'), 'aitutor-back');
 
 // The answer just submitted (after the redirect). When it is shown, the page is a result page:
 // the task stays visible read-only, the answer form is hidden, and the learner picks what to do next.
@@ -226,48 +234,102 @@ if (!$attempt && $counted) {
 }
 
 // The task.
-$content = html_writer::div(format_text($task->prompt, FORMAT_MARKDOWN), 'aitutor-prompt');
+$content = store::task_chips($task) . html_writer::div(ui::rich((string)$task->prompt), 'aitutor-prompt');
 // In a Socratic task the tutor gives the hints one at a time; listing them all here would give the steps away.
+// The other tasks show their hints one by one too (see the script below); without JS the list shows them all.
 $hints = ($task->mode ?? '') === 'socratic' ? [] : store::decode($task->hints);
 if ($hints) {
     $items = '';
     foreach ($hints as $hint) {
-        $items .= html_writer::tag('li', format_text((string)$hint, FORMAT_MARKDOWN));
+        $items .= html_writer::tag('li', ui::rich((string)$hint));
     }
     $content .= html_writer::tag('details',
-        html_writer::tag('summary', get_string('showhints', 'local_aitutor')) . html_writer::tag('ol', $items),
-        ['class' => 'mt-2']);
+        html_writer::tag('summary', ui::icon('i/info') . get_string('showhints', 'local_aitutor') . ' ' .
+            ui::chip((string)count($hints))) .
+        html_writer::tag('ol', $items),
+        ['class' => 'aitutor-hints', 'data-aitutor-hints' => count($hints)]);
 }
 $why = '';
 if ((string)$task->reason !== '') {
-    $why .= html_writer::div(get_string('reason', 'local_aitutor') . ': ' . s($task->reason));
+    $why .= html_writer::div(s($task->reason), 'mb-2');
 }
 // Learners see the source and topic of each citation, not the excerpt (see store::citations_html).
 $why .= store::citations_html($task, false);
 if ($why !== '') {
-    $content .= html_writer::div($why, 'small text-muted mt-2');
+    $content .= html_writer::tag('details', html_writer::tag('summary', get_string('whythistask', 'local_aitutor')) .
+        html_writer::div($why, 'aitutor-details__body'), ['class' => 'aitutor-details']);
 }
-$meta = store::socratic_badge($task->mode ?? 'practice') . html_writer::span(s($task->skilltag) . ' · ' .
-    store::level_label((float)$task->difficulty), 'text-muted small');
-echo $OUTPUT->box(html_writer::div($meta, 'mb-2') . $content, 'generalbox p-3 mb-3');
+echo ui::card($content, 'aitutor-task');
 
-$listurl = new moodle_url('/local/aitutor/practice.php', ['courseid' => $course->id] +
-    ($taskpage === 0 ? [] : ['taskpage' => $taskpage]));
+$nexthint = json_encode(get_string('hint_next', 'local_aitutor'));
+local_aitutor_page_js(<<<JS
+// Hints one at a time: opening the list shows the first; a button shows the next.
+var hintButton = function(box) {
+    var button = box.querySelector('[data-aitutor-hint-next]');
+    if (!button) {
+        return;
+    }
+    var total = box.querySelectorAll('li').length;
+    var shown = box.querySelectorAll('li:not([hidden])').length;
+    if (shown >= total) {
+        button.remove();
+        return;
+    }
+    button.textContent = {$nexthint} + ' (' + (shown + 1) + '/' + total + ')';
+};
+document.addEventListener('click', function(e) {
+    var next = e.target.closest('[data-aitutor-hint-next]');
+    if (next) {
+        var hidden = next.closest('[data-aitutor-hints]').querySelector('li[hidden]');
+        if (hidden) {
+            hidden.hidden = false;
+            hidden.classList.add('is-new');
+        }
+        hintButton(next.closest('[data-aitutor-hints]'));
+        return;
+    }
+    var summary = e.target.closest('[data-aitutor-hints] > summary');
+    var box = summary && summary.parentElement;
+    if (!box || box.dataset.ready) {
+        return;
+    }
+    box.dataset.ready = '1';
+    var items = box.querySelectorAll('li');
+    items.forEach(function(li, i) {
+        li.hidden = i > 0;
+    });
+    if (items.length > 1) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-sm aitutor-btn-tonal';
+        button.setAttribute('data-aitutor-hint-next', '');
+        box.appendChild(button);
+        hintButton(box);
+    }
+});
+JS
+);
 
 // The Socratic dialogue. It stays visible after the final answer, but read-only.
 if ($tutorform) {
     [$sessionid, $turns, $complete] = store::tutor_session((int)$USER->id, $task->taskid);
-    // A chat: the tutor on the left, the learner on the right.
-    $bubble = function(string $who, string $text, bool $mine): string {
-        $style = 'max-width: 85%;' . ($mine ? ' margin-left: auto;' : '');
-        return html_writer::div(html_writer::div($who, 'small fw-bold font-weight-bold mb-1') .
-            html_writer::div(format_text($text, FORMAT_MARKDOWN), 'aitutor-turn'),
-            'p-2 mb-2 rounded border ' . ($mine ? 'border-primary' : 'bg-light'), ['style' => $style]);
+    // A chat: the tutor on the left with its avatar, the learner on the right.
+    $avatar = html_writer::span(ui::icon('i/grading'), 'aitutor-msg__avatar');
+    $bubble = function(string $who, string $text, bool $mine, string $status = '') use ($avatar): string {
+        return html_writer::div(
+            ($mine ? '' : $avatar) .
+            html_writer::div(
+                html_writer::div(html_writer::span($who) . $status, 'aitutor-msg__meta') .
+                html_writer::div(ui::rich($text), 'aitutor-msg__bubble aitutor-turn'),
+                'aitutor-msg__content'),
+            'aitutor-msg' . ($mine ? ' aitutor-msg--mine' : ''));
     };
     $dialogue = '';
     if ((string)($task->question ?? '') !== '') {
         $dialogue .= $bubble(get_string('tutorname', 'local_aitutor'), (string)$task->question, false);
     }
+    $colours = ['correct' => 'success', 'next_step' => 'primary', 'hint' => 'warning', 'limit_reached' => 'neutral'];
+    $icons = ['correct' => 't/check', 'next_step' => 't/right', 'hint' => 'i/info', 'limit_reached' => 'i/duration'];
     foreach ($turns as $turn) {
         if ($turn->role === 'learner') {
             $dialogue .= $bubble(get_string('you', 'local_aitutor'), (string)$turn->content, true);
@@ -276,31 +338,56 @@ if ($tutorform) {
         $status = (string)$turn->status;
         $label = get_string_manager()->string_exists('tutorstatus_' . $status, 'local_aitutor')
             ? get_string('tutorstatus_' . $status, 'local_aitutor') : s($status);
-        $colours = ['correct' => 'success', 'next_step' => 'primary', 'hint' => 'warning', 'limit_reached' => 'secondary'];
-        $badge = store::badge($label, $colours[$status] ?? 'secondary', 'ms-1 ml-1');
-        $dialogue .= $bubble(get_string('tutorname', 'local_aitutor') . ' ' . $badge, (string)$turn->content, false);
+        $dialogue .= $bubble(get_string('tutorname', 'local_aitutor'), (string)$turn->content, false,
+            ui::chip($label, $colours[$status] ?? 'neutral', $icons[$status] ?? ''));
     }
-    $panel = html_writer::tag('h4', get_string('tutorpanel', 'local_aitutor')) .
-        html_writer::div(get_string('tutorpanel_help', 'local_aitutor'), 'small text-muted mb-2') . $dialogue;
     $answered = store::counted_attempt((int)$USER->id, $task->taskid);
+    echo html_writer::start_div('aitutor-card aitutor-tutor', ['id' => 'aitutor-tutor']);
+    echo ui::head(get_string('tutorpanel', 'local_aitutor'), get_string('tutorpanel_help', 'local_aitutor'), 't/message');
+    echo html_writer::div($dialogue, 'aitutor-chat', ['role' => 'log', 'aria-live' => 'polite',
+        'aria-label' => get_string('tutorpanel', 'local_aitutor')]);
     // "Submit your final answer below" only while there is still a final answer to give.
     if ($complete && !$answered) {
-        $panel .= html_writer::div(get_string('tutordone', 'local_aitutor'), 'alert alert-info py-2');
+        echo html_writer::div(ui::icon('i/info') . html_writer::span(get_string('tutordone', 'local_aitutor')),
+            'aitutor-note aitutor-note--info mt-3');
     }
-    echo html_writer::start_div('generalbox box p-3 mb-3', ['id' => 'aitutor-tutor']);
-    echo $panel;
     if (!$answered) {
         $tutorform->set_data(['courseid' => $course->id, 'taskid' => $task->taskid, 'clientkey' => random_string(32),
             'message' => '']);
+        echo html_writer::start_div('aitutor-composer');
         $tutorform->display();
+        echo html_writer::end_div();
     }
     echo html_writer::end_div();
 
-    // Send a message in place: the dialogue panel is swapped without a reload. On any failure the form is
+    // Send a message in place: the learner's message shows at once with a typing indicator, and the dialogue
+    // panel is swapped without a reload. Enter sends, Shift+Enter starts a new line. On any failure the form is
     // posted normally; its client key makes the service call happen once.
     $sendingmessage = json_encode(get_string('tutorsending', 'local_aitutor'));
     local_aitutor_page_js(<<<JS
 var busy = false;
+var chatEnd = function() {
+    var chat = document.querySelector('#aitutor-tutor .aitutor-chat');
+    if (chat) {
+        chat.scrollTop = chat.scrollHeight;
+    }
+};
+chatEnd();
+document.addEventListener('keydown', function(e) {
+    var box = e.target;
+    if (!box.matches || !box.matches('form[data-aitutor="tutor"] textarea') || e.key !== 'Enter' || e.shiftKey ||
+            e.isComposing || e.keyCode === 229) {
+        return;
+    }
+    e.preventDefault();
+    if (box.value.trim() === '') {
+        return;
+    }
+    var send = box.form.querySelector('[type="submit"]');
+    if (send) {
+        send.click();
+    }
+});
 window.addEventListener('submit', function(e) {
     var form = e.target;
     if (!form || !form.matches || !form.matches('form[data-aitutor="tutor"]')) {
@@ -316,20 +403,41 @@ window.addEventListener('submit', function(e) {
     busy = true;
     var data = soft.formData(form, e.submitter);
     soft.buttons(form, true);
-    var note = document.createElement('div');
-    note.className = 'mt-2 text-muted';
-    note.setAttribute('role', 'status');
-    note.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>';
-    note.append({$sendingmessage});
-    form.appendChild(note);
+    var box = form.querySelector('textarea');
+    var chat = document.querySelector('#aitutor-tutor .aitutor-chat');
+    if (chat && box) {
+        var mine = document.createElement('div');
+        mine.className = 'aitutor-msg aitutor-msg--mine is-pending';
+        var bubble = document.createElement('div');
+        bubble.className = 'aitutor-msg__bubble';
+        bubble.textContent = box.value.trim();
+        mine.appendChild(bubble);
+        var typing = document.createElement('div');
+        typing.className = 'aitutor-msg';
+        var avatar = chat.querySelector('.aitutor-msg__avatar');
+        if (avatar) {
+            typing.appendChild(avatar.cloneNode(true));
+        }
+        var dots = document.createElement('div');
+        dots.className = 'aitutor-msg__bubble aitutor-typing';
+        dots.setAttribute('role', 'status');
+        dots.innerHTML = '<span></span><span></span><span></span><span class="visually-hidden sr-only"></span>';
+        dots.lastChild.textContent = {$sendingmessage};
+        typing.appendChild(dots);
+        chat.append(mine, typing);
+        box.value = '';
+        box.readOnly = true;
+        chatEnd();
+    }
     soft.load(form.action, {method: 'POST', body: data}).then(function(page) {
         if (!soft.swap(page.doc, '#aitutor-tutor')) {
             throw new Error('no dialogue');
         }
         soft.notices(page.doc);
-        var box = document.querySelector('#aitutor-tutor textarea');
-        if (box) {
-            box.focus();
+        chatEnd();
+        var input = document.querySelector('#aitutor-tutor textarea');
+        if (input) {
+            input.focus();
         }
         busy = false;
     }).catch(function() {
@@ -347,13 +455,14 @@ if (!$attempt) {
         'attemptkey' => random_string(24),
         'starttime' => time(),
     ]);
+    echo html_writer::start_div('aitutor-card aitutor-answer');
     if (($task->mode ?? '') === 'socratic') {
         // Two answer boxes on one page: say which one is graded.
-        echo html_writer::tag('h4', get_string('finalanswer', 'local_aitutor'));
-        echo html_writer::div(get_string('finalanswer_help', 'local_aitutor'), 'small text-muted mb-2');
+        echo ui::head(get_string('finalanswer', 'local_aitutor'), get_string('finalanswer_help', 'local_aitutor'),
+            'i/grades');
     }
     $form->display();
-    echo html_writer::div(html_writer::link($listurl, get_string('backtolist', 'local_aitutor')), 'mt-3');
+    echo html_writer::end_div();
 
     // Submit in place: the result replaces the main region without a reload, and the address becomes the
     // result page. If anything fails the form is posted normally; the attempt key is the same, so the
@@ -377,10 +486,11 @@ window.addEventListener('submit', function(e) {
     var data = soft.formData(form, e.submitter);
     soft.buttons(form, true);
     var note = document.createElement('div');
-    note.className = 'mt-2 text-muted';
+    note.className = 'aitutor-waiting';
     note.setAttribute('role', 'status');
-    note.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>';
-    note.append({$gradingmessage});
+    note.innerHTML = '<div class="aitutor-progress aitutor-progress--indeterminate" aria-hidden="true">' +
+        '<div class="aitutor-progress__bar"></div></div><span></span>';
+    note.lastChild.textContent = {$gradingmessage};
     form.appendChild(note);
     soft.load(form.action, {method: 'POST', body: data}).then(function(page) {
         if (!soft.swap(page.doc, '[role="main"]')) {
@@ -390,6 +500,11 @@ window.addEventListener('submit', function(e) {
         document.title = page.doc.title;
         if (page.redirected) {
             history.replaceState(null, '', page.url);
+        }
+        var result = document.getElementById('aitutor-result');
+        if (result) {
+            var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            result.scrollIntoView({behavior: still ? 'auto' : 'smooth', block: 'start'});
         }
     }).catch(function() {
         form.submit();
@@ -401,29 +516,35 @@ JS
     exit;
 }
 
-// Result.
-$box = html_writer::tag('h4', get_string('result', 'local_aitutor'));
-$box .= html_writer::div(get_string('youranswer', 'local_aitutor') . ': ' . html_writer::tag('strong', s($attempt->answer)));
+// Result: a state icon and title, the answer, the feedback and the change of mastery.
 $correct = $attempt->status === 'graded' && $attempt->correct;
 if ($attempt->status === 'graded') {
-    $type = $correct ? 'success' : 'danger';
-    $label = $correct ? get_string('correct', 'local_aitutor') : get_string('incorrect', 'local_aitutor');
-    $box .= html_writer::div($label, "alert alert-{$type} mt-2", ['role' => 'status']);
+    [$tone, $icon, $title] = $correct
+        ? ['success', 't/check', get_string('correct_title', 'local_aitutor')]
+        : ['danger', 'i/invalid', get_string('incorrect_title', 'local_aitutor')];
+    $info = '';
 } else {
-    $box .= html_writer::div(store::status_badge($attempt->status), 'mt-2');
-    $box .= html_writer::div(get_string('statusinfo_' . $attempt->status, 'local_aitutor'), 'small text-muted');
+    [$tone, $icon] = $attempt->status === 'rejected' ? ['danger', 'i/warning'] : ['warning', 'i/duration'];
+    $title = get_string_manager()->string_exists('status_' . $attempt->status, 'local_aitutor')
+        ? get_string('status_' . $attempt->status, 'local_aitutor') : s($attempt->status);
+    $info = html_writer::div(get_string('statusinfo_' . $attempt->status, 'local_aitutor'), 'aitutor-muted');
     if ($attempt->status === 'rejected' && (string)$attempt->error !== '') {
-        $box .= html_writer::div(s($attempt->error), 'small text-danger');
+        $info .= html_writer::div(s($attempt->error), 'text-danger small');
     }
 }
+$body = html_writer::tag('h3', $title, ['class' => 'aitutor-result__title']) .
+    html_writer::div(get_string('youranswer', 'local_aitutor') . ': ' .
+        html_writer::span(s($attempt->answer), 'aitutor-answer-value'), 'aitutor-result__answer') . $info;
 if ((string)$attempt->feedback !== '') {
-    $box .= html_writer::div(format_text($attempt->feedback, FORMAT_MARKDOWN), 'mt-2');
+    $body .= html_writer::div(ui::rich((string)$attempt->feedback), 'aitutor-result__feedback');
 }
+$box = html_writer::div(html_writer::span(ui::icon($icon), 'aitutor-result__icon') . html_writer::div($body,
+    'aitutor-result__body'), "aitutor-result aitutor-result--{$tone}", ['role' => 'status']);
 if ($mastery = store::mastery_change_html($attempt)) {
-    $box .= html_writer::tag('h5', get_string('newmastery', 'local_aitutor'), ['class' => 'mt-3']);
-    $box .= $mastery;
+    $box .= html_writer::div(html_writer::tag('h4', get_string('newmastery', 'local_aitutor'), ['class' => 'aitutor-label']) .
+        $mastery, 'aitutor-result__mastery');
 }
-echo $OUTPUT->box($box, 'generalbox p-3 mb-3');
+echo ui::card($box, 'aitutor-result-card', ['id' => 'aitutor-result']);
 
 // What next: among the approved tasks this learner has not answered (no graded or pending attempt; a
 // rejected one does not count), the one the active service ranker puts first for the new mastery.
@@ -444,21 +565,20 @@ if ($next) {
     $nexturl = new moodle_url('/local/aitutor/practice.php',
         ['courseid' => $course->id, 'taskid' => $next->taskid] +
         ($taskpage === 0 ? [] : ['taskpage' => $taskpage]));
-    $buttons[] = html_writer::link($nexturl, get_string('nexttask', 'local_aitutor'), ['class' => 'btn btn-primary']);
+    $buttons[] = ui::button($nexturl, get_string('nexttask', 'local_aitutor'), 'filled', 't/right');
 }
 if (!$counted) {
-    $buttons[] = html_writer::link($taskurl, get_string('tryagain', 'local_aitutor'),
-        ['class' => 'btn ' . ($next ? 'btn-secondary' : 'btn-primary')]);
+    $buttons[] = ui::button($taskurl, get_string('tryagain', 'local_aitutor'), $next ? 'outlined' : 'filled', 'i/reload');
 }
-$buttons[] = html_writer::link($listurl, get_string('backtolist', 'local_aitutor'), ['class' => 'btn btn-link']);
+$buttons[] = ui::button($listurl, get_string('backtolist', 'local_aitutor'), 'text');
+$actions = html_writer::div(implode('', $buttons), 'aitutor-actions');
 if (!$next) {
-    echo html_writer::div(get_string('nonexttask', 'local_aitutor'), 'text-muted mb-2');
-} else if ($nextreason !== '') {
-    echo html_writer::div(
-        html_writer::div(get_string('nextwhy', 'local_aitutor') . ' ' . store::socratic_badge($next->mode ?? 'practice') .
-            html_writer::tag('strong', s(shorten_text(format_string($next->prompt), 110)))) .
-        html_writer::div($nextreason, 'small mt-1'),
-        'border rounded p-2 mb-2');
+    echo ui::card(ui::empty_state('i/star', get_string('nonexttask', 'local_aitutor'), '', $actions));
+} else {
+    echo ui::card(
+        html_writer::div(ui::icon('i/star') . get_string('nextwhy', 'local_aitutor'), 'aitutor-overline') .
+        store::task_chips($next) .
+        html_writer::div(ui::preview((string)$next->prompt, 160), 'aitutor-rec__title') .
+        $nextreason . $actions, 'aitutor-card--tonal aitutor-next');
 }
-echo html_writer::div(implode(' ', $buttons), 'd-flex flex-wrap gap-2');
 echo $OUTPUT->footer();

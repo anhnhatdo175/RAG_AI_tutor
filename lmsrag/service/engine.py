@@ -1296,6 +1296,9 @@ class ServiceEngine:
             if response["status"] == "graded":
                 item_update = self._update_item_difficulty(connection, task_row, state_before,
                                                            float(response["score"]))
+        if item_update is not None:
+            # Moodle keeps a copy of the task: it shows the difficulty the system now works with.
+            response["difficulty_estimate"] = item_update["after"]
         self.database.add_decision(
             decision_id=str(uuid.uuid4()),
             learner_hash=learner_hash,

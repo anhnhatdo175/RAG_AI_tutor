@@ -14,7 +14,7 @@ node "Máy demo (Docker Desktop)" {
   node "deploy (docker compose)" {
     node "service\n(FastAPI + uvicorn, Python 3.11)\ncổng 8800 → 8000" as SVC {
       artifact "lmsrag.service\n(app, engine, models_v2)" as CODE
-      artifact "artifacts v2 (chỉ đọc):\ncorpus_chunks.jsonl (14.931 chunk)\nexercise_bank_v2.jsonl (3.956 bài)\nservice_v2.json, service_v2_bge.npz\nb3_ltr.txt (dự phòng adaptive_ltr)" as ART
+      artifact "artifacts v2 (chỉ đọc):\ncorpus_chunks.jsonl (14.931 chunk)\nexercise_bank_v2.jsonl (3.956 bài)\nservice_v2.json, service_v2_bge.npz" as ART
     }
     database "PostgreSQL 16\n(rag_ai_tutor: 10 bảng)" as SDB
   }

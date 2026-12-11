@@ -1,5 +1,11 @@
 {
- "note": "Mean rated difficulty level (human scale 1-5) of a generator's tasks per requested level 1-5. Written by python -m lmsrag.service.flow curves; read by the service's generation round.",
+ "note": "Mean rated difficulty level (raters' 1-5 rubric, human scale) of a generator's tasks per requested level 1-5, and that rating on the bank's levels. Written by python -m lmsrag.service.flow curves; read by the service's generation round.",
+ "rubric_to_bank": {
+  "intercept": 1.182,
+  "slope": 0.384,
+  "n": 75,
+  "fitted_on": "reports/tables/llm_v2/d_v2_instruments_items.csv: the P1-06 bank exercises of khan and gsm8k, mean of two raters; rating = intercept + slope x bank level"
+ },
  "curves": {
   "qwen3-32b": {
    "rated_level": [
@@ -8,6 +14,13 @@
     1.98,
     2.359,
     2.623
+   ],
+   "bank_level": [
+    1.352,
+    1.383,
+    2.078,
+    3.065,
+    3.753
    ],
    "n": [
     111,
@@ -30,6 +43,13 @@
     1.867,
     2.003,
     2.139
+   ],
+   "bank_level": [
+    1.076,
+    1.43,
+    1.784,
+    2.138,
+    2.492
    ],
    "source": "configs/sim.yaml class_groups.generators.observed: rated = 1.459 + 0.136 x requested level (d_difficulty_eval, 100 tasks, mean of two raters)"
   }

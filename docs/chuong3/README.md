@@ -27,7 +27,7 @@ java -jar plantuml.jar -charset UTF-8 -tpng -Sdpi=150 -o img/so_do 0*.puml 1*.pu
 
 ## Ảnh giao diện
 
-`img/p3-06/`: 11 ảnh luồng giáo viên và học sinh trên Moodle, chụp lại ngày 03/12 với dịch vụ v2. Chú thích đề xuất ở `img/p3-06/README.md`.
+`img/p3-06/`: 17 ảnh chụp ngày 11/12 với giao diện tiếng Việt và dịch vụ v2: cài đặt, tài liệu API, vòng sinh theo lớp và duyệt bài, trang học sinh (luyện tập, gợi ý, kết quả, Socratic, hồ sơ, người học mới), tổng quan lớp, phân quyền, điện thoại. Chú thích đề xuất và mục tương ứng (3.2–3.4) ở `img/p3-06/README.md`.
 
 ## Kiểm thử
 

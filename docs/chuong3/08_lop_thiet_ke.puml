@@ -10,7 +10,8 @@ class ServiceEngine {
   + learner_identity(external_id): (hash, runtime_id)
   + recommend(user_id, skill_tag, k)
   + rank_tasks(user_id, task_ids, k)
-  + generate(teacher_id, course_id, skill_tag, difficulty, count, mode)
+  + plan_round(course_id, skill_tag, user_ids, tasks_per_group)
+  + run_round(teacher_id, course_id, skill_tag, user_ids, mode, tasks_per_group)
   + review(task_id, action, edit)
   + get_task(task_id)
   + submit(user_id, task_id, answer, idempotency_key, rt_ms)
@@ -34,7 +35,7 @@ class ServingParams {
   + alpha = 0,1
   + lo = 0,5 ; hi = 0,8 ; target = 0,7
   + coef (hiệu chỉnh p̂ theo bài)
-  + priors, popularity
+  + priors
   + prior(skill_tag): float
   + load(path): ServingParams
 }

@@ -41,6 +41,15 @@ Every parameter here is configuration. The flow values come from the simulation 
 - ``qwen3-8b``: the line fitted on the human difficulty sheet (``configs/sim.yaml``, generator ``observed``; the curve
   C6b simulated).
 
+**Two scales** (fixed 11/12/2026). A rating is on the raters' 1-5 rubric, which is absolute (steps, abstraction, for
+a middle-school learner); the bank's levels 1-5 are quintiles of the corpus. A level-5 bank exercise rates only about
+3.1 on the rubric, so a rated level is not a bank level. Until 11/12/2026 the service read the rating as a bank level,
+which put every task of qwen3-32b near level 2 and kept the generator out of reach of the upper levels. The rating is
+now put on bank levels through the line of the bank exercises the P1-06 raters scored (``rubric_scale``: Khan and
+GSM8K, the sources of the bank; rating = intercept + slope x level), stored in the curve file as ``rubric_to_bank``.
+The table also gives two other readings of the same curve, as a sensitivity check: the judge's own line on those bank
+exercises, and the judge's rating of the very reference exercise each C3 task rewrote.
+
 The service reads the curve of its own ``GENERATION_MODEL``. When that model has no curve, rounds generate nothing
 and the bank serves every group: a generator's curve must be measured before it is used.
 """
@@ -66,7 +75,9 @@ ITEM_K_MIN = 0.3
 LEVELS = (1, 2, 3, 4, 5)
 D_CLIP = (0.02, 0.98)    # models_v2.E_CLIP: d* and a task's estimate stay inside it
 CURVES_PATH = Path(__file__).resolve().parents[1] / "data" / "service" / "generator_curves.json"
-JUDGE_TO_HUMAN_SHEET = "reports/tables/llm_v2/d_v2_instruments_items.csv"
+JUDGE_TO_HUMAN_SHEET = "reports/tables/llm_v2/d_v2_instruments_items.csv"  # also holds the P1-06 bank ratings
+RUBRIC_SOURCES = ("khan", "gsm8k")   # the exercise bank's sources (the P1-06 sample also has MATH, not in the bank)
+IDENTITY_SCALE = (0.0, 1.0)          # ratings already on bank levels (tests)
 
 
 def _logit(p: float) -> float:
@@ -102,25 +113,40 @@ def level_to_difficulty(level: float, medians: Sequence[float]) -> float:
     return float(np.interp(float(level), np.array(LEVELS, dtype=float), np.asarray(medians, dtype=float)))
 
 
+def rubric_to_level(rating: float, scale: Sequence[float]) -> float:
+    """Bank level of a rating on the raters' rubric: the inverse of rating = intercept + slope x level (``scale``),
+    clipped to levels 1..5."""
+    intercept, slope = (float(value) for value in scale)
+    if slope <= 0:
+        raise ValueError("the rubric must rise with the bank level (slope > 0)")
+    return float(min(max((float(rating) - intercept) / slope, LEVELS[0]), LEVELS[-1]))
+
+
 # ---------------------------------------------------------------- the generator's curve
 @dataclass(frozen=True)
 class GeneratorCurve:
-    """Mean rated level of a generator's tasks per requested level, and both on the bank's difficulty scale."""
+    """Mean rated level of a generator's tasks per requested level, that rating on bank levels, and both on the bank's
+    difficulty scale."""
 
     model: str
-    rated_level: tuple[float, ...]   # per requested level 1..5
+    rated_level: tuple[float, ...]   # per requested level 1..5, on the raters' rubric
     requested: tuple[float, ...]     # difficulty the service asks for at each level (the level's bank median)
     expected: tuple[float, ...]      # difficulty the generator's tasks have on average at that level
+    bank_level: tuple[float, ...] = ()  # rated_level put on bank levels (``rubric_to_level``)
 
     @classmethod
-    def from_levels(cls, model: str, rated_level: Sequence[float], medians: Sequence[float]) -> "GeneratorCurve":
+    def from_levels(cls, model: str, rated_level: Sequence[float], medians: Sequence[float],
+                    scale: Sequence[float]) -> "GeneratorCurve":
+        """``scale``: (intercept, slope) of the rubric on bank levels (``rubric_to_bank`` of the curve file)."""
         if len(rated_level) != len(LEVELS) or len(medians) != len(LEVELS):
             raise ValueError("a curve has one rated level and one median per level 1..5")
+        bank_level = tuple(rubric_to_level(value, scale) for value in rated_level)
         return cls(
             model=model,
             rated_level=tuple(float(value) for value in rated_level),
             requested=tuple(float(value) for value in medians),
-            expected=tuple(level_to_difficulty(value, medians) for value in rated_level),
+            expected=tuple(level_to_difficulty(value, medians) for value in bank_level),
+            bank_level=bank_level,
         )
 
     def point(self, d_star: float, tolerance: float = CURVE_TOLERANCE,
@@ -171,9 +197,20 @@ def load_curves(path: Path = CURVES_PATH) -> dict[str, list[float]]:
     return curves
 
 
+def load_scale(path: Path = CURVES_PATH) -> tuple[float, float]:
+    """(intercept, slope) of the rubric on bank levels, ``rubric_to_bank`` of the curve file."""
+    path = Path(path)
+    entry = json.loads(path.read_text(encoding="utf-8")).get("rubric_to_bank")
+    if entry is None:  # a file written before 11/12/2026 read ratings as bank levels
+        raise ValueError(f"{path.name} has no rubric_to_bank: rebuild it with python -m lmsrag.service.flow curves")
+    return float(entry["intercept"]), float(entry["slope"])
+
+
 def curve_for(model: str, medians: Sequence[float], path: Path = CURVES_PATH) -> GeneratorCurve | None:
     levels = load_curves(path).get(model_key(model))
-    return None if levels is None else GeneratorCurve.from_levels(model_key(model), levels, medians)
+    if levels is None:
+        return None
+    return GeneratorCurve.from_levels(model_key(model), levels, medians, load_scale(path))
 
 
 # ---------------------------------------------------------------- d* and the item update
@@ -272,8 +309,28 @@ def judge_to_human(items_csv: Path) -> tuple[float, float]:
     return float(intercept), float(slope)
 
 
+def _bank_ratings(items_csv: Path, sources: Sequence[str] = RUBRIC_SOURCES):
+    """The P1-06 bank exercises of ``sources`` with their level, mean human rating and judge rating."""
+    import pandas as pd
+
+    items = pd.read_csv(items_csv)
+    rows = items[(items["check"] == "difficulty") & (items["kind"] == "bank") & items["source"].isin(sources)]
+    rows = rows.dropna(subset=["bank_level", "rater_1", "rater_2"]).copy()
+    rows["human"] = (rows["rater_1"].astype(float) + rows["rater_2"].astype(float)) / 2
+    return rows
+
+
+def rubric_scale(items_csv: Path, sources: Sequence[str] = RUBRIC_SOURCES) -> tuple[float, float, int]:
+    """(intercept, slope, n): the mean rating the P1-06 raters gave the bank exercises of ``sources``, on their bank
+    level. Inverted by ``rubric_to_level``."""
+    rows = _bank_ratings(items_csv, sources)
+    slope, intercept = np.polyfit(rows["bank_level"].astype(float), rows["human"], 1)
+    return float(intercept), float(slope), int(len(rows))
+
+
 def curve_rows(records_csv: Path, items_csv: Path, condition: str = "C3") -> tuple[list[dict[str, Any]], dict]:
-    """Per requested level: number of tasks and mean rated level (human scale) of ``condition``'s tasks."""
+    """Per requested level: number of tasks, mean rated level (human scale) of ``condition``'s tasks, and the judge's
+    mean rating of the tasks and of the reference exercises they rewrote (``yardstick_judge``)."""
     import pandas as pd
 
     intercept, slope = judge_to_human(items_csv)
@@ -287,9 +344,14 @@ def curve_rows(records_csv: Path, items_csv: Path, condition: str = "C3") -> tup
         if group.empty:
             raise ValueError(f"no rated {condition} task at requested level {level}")
         rows.append({"requested_level": level, "n": int(len(group)), "rated_level": round(float(group["human"].mean()), 3),
-                     "sd": round(float(group["human"].std(ddof=1)), 3)})
+                     "sd": round(float(group["human"].std(ddof=1)), 3),
+                     "judge": float(group["difficulty_judge"].mean()),
+                     "yardstick_judge": float(group["yardstick_judge"].mean())})
+    yard = rated.dropna(subset=["yardstick_judge"])
+    ref_slope, ref_intercept = np.polyfit(yard["requested_level"].astype(float), yard["yardstick_judge"].astype(float), 1)
     meta = {"judge_to_human": {"intercept": round(intercept, 3), "slope": round(slope, 3),
-                               "fitted_on": f"{JUDGE_TO_HUMAN_SHEET}: generated difficulty checks, mean of two raters"}}
+                               "fitted_on": f"{JUDGE_TO_HUMAN_SHEET}: generated difficulty checks, mean of two raters"},
+            "reference_line": (float(ref_intercept), float(ref_slope))}
     return rows, meta
 
 
@@ -299,14 +361,35 @@ def build_curves(records_csv: Path, items_csv: Path, sim_config: Path, out: Path
     import yaml
 
     rows, meta = curve_rows(records_csv, items_csv)
+    reference_line = meta.pop("reference_line")
+    scale_intercept, scale_slope, scale_n = rubric_scale(items_csv)
+    scale = (round(scale_intercept, 3), round(scale_slope, 3))
     observed = yaml.safe_load(Path(sim_config).read_text(encoding="utf-8"))["class_groups"]["generators"]["observed"]
+    sim_scale = observed.get("scale") or {}
+    if (sim_scale.get("intercept"), sim_scale.get("slope")) != scale:  # the simulation must read ratings the same way
+        raise ValueError(f"{Path(sim_config).name}: generators.observed.scale must be "
+                         f"{{intercept: {scale[0]}, slope: {scale[1]}}}, got {sim_scale or None}")
     small = [round(float(observed["intercept"]) + float(observed["slope"]) * level, 3) for level in LEVELS]
+    bank_rows = _bank_ratings(items_csv).dropna(subset=["judge_rating"])
+    judge_slope, judge_intercept = np.polyfit(bank_rows["bank_level"].astype(float),
+                                              bank_rows["judge_rating"].astype(float), 1)
+    for row in rows:  # the same curve on bank levels: the primary reading, then the two sensitivity readings
+        row["bank_level"] = round(rubric_to_level(row["rated_level"], scale), 3)
+        row["bank_level_judge"] = round(rubric_to_level(row["judge"], (judge_intercept, judge_slope)), 3)
+        row["bank_level_ref"] = round(rubric_to_level(row["judge"], reference_line), 3)
     payload = {
-        "note": "Mean rated difficulty level (human scale 1-5) of a generator's tasks per requested level 1-5. "
-                "Written by python -m lmsrag.service.flow curves; read by the service's generation round.",
+        "note": "Mean rated difficulty level (raters' 1-5 rubric, human scale) of a generator's tasks per requested "
+                "level 1-5, and that rating on the bank's levels. Written by python -m lmsrag.service.flow curves; "
+                "read by the service's generation round.",
+        "rubric_to_bank": {
+            "intercept": scale[0], "slope": scale[1], "n": scale_n,
+            "fitted_on": f"{JUDGE_TO_HUMAN_SHEET}: the P1-06 bank exercises of {' and '.join(RUBRIC_SOURCES)}, mean of "
+                         "two raters; rating = intercept + slope x bank level",
+        },
         "curves": {
             "qwen3-32b": {
                 "rated_level": [row["rated_level"] for row in rows],
+                "bank_level": [row["bank_level"] for row in rows],
                 "n": [row["n"] for row in rows],
                 "source": "H7 v2, condition C3 (practice and socratic), requested level = the reference exercise's "
                           "level; judge rating on the human scale",
@@ -314,6 +397,7 @@ def build_curves(records_csv: Path, items_csv: Path, sim_config: Path, out: Path
             },
             "qwen3-8b": {
                 "rated_level": small,
+                "bank_level": [round(rubric_to_level(value, scale), 3) for value in small],
                 "source": "configs/sim.yaml class_groups.generators.observed: rated = "
                           f"{observed['intercept']} + {observed['slope']} x requested level (d_difficulty_eval, "
                           "100 tasks, mean of two raters)",
@@ -325,9 +409,13 @@ def build_curves(records_csv: Path, items_csv: Path, sim_config: Path, out: Path
     if table is not None:
         frame = pd.DataFrame(rows).assign(model="qwen3-32b")
         frame = pd.concat([frame, pd.DataFrame({"requested_level": list(LEVELS), "rated_level": small,
+                                                "bank_level": payload["curves"]["qwen3-8b"]["bank_level"],
                                                 "model": "qwen3-8b"})], ignore_index=True)
+        frame["bank_level_identity"] = frame["rated_level"].clip(LEVELS[0], LEVELS[-1])  # the reading before the fix
+        frame["n"] = frame["n"].astype("Int64")
         table.parent.mkdir(parents=True, exist_ok=True)
-        frame[["model", "requested_level", "n", "rated_level", "sd"]].to_csv(table, index=False)
+        frame[["model", "requested_level", "n", "rated_level", "sd", "bank_level", "bank_level_judge",
+               "bank_level_ref", "bank_level_identity"]].to_csv(table, index=False)
     return out
 
 
@@ -343,7 +431,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     path = build_curves(args.records, args.items, args.sim_config, table=args.table)
     for key, entry in json.loads(path.read_text(encoding="utf-8"))["curves"].items():
-        print(f"{key}: rated level per requested level 1-5 = {entry['rated_level']}")
+        print(f"{key}: per requested level 1-5, rated {entry['rated_level']}, on bank levels {entry['bank_level']}")
     print(f"wrote {path} and {args.table}")
     return 0
 

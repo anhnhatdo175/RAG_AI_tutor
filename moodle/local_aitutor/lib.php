@@ -103,16 +103,13 @@ function local_aitutor_client_or_notify(): ?\local_aitutor\client {
  * @return string HTML
  */
 function local_aitutor_mastery_cell(float $mastery, int $attempts): string {
-    $colour = $mastery >= 0.8 ? 'success' : ($mastery < 0.4 ? 'danger' : 'warning');
-    $text = $attempts > 0 ? 'text-white' : 'text-dark';
-    if ($colour === 'warning') {
-        $text = 'text-dark';
-    }
-    // An unpractised skill reads the service's starting mastery (the skill prior): shown faded.
-    $style = $attempts > 0 ? '' : 'opacity: 0.45';
-    return html_writer::span(format_float($mastery, 2), "badge bg-{$colour} {$text}", ['style' => $style,
-        'title' => get_string('attemptscount', 'local_aitutor', $attempts)]) .
-        ($attempts > 0 ? html_writer::span(' ×' . $attempts, 'small text-muted') : '');
+    [$tone, $band] = \local_aitutor\output\ui::mastery_band($mastery);
+    // An unpractised skill reads the service's starting mastery (the skill prior): shown as an outline.
+    $class = $attempts > 0 ? "aitutor-heat aitutor-heat--{$tone}" : 'aitutor-heat aitutor-heat--prior';
+    $title = $attempts > 0 ? get_string($band, 'local_aitutor') . ' · ' . get_string('attemptscount', 'local_aitutor', $attempts)
+        : get_string('band_prior', 'local_aitutor');
+    return html_writer::span(format_float($mastery, 2) .
+        ($attempts > 0 ? html_writer::span('×' . $attempts, 'aitutor-heat__count') : ''), $class, ['title' => $title]);
 }
 
 /**

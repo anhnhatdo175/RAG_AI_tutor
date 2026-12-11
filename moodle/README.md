@@ -3,7 +3,7 @@
 Plugin `local_aitutor` nối Moodle với dịch vụ gia sư `lmsrag/service` (P3-05) qua REST. Moodle chỉ gọi HTTP tới dịch vụ. Đáp án (`answer_key`) và việc chấm bài nằm ở dịch vụ; khi giáo viên sửa bài chưa duyệt, đáp án được tải riêng để điền vào form nhưng không lưu trong Moodle hay gửi cho học sinh. Id người dùng và id khóa học được đổi thành bí danh HMAC trước khi gửi.
 
 ```
-Giáo viên ─ teacher.php ─┐                       ┌─ /skills, /rounds, /generate, /tasks/{id}/review, /tasks/{id}
+Giáo viên ─ teacher.php ─┐                       ┌─ /skills, /rounds, /tasks/{id}/review, /tasks/{id}
 Học sinh  ─ practice.php ┼─ classes/client.php ──┼─ /submit, /tutor, /tasks/rank
            ─ profile.php ┘    (\curl, Bearer)    ├─ /profile/{user_id}, /profiles
 Cron ─ task\sync_attempts ───────────────────────┴─ /sync
@@ -11,7 +11,7 @@ Cron ─ task\sync_attempts ─────────────────�
 
 Luồng bắt buộc (luồng của hệ thống, `lmsrag/service/flow.py`):
 
-1. **Vòng sinh** (mỗi buổi, cả lớp). Giáo viên chọn chủ đề (tải trực tiếp từ các kỹ năng có bài tập gốc trong kho ngữ liệu), chế độ và số bài mỗi nhóm, với mức khó *Theo dữ liệu lớp* (mặc định). Plugin gửi danh sách học sinh của khóa tới `/rounds`, và dịch vụ:
+1. **Vòng sinh** (mỗi buổi, cả lớp). Giáo viên chỉ chọn chủ đề (một kỹ năng có bài tập gốc trong kho ngữ liệu, lấy từ `/skills`), chế độ và số bài mỗi nhóm; giáo viên không chọn mức khó. Plugin gửi danh sách học sinh của khóa tới `/rounds`, và dịch vụ:
    - thêm các bài ngân hàng tự chấm được của kỹ năng (đáp án là một số) vào **kho của lớp** ở lần đầu; bài ngân hàng đã có đáp án nên không cần duyệt;
    - với mỗi học sinh, đếm số bài chưa làm trong kho có `p_hat` nằm trong vùng ZPD [0,5; 0,8]; học sinh có dưới 5 bài là *thiếu bài*;
    - xếp học sinh thiếu bài theo d* (độ khó mà `p_hat` = 0,7) và chia tối đa 3 nhóm;
@@ -20,15 +20,28 @@ Luồng bắt buộc (luồng của hệ thống, `lmsrag/service/flow.py`):
 3. **Vòng học** (mỗi lượt). Học sinh mở trang luyện tập. `/tasks/rank` xếp kho của lớp (ngân hàng và bài sinh đã duyệt) theo |p̂ − 0,7|, bỏ những bài học sinh đã làm ở khóa khác. Bài Socratic trả lời bằng chính tài liệu của bài, không truy xuất lại mỗi tin nhắn.
 4. `/submit` (hoặc `/sync` mỗi 15 phút) chấm ở dịch vụ, cập nhật mastery (EMA), và với bài sinh thì cập nhật độ khó của bài (Elo phía bài, k0 = 1,0, k_min = 0,3). Trang hiện đúng/sai, phản hồi và mastery trước/sau.
 
-Mức 1–5 vẫn chọn được để sinh một mức cho cả lớp qua `/generate`. Mức này không thuộc luồng chính, nhưng bài sinh ra vẫn bắt đầu từ độ khó kỳ vọng của đường cong. Danh mục `/skills` phản ánh kho ngữ liệu đang được service chạy; danh sách cài đặt plugin chỉ là gợi ý dự phòng nếu service không truy cập được.
+Plugin chỉ có một cách sinh bài là vòng sinh. Từ 11/12/2026 form sinh bài bỏ ô mức khó cố định (1–5, gọi `/generate`), ô Grade và danh sách kỹ năng gợi ý dự phòng trong cài đặt; chủ đề chỉ chọn được trong danh mục `/skills` của service, không gõ tự do. Không tải được danh mục thì trang giáo viên không hiện form và báo chưa sinh bài được. Vòng sinh cần service chạy mô hình v2 (`SERVICE_MODELS=v2`, mặc định). Endpoint `/generate` vẫn còn ở service cho pipeline v1 và kiểm thử, nhưng Moodle không gọi.
 
 Danh sách bài tập của giáo viên chia 10 bài mỗi trang; bộ lọc trạng thái (tất cả, chờ duyệt, đã duyệt, đã loại) được giữ khi chuyển trang, duyệt/sửa bài và sinh thêm bài. Danh sách này chỉ có bài sinh. Bài ngân hàng của kho lớp (mã bắt đầu bằng `bank-`) không cần duyệt nên không nằm trong danh sách; một dòng phía trên cho biết số bài đó. Học sinh thấy bài ngân hàng trong trang luyện tập, kèm nhãn *Ngân hàng*.
 
 Danh sách bài học viên cũng chia 10 bài mỗi trang. Tiến độ vẫn tính trên toàn bộ bài đã duyệt của khóa, và số trang được giữ khi mở bài rồi quay lại danh sách.
 
-Năm mức khó dùng tâm ngũ phân vị `[0.1, 0.3, 0.5, 0.7, 0.9]` của độ khó chuẩn hóa trong corpus v2. Mỗi mức có thể không có bài nguồn phù hợp với mọi kỹ năng; khi đó dịch vụ giữ bài ở **Cần duyệt** thay vì tạo nội dung không có căn cứ. Nếu trang sửa bài trống, hãy nhập đề và đáp án mới hoặc loại bài.
+Nhãn mức trên thẻ bài (1–5) là mức gần nhất trong các tâm ngũ phân vị `[0.1, 0.3, 0.5, 0.7, 0.9]` của độ khó chuẩn hóa trong corpus v2, tính từ độ khó mà hệ thống dùng: với bài sinh là độ khó ước lượng (khởi đầu từ đường cong của mô hình sinh, sau đó cập nhật theo bài làm), không phải mức được yêu cầu. Nhãn vùng ZPD (*Vừa sức*, *Hơi khó*, …) lấy nguyên từ service; plugin không tự tính. Bài sinh thất bại (LLM trả JSON hỏng, tự báo thiếu ngữ cảnh, để lộ đáp án trong gợi ý sau 3 lần thử, hoặc không còn bài gốc) được giữ ở **Cần duyệt** với đề trống thay vì tạo nội dung không có căn cứ; hãy nhập đề và đáp án mới hoặc loại bài.
 
 Các mục "nên có" đã làm: trang hồ sơ năng lực, giáo viên sửa hoặc loại bài trước khi giao, hiện lý do giao bài và nguồn trích dẫn, tác vụ định kỳ gửi bài làm quiz sang `/sync`.
+
+### Giao diện
+
+Các trang của plugin dùng các mẫu của Material Design 3 (Google): thẻ (card), chip, thanh tiến độ, nút phân đoạn để chuyển trang, danh sách có biểu tượng trạng thái, khung chat, trạng thái rỗng. Màu, bo góc và khoảng cách lấy từ token của theme: bộ token `--mds-*` của Moodle 5, hoặc biến Bootstrap ở Moodle 4.5. Nhờ vậy giao diện theo màu và phông của site, và có sẵn chế độ tối. Header, menu và footer vẫn là của Moodle. Mọi quy tắc trong `styles.css` chỉ áp dụng trong trang của plugin (`.path-local-aitutor`). Các khối giao diện dùng chung nằm ở `classes/output/ui.php`.
+
+Về trải nghiệm:
+
+- Trên mỗi trang có nút chuyển nhanh giữa *Luyện tập*, *Tiến bộ của tôi* (giáo viên: *Tổng quan lớp*) và *Bài tập*, không phải tìm trong menu *More*.
+- Gợi ý được mở từng cái một.
+- Trong khung chat Socratic, Enter để gửi, Shift+Enter để xuống dòng. Tin nhắn của học sinh hiện ngay, kèm hiệu ứng "gia sư đang trả lời".
+- Muốn loại bài thì phải xác nhận.
+- Công thức viết giữa hai dấu `$` (bài Khan) được MathJax hiển thị. Trong danh sách bài, công thức được đọc thành chữ thường.
+- Trạng thái luôn có đủ màu, icon và chữ. Khi người dùng bật chế độ giảm chuyển động, hiệu ứng được tắt.
 
 ### Các tầng của pipeline trong Moodle
 
@@ -73,7 +86,7 @@ Sau khi sửa plugin Moodle trong repo, chạy `.\moodle\dev.ps1 sync`. Wrapper 
 
 Moodle mở tại <http://localhost:8000>. Trong khóa **Toán – Demo**, chọn *More → AI tutor: tasks* để sinh/duyệt bài. Chỉ bài đã duyệt mới xuất hiện với học sinh.
 
-Lần chạy đầu, script tải `moodle-docker` về `D:\moodle-docker` và Moodle 5.3 về `D:\moodle-src`; đổi chỗ bằng biến `MOODLE_DOCKER_DIR`, `MOODLE_SRC`. Nó cũng đặt URL dịch vụ, token lấy từ `.env`, chuỗi băm và kỹ năng gợi ý cho plugin. Chuỗi băm chỉ đặt khi còn trống. Mật khẩu: `admin` / `test`, tài khoản demo `Demo#2026`.
+Lần chạy đầu, script tải `moodle-docker` về `D:\moodle-docker` và Moodle 5.3 về `D:\moodle-src`; đổi chỗ bằng biến `MOODLE_DOCKER_DIR`, `MOODLE_SRC`. Nó cũng đặt URL dịch vụ, token lấy từ `.env` và chuỗi băm cho plugin. Chuỗi băm chỉ đặt khi còn trống. Mật khẩu: `admin` / `test`, tài khoản demo `Demo#2026`.
 
 Mã Moodle được chép vào Docker volume `moodle-src-vol`, ghi trong `D:\moodle-docker\local.yml`, chứ không gắn thẳng từ ổ `D:`. Trên Docker Desktop cho Windows, gắn thẳng làm mỗi trang mất 25–30 giây; chạy từ volume chỉ khoảng 0,3 giây. Lần chép đầu mất khoảng 20 phút. Cũng vì thế, sửa plugin xong phải chạy `sync`. Xóa `local.yml` thì quay về cách gắn thẳng.
 
@@ -151,7 +164,6 @@ Moodle chạy tại <http://localhost:8000> (tài khoản `admin` / `test`). D�
    - **Service URL**: `http://host.docker.internal:8800` (container gọi sang dịch vụ trên máy host).
    - **Service token**: trùng `SERVICE_TOKEN` trong `.env` của dịch vụ.
    - **Pseudonym salt**: một chuỗi ngẫu nhiên dài, ví dụ lấy từ `openssl rand -hex 32`. Không đổi sau khi học sinh đã làm bài.
-   - **Suggested skills**: mỗi dòng một mã kỹ năng có trong ngân hàng bài của dịch vụ.
 3. (Tùy chọn) cài gói tiếng Việt: *Site administration → Language → Language packs → Tiếng Việt*. Plugin có sẵn `lang/vi`.
 
 Plugin gọi dịch vụ bằng `\curl` với `ignoresecurity`, vì `host.docker.internal` là địa chỉ nội bộ và cổng 8800 nằm ngoài danh sách cổng mặc định của Moodle. URL này chỉ admin đặt được.
@@ -169,7 +181,7 @@ Script tạo khóa **"Toán – Demo"** (`TOAN-DEMO`), giáo viên `gv.demo` và
 | Bước | Ai | Ở đâu | Kết quả mong đợi |
 | --- | --- | --- | --- |
 | 1 | `gv.demo` | Khóa Toán – Demo → *More → AI tutor: tasks* (`/local/aitutor/teacher.php?courseid=<id>`) | Form sinh bài |
-| 2 | `gv.demo` | Chọn kỹ năng, mức khó *Theo dữ liệu lớp*, số bài mỗi nhóm → *Generate* | Thông báo vòng sinh: số học sinh thiếu bài, từng nhóm sinh mấy bài hay dùng ngân hàng; kho lớp có bài ngân hàng; bài sinh (nếu có) ở *Draft* hoặc *Needs review*. Lớp chưa làm bài nào thì thường chưa sinh gì: d* của học sinh mới thấp hơn mức thấp nhất bộ sinh đạt được, nên ngân hàng phục vụ |
+| 2 | `gv.demo` | Chọn kỹ năng, chế độ, số bài mỗi nhóm → *Generate* | Thông báo vòng sinh: số học sinh thiếu bài, từng nhóm sinh mấy bài hay dùng ngân hàng; kho lớp có bài ngân hàng; bài sinh (nếu có) ở *Draft* hoặc *Needs review*. Lớp chưa làm bài nào thì thường chưa sinh gì: d* của học sinh mới thấp hơn mức thấp nhất bộ sinh đạt được, nên ngân hàng phục vụ |
 | 3 | `gv.demo` | Tự giải bài; nếu đáp án sai hoặc bài *Needs review* thì sửa ✎ trước, rồi bấm ✓ (*Approve*) | Trạng thái *Approved* |
 | 4 | `hs01` | *More → AI tutor: practice* | Danh sách bài đã duyệt |
 | 5 | `hs01` | *Start* → nhập câu trả lời → *Submit answer* | Đúng/sai, phản hồi, bảng mastery trước/sau |
@@ -179,7 +191,7 @@ Script tạo khóa **"Toán – Demo"** (`TOAN-DEMO`), giáo viên `gv.demo` và
 | 9 | `hs01` | Trang luyện tập sau vài bài | Mục *Gợi ý cho bạn* đổi thứ tự theo mastery mới |
 | 10 | `gv.demo` | *AI tutor: profile* (không chọn học sinh) | Bảng *Tổng quan lớp*: mastery mỗi học sinh × kỹ năng |
 
-Với mức cố định 1–5, dịch vụ tìm bài gốc trong khoảng ±0,10 quanh độ khó của mức. Kỹ năng có nhiều bài ngân hàng tự chấm được: `Percent-Of`, `Multiplication-Fractions`, `Unit-Rate`, `Mean`, `Percent-Discount`. Một vòng sinh có thể sinh tới 3 nhóm × số bài mỗi nhóm, nên hãy đặt *timeout* của plugin (mặc định 300 giây) đủ lâu, ví dụ 900 giây; nếu Moodle hết giờ chờ, bài vẫn nằm ở dịch vụ nhưng chưa về Moodle.
+Mỗi bài sinh cần một bài gốc của kỹ năng trong khoảng ±0,10 quanh mức yêu cầu; vòng sinh chỉ yêu cầu những mức có bài gốc. Kỹ năng có nhiều bài ngân hàng tự chấm được: `Percent-Of`, `Multiplication-Fractions`, `Unit-Rate`, `Mean`, `Percent-Discount`. Một vòng sinh có thể sinh tới 3 nhóm × số bài mỗi nhóm, nên hãy đặt *timeout* của plugin (mặc định 300 giây) đủ lâu, ví dụ 900 giây; nếu Moodle hết giờ chờ, bài vẫn nằm ở dịch vụ nhưng chưa về Moodle.
 
 Ở bước 3, giáo viên luôn phải tự kiểm tra đáp án. Khi chạy thử ngày 28/11/2026, `qwen3:8b` sinh đáp án sai ở cả 3 bài được kiểm tra tay (xem `reports/RESULTS.md`, dòng P3-06). Trang sửa bài điền sẵn đáp án từ endpoint chỉ dành cho thao tác duyệt; đáp án không lưu ở Moodle và không có trong API/giao diện học viên. Giáo viên có thể sửa đáp án; để trống thì dịch vụ giữ đáp án cũ.
 
@@ -204,7 +216,7 @@ bin/moodle-docker-compose exec webserver php admin/cli/scheduled_task.php --exec
 
 | File | Vai trò |
 | --- | --- |
-| `version.php`, `settings.php` | Phiên bản; cài đặt URL, token, chuỗi băm, timeout, kỹ năng gợi ý |
+| `version.php`, `settings.php` | Phiên bản; cài đặt URL, token, chuỗi băm, timeout |
 | `db/access.php` | `local/aitutor:manage` (giáo viên), `local/aitutor:practice` (học sinh) |
 | `db/install.xml`, `db/upgrade.php` | Bảng `local_aitutor_task` (bài của khóa, không có đáp án; chế độ, câu hỏi Socratic đầu, nguồn trích dẫn), `local_aitutor_attempt` (bài làm, khóa idempotency duy nhất), `local_aitutor_turn` (hội thoại Socratic) |
 | `db/tasks.php`, `classes/task/sync_attempts.php` | Tác vụ định kỳ gửi `/sync` |

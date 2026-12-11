@@ -261,6 +261,8 @@ class SubmitResponse(APIModel):
     feedback: str
     mastery_before: dict[str, float] | None = None
     mastery_after: dict[str, float] | None = None
+    # A generated task's difficulty estimate after this answer (item-side Elo); None for a bank exercise.
+    difficulty_estimate: float | None = None
 
 
 class ProfileResponse(APIModel):
@@ -309,6 +311,7 @@ class SyncResult(APIModel):
     feedback: str
     mastery_before: dict[str, float] | None = None
     mastery_after: dict[str, float] | None = None
+    difficulty_estimate: float | None = None
     error: str | None = None
 
 

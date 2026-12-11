@@ -44,7 +44,7 @@ class store {
      */
     public static function bank_badge(string $taskid): string {
         return self::is_bank($taskid)
-            ? self::badge(get_string('source_bank', 'local_aitutor'), 'secondary', 'me-1 mr-1') . ' '
+            ? output\ui::chip(get_string('source_bank', 'local_aitutor'), 'neutral')
             : '';
     }
 
@@ -88,16 +88,6 @@ class store {
     }
 
     /**
-     * Service difficulty for a level 1..5.
-     *
-     * @param int $level
-     * @return float
-     */
-    public static function difficulty_for_level(int $level): float {
-        return self::LEVELS[min(5, max(1, $level))];
-    }
-
-    /**
      * Nearest level 1..5 for a service difficulty.
      *
      * @param float $difficulty
@@ -114,7 +104,7 @@ class store {
     }
 
     /**
-     * Level label for a service difficulty, as in the generate form: "2 (medium)".
+     * Level label for a service difficulty: "2 (easy)".
      *
      * @param float $difficulty
      * @return string
@@ -134,7 +124,7 @@ class store {
     }
 
     /**
-     * Insert or update a task returned by /generate or /review.
+     * Insert or update a task returned by /rounds or /review.
      *
      * @param int $courseid
      * @param array $task public task from the service
@@ -149,7 +139,9 @@ class store {
         $fields = [
             'itemid' => (string)($task['item_id'] ?? ''),
             'skilltag' => (string)($task['skill_tag'] ?? ''),
-            'difficulty' => (float)($task['difficulty'] ?? 0),
+            // The difficulty the system works with: a generated task's estimate (the generator curve, then
+            // the answers), not the level it was asked for; a bank exercise has no estimate.
+            'difficulty' => (float)($task['difficulty_estimate'] ?? $task['difficulty'] ?? 0),
             'prompt' => (string)($task['prompt'] ?? ''),
             'hints' => json_encode(array_values($task['hints'] ?? []), JSON_UNESCAPED_UNICODE),
             'reason' => (string)($task['personalization_reason'] ?? ''),
@@ -236,6 +228,11 @@ class store {
         $attempt->error = isset($result['error']) ? (string)$result['error'] : null;
         $attempt->timemodified = time();
         $DB->update_record('local_aitutor_attempt', $attempt);
+        if (isset($result['difficulty_estimate'])) {
+            // The answer moved a generated task's difficulty estimate: keep the stored copy in step.
+            $DB->set_field('local_aitutor_task', 'difficulty', (float)$result['difficulty_estimate'],
+                ['taskid' => $attempt->taskid]);
+        }
         return $attempt;
     }
 
@@ -298,20 +295,21 @@ class store {
      * @return string HTML
      */
     public static function status_badge(string $status): string {
-        $classes = [
-            'approved' => 'success', 'graded' => 'success',
-            'draft' => 'secondary', 'pending' => 'secondary', 'processing' => 'info',
-            'needs_review' => 'warning', 'rejected' => 'danger',
+        // Colour, icon and words together: the state does not rest on colour alone.
+        $looks = [
+            'approved' => ['success', 't/check'], 'graded' => ['success', 't/check'],
+            'draft' => ['neutral', 'i/edit'], 'pending' => ['neutral', 'i/duration'],
+            'processing' => ['info', 'i/duration'], 'needs_review' => ['warning', 'i/warning'],
+            'rejected' => ['danger', 't/block'],
         ];
-        $colour = $classes[$status] ?? 'secondary';
+        [$tone, $icon] = $looks[$status] ?? ['neutral', ''];
         $label = get_string_manager()->string_exists('status_' . $status, 'local_aitutor')
             ? get_string('status_' . $status, 'local_aitutor') : s($status);
-        return self::badge($label, $colour);
+        return output\ui::chip($label, $tone, $icon);
     }
 
     /**
-     * A badge readable on every theme colour: dark text on the light colours, white on the others.
-     * Both class names are set, so it works with the Bootstrap 4 (Moodle 4.5) and Bootstrap 5 (Moodle 5) themes.
+     * A chip in a theme colour (see output\ui::chip); readable on every theme, light or dark.
      *
      * @param string $text already escaped HTML
      * @param string $colour success, danger, primary, secondary, warning, info, light
@@ -319,20 +317,35 @@ class store {
      * @return string HTML
      */
     public static function badge(string $text, string $colour, string $extra = ''): string {
-        $dark = in_array($colour, ['secondary', 'warning', 'info', 'light'], true) ? ' text-dark' : '';
-        return \html_writer::span($text, trim("badge bg-{$colour} badge-{$colour}{$dark} {$extra}"));
+        return output\ui::chip($text, $colour, '', $extra !== '' ? ['class' => $extra] : []);
     }
 
     /**
-     * Badge for a task's mode: practice or Socratic.
+     * Chip for a task's mode: practice or Socratic.
      *
      * @param string|null $mode
      * @return string HTML
      */
     public static function mode_badge(?string $mode): string {
         $socratic = $mode === 'socratic';
-        return \html_writer::span(get_string($socratic ? 'mode_socratic' : 'mode_practice', 'local_aitutor'),
-            'badge ' . ($socratic ? 'bg-info text-dark' : 'bg-light text-dark border'));
+        return output\ui::chip(get_string($socratic ? 'mode_socratic' : 'mode_practice', 'local_aitutor'),
+            $socratic ? 'info' : 'neutral', $socratic ? 't/message' : '');
+    }
+
+    /**
+     * Chips that describe a task: mode (when Socratic), bank source, skill and level.
+     *
+     * @param \stdClass $task
+     * @param bool $skill include the skill
+     * @return string HTML
+     */
+    public static function task_chips(\stdClass $task, bool $skill = true): string {
+        return output\ui::chips([
+            self::socratic_badge($task->mode ?? 'practice'),
+            self::bank_badge((string)$task->taskid),
+            $skill ? output\ui::chip(s($task->skilltag), 'neutral', 'i/competencies') : '',
+            output\ui::chip(self::level_label((float)$task->difficulty), 'neutral', 'i/chartbar'),
+        ]);
     }
 
     /**
@@ -353,8 +366,8 @@ class store {
             if (!$docids) {
                 return '';
             }
-            return \html_writer::div(get_string('sources', 'local_aitutor') . ': ' .
-                implode(', ', array_map(fn($id) => \html_writer::tag('code', s((string)$id)), $docids)));
+            return \html_writer::div(\html_writer::span(get_string('sources', 'local_aitutor'), 'aitutor-label') .
+                implode('', array_map(fn($id) => output\ui::chip(s((string)$id)), $docids)), 'aitutor-chips');
         }
         $labels = [];
         foreach ($citations as $citation) {
@@ -364,7 +377,9 @@ class store {
             }
             $labels[$label] = true;
         }
-        $html = \html_writer::div(get_string('sources', 'local_aitutor') . ': ' . implode('; ', array_keys($labels)));
+        $html = \html_writer::div(\html_writer::span(get_string('sources', 'local_aitutor'), 'aitutor-label') .
+            implode('', array_map(fn($label) => output\ui::chip($label), array_keys($labels))),
+            'aitutor-chips');
         if ($excerpts) {
             $items = '';
             foreach ($citations as $citation) {
@@ -373,48 +388,29 @@ class store {
                 if (!empty($citation['content_type'])) {
                     $head .= ' (' . s((string)$citation['content_type']) . ')';
                 }
-                $items .= \html_writer::tag('li', $head . \html_writer::div(s((string)($citation['text'] ?? '')),
-                    'text-muted small'));
+                // The excerpt is read as text (maths included), like a task in a list: Khan's TeX is hard to read raw.
+                $items .= \html_writer::tag('li', $head . \html_writer::div(
+                    output\ui::preview((string)($citation['text'] ?? ''), 600), 'aitutor-excerpt'));
             }
             $html .= \html_writer::tag('details', \html_writer::tag('summary', get_string('citationexcerpts',
-                'local_aitutor', count($citations))) . \html_writer::tag('ul', $items, ['class' => 'mb-0']),
-                ['class' => 'small']);
+                'local_aitutor', count($citations))) . \html_writer::tag('ul', $items, ['class' => 'aitutor-excerpts']),
+                ['class' => 'aitutor-details']);
         }
         return $html;
     }
 
     /**
-     * ZPD band of a ranked task. The service names it (v2: from the predicted success p_hat and the ZPD band
-     * [0.5, 0.8]); an older service without that field falls back to the v1 rule on delta.
+     * ZPD band of a ranked task, as the service names it (from the predicted success p_hat and the ZPD band
+     * [0.5, 0.8]): the plugin does not compute bands of its own.
      *
      * @param array $reason the reason of one /tasks/rank row
-     * @return string language string suffix: in, near, stretch, easy, hard
+     * @return string chip of the band; empty when the service named none
      */
-    public static function reason_band(array $reason): string {
+    public static function band_chip(array $reason): string {
+        $colours = ['in' => 'success', 'near' => 'primary', 'stretch' => 'warning', 'easy' => 'secondary',
+            'hard' => 'danger'];
         $band = (string)($reason['zpd_band'] ?? '');
-        if (in_array($band, ['in', 'near', 'stretch', 'easy', 'hard'], true)) {
-            return $band;
-        }
-        return self::zpd_band((float)($reason['delta'] ?? 0));
-    }
-
-    /**
-     * ZPD band of the v1 service, with the thresholds of zpd_score in its Layer 4 (Bảng 2.4).
-     *
-     * @param float $delta task difficulty minus learner mastery
-     * @return string language string suffix: in, near, stretch, easy, hard
-     */
-    public static function zpd_band(float $delta): string {
-        if ($delta >= 0.05 && $delta <= 0.30) {
-            return 'in';
-        }
-        if ($delta >= -0.10 && $delta < 0.05) {
-            return 'near';
-        }
-        if ($delta > 0.30 && $delta <= 0.50) {
-            return 'stretch';
-        }
-        return $delta < -0.10 ? 'easy' : 'hard';
+        return isset($colours[$band]) ? self::badge(get_string('zpd_' . $band, 'local_aitutor'), $colours[$band]) : '';
     }
 
     /**
@@ -426,9 +422,6 @@ class store {
     public static function rank_reason(array $ranked): string {
         $reason = $ranked['reason'] ?? [];
         $delta = (float)($reason['delta'] ?? 0);
-        $band = self::reason_band($reason);
-        $colours = ['in' => 'success', 'near' => 'primary', 'stretch' => 'warning', 'easy' => 'secondary',
-            'hard' => 'danger'];
         $text = get_string('rankreason', 'local_aitutor', (object)[
             'skill' => s((string)($ranked['skill_tag'] ?? '')),
             'mastery' => format_float((float)($reason['mastery'] ?? 0.5), 2),
@@ -436,11 +429,11 @@ class store {
             'delta' => sprintf('%+.2f', $delta),
             'phat' => round(100 * (float)($reason['p_hat'] ?? 0)) . '%',
         ]);
-        $html = self::badge(get_string('zpd_' . $band, 'local_aitutor'), $colours[$band], 'me-1 mr-1') . $text;
+        $html = self::band_chip($reason) . \html_writer::span($text);
         if (!empty($reason['cold_start'])) {
-            $html .= ' ' . \html_writer::span(get_string('rankcoldstart', 'local_aitutor'), 'text-muted');
+            $html .= \html_writer::span(get_string('rankcoldstart', 'local_aitutor'), 'aitutor-muted');
         }
-        return $html;
+        return \html_writer::div($html, 'aitutor-chips aitutor-reason');
     }
 
     /**
@@ -452,18 +445,15 @@ class store {
      */
     public static function rank_summary(array $ranked): string {
         $reason = $ranked['reason'] ?? [];
-        $band = self::reason_band($reason);
-        $colours = ['in' => 'success', 'near' => 'primary', 'stretch' => 'warning', 'easy' => 'secondary',
-            'hard' => 'danger'];
         $chance = get_string('chance', 'local_aitutor', round(100 * (float)($reason['p_hat'] ?? 0)) . '%');
         $detail = get_string('rankdetail', 'local_aitutor', (object)[
             'skill' => s((string)($ranked['skill_tag'] ?? '')),
             'mastery' => format_float((float)($reason['mastery'] ?? 0.5), 2),
             'difficulty' => format_float((float)($ranked['difficulty'] ?? 0), 2),
         ]);
-        return self::badge(get_string('zpd_' . $band, 'local_aitutor'), $colours[$band], 'me-1 mr-1') .
-            \html_writer::span($chance, 'fw-semibold font-weight-bold') . ' ' .
-            \html_writer::span('· ' . $detail, 'text-muted');
+        return \html_writer::div(self::band_chip($reason) .
+            \html_writer::span($chance, 'aitutor-chance') . \html_writer::span($detail, 'aitutor-muted'),
+            'aitutor-chips aitutor-reason');
     }
 
     /**
@@ -484,12 +474,12 @@ class store {
      */
     public static function result_badge(?\stdClass $attempt): string {
         if (!$attempt) {
-            return \html_writer::span(get_string('notstarted', 'local_aitutor'), 'text-muted');
+            return \html_writer::span(get_string('notstarted', 'local_aitutor'), 'aitutor-muted');
         }
         if ($attempt->status === 'graded') {
             return $attempt->correct
-                ? \html_writer::span(get_string('correct', 'local_aitutor'), 'badge bg-success badge-success')
-                : \html_writer::span(get_string('incorrect', 'local_aitutor'), 'badge bg-danger badge-danger');
+                ? output\ui::chip(get_string('correct', 'local_aitutor'), 'success', 't/check')
+                : output\ui::chip(get_string('incorrect', 'local_aitutor'), 'danger', 'i/invalid');
         }
         return self::status_badge($attempt->status);
     }
@@ -509,25 +499,29 @@ class store {
             $old = array_key_exists($skill, $before) ? max(0.0, min(1.0, (float)$before[$skill])) : $new;
             $kept = (int)round(100 * min($old, $new));
             $change = (int)round(100 * abs($new - $old));
-            $bars = \html_writer::div('', 'progress-bar bg-primary', ['style' => "width: {$kept}%"]);
+            $bars = \html_writer::div('', 'aitutor-progress__bar is-kept', ['style' => "width: {$kept}%"]);
             if ($change > 0) {
-                $bars .= \html_writer::div('', 'progress-bar ' . ($new >= $old ? 'bg-success' : 'bg-danger'),
+                $bars .= \html_writer::div('', 'aitutor-progress__bar ' . ($new >= $old ? 'is-gain' : 'is-loss'),
                     ['style' => "width: {$change}%"]);
             }
             $delta = $new - $old;
-            $text = format_float($old, 2) . ' → ' . format_float($new, 2);
+            $chip = '';
             if (abs($delta) >= 0.0005) {
-                $text .= ' ' . \html_writer::span(($delta > 0 ? '+' : '−') . format_float(abs($delta), 3),
-                    $delta > 0 ? 'text-success' : 'text-danger');
+                $chip = output\ui::chip(($delta > 0 ? '+' : '−') . format_float(abs($delta), 3),
+                    $delta > 0 ? 'success' : 'danger', $delta > 0 ? 'i/up' : 'i/down');
             }
             $label = get_string('masterychange', 'local_aitutor', (object)['skill' => $skill,
                 'before' => format_float($old, 2), 'after' => format_float($new, 2)]);
+            [$tone, $band] = output\ui::mastery_band($new);
             $html .= \html_writer::div(
-                \html_writer::div(\html_writer::tag('strong', s($skill)) . \html_writer::span($text, 'ms-2 ml-2'),
-                    'd-flex justify-content-between small mb-1') .
-                \html_writer::div($bars, 'progress', ['style' => 'height: 0.75rem', 'role' => 'img',
-                    'aria-label' => $label]),
-                'mb-2');
+                \html_writer::div(
+                    \html_writer::div(\html_writer::tag('strong', s($skill)) .
+                        output\ui::chip(get_string($band, 'local_aitutor'), $tone), 'aitutor-chips') .
+                    \html_writer::div(\html_writer::span(format_float($old, 2) . ' → ', 'aitutor-muted') .
+                        \html_writer::tag('strong', format_float($new, 2)) . $chip, 'aitutor-chips'),
+                    'aitutor-mastery__head') .
+                \html_writer::div($bars, 'aitutor-progress aitutor-progress--lg', ['role' => 'img', 'aria-label' => $label]),
+                'aitutor-mastery');
         }
         return $html;
     }
