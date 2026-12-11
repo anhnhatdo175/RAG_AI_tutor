@@ -188,13 +188,26 @@ Bảng `reports/tables/llm_v2/d_llm_h7.csv`, `d_llm_h7d.csv`, `d_llm_auto.csv` v
   giống thang của người.
 - Đường cong độ khó: hiệu chỉnh judge về thang người bằng 133 bài kiểm tra (người = 0,729 + 0,760 × judge). Trên 100
   bài của H7, đường cong theo judge đã hiệu chỉnh là 1,419 + 0,129 × mức yêu cầu, gần đường cong của người
-  (1,459 + 0,136 ×). Với qwen3-32b trên 870 bài practice, đường cong là 1,715 + 0,083 × mức yêu cầu, độ lệch
-  0,625. Mức trung bình ở mức yêu cầu 3/4/5 là 1,96/2,06/2,12, so với 1,86/2,02/2,13 của qwen3:8b theo người.
-  Mô hình lớn hơn vẫn sinh bài khoảng mức 2, bất kể mức yêu cầu.
+  (1,459 + 0,136 ×). Với qwen3-32b trên 870 bài practice (cả ba điều kiện, theo mức mục tiêu 3–5 của yêu cầu), đường
+  cong là 1,715 + 0,083 × mức yêu cầu, độ lệch 0,625. Mức trung bình ở mức yêu cầu 3/4/5 là 1,96/2,06/2,12, so với
+  1,86/2,02/2,13 của qwen3:8b theo người.
+- **Hai thang** (sửa 11/12/2026). Các con số trên là điểm trên phiếu chấm 1–5, một thang tuyệt đối (số bước, độ trừu
+  tượng). Mức 1–5 của hệ thống là ngũ phân vị trong kho. Bài có sẵn trong kho cũng chỉ được người chấm khoảng 1,6 ở mức
+  1 và 3,1 ở mức 5 (P1-06, 75 bài Khan và GSM8K: điểm = 1,182 + 0,384 × mức của kho). Bản trước của thẻ này viết "mô
+  hình lớn hơn vẫn sinh bài khoảng mức 2, bất kể mức yêu cầu"; câu đó so điểm chấm với mức của kho nên sai. Đổi sang
+  mức của kho, đường 870 bài ở trên cho 2,03 / 2,29 / 2,44 ở mức mục tiêu 3 / 4 / 5: khi chỉ ghi mức mục tiêu trong
+  prompt, bài vẫn dồn về khoảng mức 2–2,5 của kho.
 - Đường cong cho dịch vụ (`python -m lmsrag.service.flow curves`): dịch vụ hỏi theo kiểu C3, với độ khó của bài tham
   chiếu. Vì vậy đường cong đọc theo mức của bài tham chiếu (`requested_level`), trên 564 bài C3 của cả hai chế độ, với
-  cùng phép quy đổi judge → người (dựng lại từ `d_v2_instruments_items.csv`). Mức trung bình ở mức 1–5 là 1,70 / 1,71 /
-  1,98 / 2,36 / 2,62. Bảng `d_llm_generator_curve.csv`; dịch vụ đọc `lmsrag/data/service/generator_curves.json`.
+  cùng phép quy đổi judge → người (dựng lại từ `d_v2_instruments_items.csv`). Điểm trung bình ở mức 1–5 là 1,70 / 1,71 /
+  1,98 / 2,36 / 2,62; đổi sang mức của kho qua đường P1-06 là **1,35 / 1,38 / 2,08 / 3,07 / 3,75**. Khi viết lại một bài
+  gốc, bài sinh ra đi theo mức yêu cầu, nhưng ở mức 4–5 vẫn dễ hơn yêu cầu khoảng 1 mức. Hai cách đọc khác, để kiểm độ
+  nhạy: thang riêng của judge trên chính các bài P1-06 cho 1,00 / 1,00 / 1,44 / 3,51 / 4,95; so với bài gốc mà từng bài
+  C3 viết lại (cùng judge) cho 1,90 / 1,94 / 2,96 / 4,39 / 5,00. Ba cách khác nhau nhiều ở mức 1–3, nhưng cùng cho thấy
+  bài ở mức yêu cầu 4–5 nằm ở mức 3–5 của kho. Cách đọc cũ (coi điểm chấm là mức của kho, 2,36 / 2,62) làm dịch vụ
+  tưởng bộ sinh không với tới mức 4. Bảng `d_llm_generator_curve.csv` (cột `bank_level`, `bank_level_judge`,
+  `bank_level_ref`, `bank_level_identity`); dịch vụ đọc `lmsrag/data/service/generator_curves.json`, gồm cả đường
+  `rubric_to_bank`.
 
 **Độ hợp với người học** (thăm dò, chọn sau khi có kết quả). Các chỉ số tự động của P3-02 xét từng bài riêng lẻ,
 nên không đo được bài có đổi theo người học hay không. Tập `eval` hỏi mỗi kỹ năng và chế độ ở ba mức mastery (0,30;
@@ -243,8 +256,8 @@ bất kỳ bài nào trong ngân hàng của một kỹ năng, nên việc rà s
    Kỹ năng của bài Khan được gán theo cặp (template, dạng bài), nên mỗi dạng chấm 2 bài mẫu: 371 dạng. Bài GSM8K
    được gắn bằng luật chữ, nên chấm từng bài: 1.892 bài. Phạm vi là 80 kỹ năng chuẩn. Judge cho 65 dạng Khan và
    718 bài GSM8K là lệch.
-2. Claude đọc từng bài và ghi quyết định vào `lmsrag/data/mappings/bank_skill_review.csv` (632 dòng; `reviewer`
-   ghi `claude`, chờ Người 1 xác nhận):
+2. Claude đọc từng bài và soạn quyết định trong `lmsrag/data/mappings/bank_skill_review.csv` (632 dòng). Người 1
+   kiểm tra lại và xác nhận ngày 11/12/2026, nên cột `reviewer` ghi `nguoi1`:
    - Khan: xét cả 65 dạng bị judge chấm lệch và hai dạng của 21 cặp. Bỏ 21 dạng, giữ 46. Judge đúng ở khoảng một
      phần ba số dạng. Số còn lại, judge hiểu tên kỹ năng quá hẹp, hoặc đề gốc có hình nhưng bản chữ không còn hình.
    - GSM8K: xét hết các bài bị chấm lệch của Mean, Finding-Percents, Percent-Discount, Percent-Of, Probability và
@@ -292,7 +305,7 @@ còn `task_correct` chỉ đổi từ 0,812 lên 0,817. Rà soát chữa đượ
 khoảng cách `task_correct` với C1. Vẫn cùng một judge chấm cả bài sinh ra lẫn các cờ dùng để rà soát, nên mức giảm
 lệch kỹ năng có thể bị phóng đại. Bài tham chiếu mới đều là bài judge cho là đúng kỹ năng.
 
-Bốn câu còn mở, Người 1 giao Claude chọn (10/12/2026). Mỗi câu theo quyết định đã có trong phiếu rà soát bảng
+Bốn câu còn mở, Người 1 giao Claude chọn (10/12/2026), rồi kiểm tra lại và đồng ý (11/12/2026). Mỗi câu theo quyết định đã có trong phiếu rà soát bảng
 kỹ năng v1.1:
 - Unit-Rate là đơn giá, như phiếu D (xem mục 2 ở trên). Không đổi bài tham chiếu nào của `eval`, vì Unit-Rate không
   thuộc lượt `eval`.

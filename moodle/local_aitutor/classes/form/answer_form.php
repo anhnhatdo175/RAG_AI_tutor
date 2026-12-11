@@ -22,7 +22,8 @@ class answer_form extends \moodleform {
     protected function definition() {
         $mform = $this->_form;
         // practice.php finds the form by this attribute and submits it in place.
-        $mform->updateAttributes(['data-aitutor' => 'answer']);
+        // The label above the field (Moodle's full-width-labels), the button beside it (styles.css).
+        $mform->updateAttributes(['data-aitutor' => 'answer', 'class' => 'mform full-width-labels']);
         $mform->disable_form_change_checker();
 
         foreach (['courseid' => PARAM_INT, 'taskid' => PARAM_ALPHANUMEXT,
@@ -31,7 +32,9 @@ class answer_form extends \moodleform {
             $mform->setType($name, $type);
         }
 
-        $mform->addElement('text', 'answer', get_string('youranswer', 'local_aitutor'), ['size' => 40]);
+        $mform->addElement('text', 'answer', get_string('youranswer', 'local_aitutor'), ['size' => 40,
+            'placeholder' => get_string('answer_placeholder', 'local_aitutor'), 'autocomplete' => 'off',
+            'spellcheck' => 'false']);
         $mform->setType('answer', PARAM_RAW_TRIMMED);
         $mform->addRule('answer', null, 'required', null, 'client');
         $mform->addRule('answer', get_string('maximumchars', '', 2000), 'maxlength', 2000, 'client');

@@ -14,7 +14,6 @@ MOODLE_SRC=${MOODLE_SRC:-/d/moodle-src}
 MOODLE_BRANCH=${MOODLE_BRANCH:-MOODLE_503_STABLE}
 ADMIN_PASS=${ADMIN_PASS:-test}
 DEMO_PASS=${DEMO_PASS:-Demo#2026}
-DEFAULT_SKILLS=${DEFAULT_SKILLS:-$'Unit-Rate\nPercent-Of\nMultiplication-Fractions\nMean'}
 
 SERVICE_CONTAINER=deploy-service-1
 SRC_VOL=moodle-src-vol
@@ -202,10 +201,7 @@ configure_plugin() {
   if [ -z "$(mphp admin/cli/cfg.php --component=local_aitutor --name=idsalt 2>/dev/null | tr -d '\r\n')" ]; then
     mphp admin/cli/cfg.php --component=local_aitutor --name=idsalt --set="$(openssl rand -hex 32)"
   fi
-  if [ -z "$(mphp admin/cli/cfg.php --component=local_aitutor --name=skills 2>/dev/null | tr -d '\r\n')" ]; then
-    mphp admin/cli/cfg.php --component=local_aitutor --name=skills --set="$DEFAULT_SKILLS"
-  fi
-  ok "plugin settings: service URL, token from .env, salt, skills"
+  ok "plugin settings: service URL, token from .env, salt"
 }
 
 start_moodle() {

@@ -55,7 +55,7 @@ def test_plan_groups_is_the_simulations_gap_rule() -> None:
 
 
 def test_plan_requests_gate_merge_and_no_curve() -> None:
-    curve = flow.GeneratorCurve.from_levels("test", (1.7, 1.7, 2.0, 2.4, 2.6), MEDIANS)
+    curve = flow.GeneratorCurve.from_levels("test", (1.7, 1.7, 2.0, 2.4, 2.6), MEDIANS, flow.IDENTITY_SCALE)
     assert curve.expected[0] == pytest.approx(0.13 + 0.7 * 0.22)
     groups = [
         [{"id": "a", "d_star": 0.02, "available": 0}],                     # below every level: the bank serves it
@@ -85,7 +85,7 @@ def test_plan_requests_gate_merge_and_no_curve() -> None:
 def test_rounds_ask_only_for_levels_the_skill_can_be_seeded_at() -> None:
     """The generator rewrites a reference exercise near the requested difficulty, so a level without one is never
     asked for (Area-Rectangle: exercises at levels 1-2 only; a round asked for level 5 and every task failed)."""
-    curve = flow.GeneratorCurve.from_levels("test", (1.7, 1.7, 2.0, 2.4, 2.6), MEDIANS)
+    curve = flow.GeneratorCurve.from_levels("test", (1.7, 1.7, 2.0, 2.4, 2.6), MEDIANS, flow.IDENTITY_SCALE)
     assert flow.seed_template("khan:area_of_squares_and_rectangles:1:38#q") == "khan:area_of_squares_and_rectangles:1"
     assert flow.seed_template("khan:t1:0#q") == "khan:t1" and flow.seed_template("gsm8k:test:7#q") == "gsm8k:test:7"
     items = [(0.05, "khan:a:0:1#q"), (0.06, "khan:a:0:2#q"), (0.20, "khan:b:1:3#q"), (0.30, "gsm8k:train:1#q")]
@@ -118,13 +118,54 @@ def test_level_scale_and_model_keys() -> None:
         flow.level_medians([row for row in bank if row["difficulty_level"] != 4])
 
 
+def test_a_rating_is_put_on_bank_levels_before_it_becomes_a_difficulty() -> None:
+    """The raters' rubric is absolute, the bank's levels are quintiles: a level-5 bank exercise rates about 3.1."""
+    scale = (1.182, 0.384)
+    assert flow.rubric_to_level(1.182 + 0.384 * 3, scale) == pytest.approx(3.0)
+    assert flow.rubric_to_level(1.0, scale) == 1.0 and flow.rubric_to_level(4.5, scale) == 5.0  # clipped to 1..5
+    with pytest.raises(ValueError):
+        flow.rubric_to_level(2.0, (1.0, 0.0))
+    curve = flow.GeneratorCurve.from_levels("test", (1.7, 1.7, 2.0, 2.4, 2.6), MEDIANS, scale)
+    assert curve.bank_level[4] == pytest.approx((2.6 - 1.182) / 0.384)
+    assert curve.expected[4] == pytest.approx(flow.level_to_difficulty(curve.bank_level[4], MEDIANS))
+    # read as bank levels (the reading before 11/12/2026), the same ratings stay near level 2
+    same = flow.GeneratorCurve.from_levels("test", (1.7, 1.7, 2.0, 2.4, 2.6), MEDIANS, flow.IDENTITY_SCALE)
+    assert same.expected[4] < curve.expected[4]
+
+
 def test_repository_curves_cover_the_service_generators() -> None:
     raw = json.loads(flow.CURVES_PATH.read_text(encoding="utf-8"))
     assert set(raw["curves"]) >= {"qwen3-32b", "qwen3-8b"}
     for key in ("qwen/qwen3-32b", "qwen3:8b"):
         curve = flow.curve_for(key, MEDIANS)
         assert curve is not None and all(1.0 <= level <= 5.0 for level in curve.rated_level)
+        assert list(curve.bank_level) == pytest.approx(raw["curves"][flow.model_key(key)]["bank_level"], abs=1e-3)
     assert flow.curve_for("some/other-model", MEDIANS) is None
-    # H7 v2: qwen3-32b writes about level 2 whatever is asked, so the top levels are out of reach
+    # H7 v2 on bank levels: qwen3-32b rises with the request and reaches level 4's median, not level 5's
     curve = flow.curve_for("qwen/qwen3-32b", MEDIANS)
-    assert max(curve.expected) < MEDIANS[3] - flow.CURVE_TOLERANCE
+    assert list(curve.expected) == sorted(curve.expected)
+    assert curve.point(MEDIANS[3]) is not None and curve.point(MEDIANS[4]) is None
+
+
+def test_the_simulation_reads_ratings_on_the_services_scale() -> None:
+    import yaml
+
+    raw = json.loads(flow.CURVES_PATH.read_text(encoding="utf-8"))["rubric_to_bank"]
+    sim = yaml.safe_load((flow.config.REPO / "configs" / "sim.yaml").read_text(encoding="utf-8"))
+    scale = sim["class_groups"]["generators"]["observed"]["scale"]
+    assert (scale["intercept"], scale["slope"]) == (raw["intercept"], raw["slope"])
+    intercept, slope, n = flow.rubric_scale(flow.config.REPO / flow.JUDGE_TO_HUMAN_SHEET)
+    assert (round(intercept, 3), round(slope, 3), n) == (raw["intercept"], raw["slope"], raw["n"])
+
+
+def test_the_simulation_models_the_services_generator_with_its_curve() -> None:
+    import pandas as pd
+    import yaml
+
+    curves = json.loads(flow.CURVES_PATH.read_text(encoding="utf-8"))["curves"]
+    sim = yaml.safe_load((flow.config.REPO / "configs" / "sim.yaml").read_text(encoding="utf-8"))
+    spec = sim["class_groups"]["generators"]["qwen32b"]
+    assert spec["kind"] == "curve" and spec["bank_level"] == curves["qwen3-32b"]["bank_level"]
+    table = pd.read_csv(flow.config.REPO / "reports" / "tables" / "llm_v2" / "d_llm_generator_curve.csv")
+    sd = table[table["model"] == "qwen3-32b"].sort_values("requested_level")["sd"].round(3).tolist()
+    assert spec["sd"] == sd

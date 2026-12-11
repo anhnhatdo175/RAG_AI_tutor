@@ -101,6 +101,24 @@ def test_exact_keeps_the_request_and_observed_flattens_it(worlds):
     assert ex["g"].eq(0.02).all() and ex["s"].eq(0.05).all()
 
 
+def test_observed_with_a_scale_reads_the_rating_on_bank_levels():
+    """configs/sim.yaml since 11/12/2026: the mean rating is put on bank levels, the spread stays in bank levels."""
+    med = C.level_medians(_bank())
+    requested = np.repeat(C.grid_points(GRID), 4)
+    z = np.zeros_like(requested)
+    spec = {**GENERATORS["observed"], "scale": {"intercept": 1.182, "slope": 0.384}}
+    level = C.to_level(C.true_difficulty(requested, z, spec, med), med)
+    want = np.clip((1.459 + 0.136 * C.to_level(requested, med) - 1.182) / 0.384, 1.0, 5.0)
+    assert np.allclose(level, want)
+    # without the scale the rating is the bank level (C6 and C6b before the fix)
+    plain = C.to_level(C.true_difficulty(requested, z, GENERATORS["observed"], med), med)
+    assert np.allclose(plain, np.clip(1.459 + 0.136 * C.to_level(requested, med), 1.0, 5.0))
+    # the noise is added in bank levels, after the scale
+    shifted = C.to_level(C.true_difficulty(requested, z + 1.0, spec, med), med)
+    inside = (want + 0.716 < 5.0) & (want > 1.0)
+    assert np.allclose(shifted[inside], want[inside] + 0.716)
+
+
 def test_generated_items_leave_learners_and_mastery_reference_alone(worlds):
     _, w, aw = worlds
     e0, e1 = SimEnv(w, "flat", 6), SimEnv(aw, "flat", 6)
@@ -350,3 +368,80 @@ def test_load_reads_the_targets_from_a_table(tmp_path):
     assert list(w.skills.index) == ["S1", "S3"] and origin == str(csv) and len(b) == len(bank)
     ref = build_world(bank, _targets().loc[["S1", "S3"]], PARAMS, 2026)
     assert np.allclose(w.skills["mu"], ref.skills["mu"])
+
+
+def test_calibration_aims_the_first_turns_at_its_own_target(worlds):
+    _, _, aw = worlds
+    env, cands = SimEnv(aw, "zpd", 20, eta=(0.02, 0.08)), _bank_candidates(aw)
+    classes = [("S2", np.arange(10)), ("S1", np.arange(10, 20))]
+    model = C.LearnerModel(**PROPOSED)
+    C.simulate(env, {"kind": "bank", "calibration": {"turns": 4, "target": 0.5}}, 3, classes, cands, {}, model, CL)
+    calibrating, usual = ProposedPolicy(**{**PROPOSED, "target": 0.5}), ProposedPolicy(**PROPOSED)
+    for k, members in classes:
+        for u in members:
+            h = env.observe(u)
+            assert all((calibrating if t < 4 else usual).choose(h[:t], cands[k]) == h[t].item_id
+                       for t in range(len(h)))
+
+
+def test_no_calibration_turns_change_nothing(worlds):
+    _, _, aw = worlds
+    cl = {**CL, "item_elo": {"k0": 1.0, "k_min": 0.1}}
+    env, cands = SimEnv(aw, "info", 20, eta=(0.02, 0.08)), _bank_candidates(aw)
+    gen, model = {"exact": C.generated_ids(aw, "exact", GRID)}, C.LearnerModel(**PROPOSED)
+    classes = [("S2", np.arange(10)), ("S3", np.arange(10, 20))]
+    plain = C.simulate(env, FLOW, 2, classes, cands, gen, model, cl)
+    zero = C.simulate(env, {**FLOW, "calibration": {"turns": 0, "target": 0.5}}, 2, classes, cands, gen, model, cl)
+    for m in C.METRICS:
+        assert np.allclose(plain[m][:20], zero[m][:20])
+
+
+def test_late_metrics_count_only_the_late_turns(worlds):
+    _, _, aw = worlds
+    env, cands = SimEnv(aw, "flat", 20, eta=(0.02, 0.08)), _bank_candidates(aw)
+    classes, model = [("S1", np.arange(10))], C.LearnerModel(**PROPOSED)
+    whole = C.simulate(env, {"kind": "bank"}, 0, classes, cands, {}, model, {**CL, "late_from": 0})
+    assert np.allclose(whole["zpd_hit_late"][:10], whole["zpd_hit_rate"][:10])
+    late = C.simulate(env, {"kind": "bank"}, 0, classes, cands, {}, model, {**CL, "late_from": 8})
+    hist = [env.observe(u) for u in range(10)]
+    assert np.allclose(late["zpd_hit_rate"][:10], whole["zpd_hit_rate"][:10])   # same run, other window
+    assert np.all((late["p_error_late"][:10] >= 0) & (late["p_error_late"][:10] <= 1))
+    # 4 late turns of 12: the rate is a multiple of 1/4
+    assert np.allclose(late["zpd_hit_late"][:10] * 4, np.round(late["zpd_hit_late"][:10] * 4))
+    assert all(len(h) == CL["turns"] for h in hist)
+    with pytest.raises(ValueError, match="late_from"):
+        C.simulate(env, {"kind": "bank"}, 0, classes, cands, {}, model, {**CL, "late_from": CL["turns"]})
+
+
+def test_calibration_is_refused_where_the_system_does_not_choose():
+    with pytest.raises(ValueError, match="calibration"):
+        C.policy_options({"kind": "fixed", "calibration": {"turns": 5, "target": 0.5}}, CL)
+    with pytest.raises(ValueError, match="calibration"):
+        C.policy_options({"kind": "bank", "calibration": {"turns": 5, "target": 1.0}}, CL)
+    o = C.policy_options({"kind": "bank", "calibration": {"turns": 5, "target": 0.5}}, CL)
+    assert (o["cal_turns"], o["cal_target"]) == (5, 0.5)
+    assert C.policy_options({"kind": "bank"}, CL)["cal_turns"] == 0
+
+
+def test_the_calibration_section_runs_on_the_repository_config():
+    from lmsrag.datasets.build import REPO, load_config
+    cfg = load_config(REPO / "configs" / "sim.yaml")
+    cl = C.section(cfg, "class_calibration")
+    assert cl["item_elo"] == {"k0": 1.0, "k_min": 0.3} and cl["late_from"] == 10 < cl["turns"]
+    for name, pol in cl["policies"].items():
+        o = C.policy_options(pol, cl)
+        assert o["cal_turns"] <= cl["late_from"], name
+    assert all(a in cl["policies"] and b in cl["policies"] for a, b in cl["compare"])
+
+
+def test_a_curve_generator_follows_its_bank_levels():
+    medians = np.array([0.15, 0.4, 0.6, 0.7, 0.85])
+    spec = {"kind": "curve", "bank_level": [1.3, 1.4, 2.1, 3.0, 3.8], "sd": [0.0] * 5}
+    d = C.true_difficulty(medians, np.zeros(5), spec, medians)       # requests at the medians of levels 1..5
+    assert np.allclose(C.to_level(d, medians), spec["bank_level"])
+    mid = C.true_difficulty(np.array([0.65]), np.zeros(1), spec, medians)  # halfway between levels 3 and 4
+    assert C.to_level(mid, medians)[0] == pytest.approx(2.55)
+    noisy = C.true_difficulty(medians, np.ones(5), {**spec, "sd": [0.1, 0.1, 0.2, 0.2, 0.5]}, medians)
+    assert np.allclose(C.to_level(noisy, medians), [1.4, 1.5, 2.3, 3.2, 4.3])
+    with pytest.raises(ValueError, match="curve"):
+        C.true_difficulty(medians, np.zeros(5), {**spec, "sd": [0.1] * 4}, medians)

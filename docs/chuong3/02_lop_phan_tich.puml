@@ -28,7 +28,7 @@ class "Tài liệu chuẩn (chunk)" as Chunk {
 class "Nhiệm vụ" as Task {
   đề bài, gợi ý
   đáp án (chỉ lưu ở dịch vụ)
-  độ khó mục tiêu
+  độ khó ước lượng (cập nhật theo bài làm)
   chế độ: luyện tập / Socratic
   trạng thái
 }

@@ -51,15 +51,7 @@ def corpus_records() -> tuple[list[dict], list[dict]]:
 
 def params() -> M.ServingParams:
     return M.ServingParams(alpha=0.1, coef=COEF, lo=0.5, hi=0.8, target=0.7, priors={"Unit-Rate": 0.6},
-                           popularity={"t0": 50, "t1": 40, "t2": 30, "t3": 20}, data_seed=2026, files={},
-                           built_at="test")
-
-
-class LevelScorer:
-    """Stands in for the LightGBM model: closer difficulty level scores higher (feature 2 = level_gap)."""
-
-    def predict(self, features: np.ndarray) -> np.ndarray:
-        return -np.asarray(features)[:, 2]
+                           data_seed=2026, files={}, built_at="test")
 
 
 VOCAB = WORDS + ("student", "mastery", "unit", "level", "problem", "answer")
@@ -134,16 +126,11 @@ class NoStates:
         return None
 
 
-def v2_pipeline(state_store=None, retrieval: str = "adaptive_old") -> M.V2Pipeline:
+def v2_pipeline(state_store=None) -> M.V2Pipeline:
     state_store = state_store if state_store is not None else NoStates()
     content = M.V2Content(*corpus_records())
-    serving = params()
-    if retrieval == "adaptive_ltr":
-        retriever = M.LtrRetriever(content, serving.popularity, LevelScorer(), serving.data_seed)
-    else:
-        retriever = adaptive_old_retriever(content)
-    return M.V2Pipeline(state_store=state_store, content=content, params=serving, retriever=retriever,
-                        generator=FakeGenerator())
+    return M.V2Pipeline(state_store=state_store, content=content, params=params(),
+                        retriever=adaptive_old_retriever(content), generator=FakeGenerator())
 
 
 @pytest.fixture(scope="module")
@@ -151,13 +138,8 @@ def pipeline() -> M.V2Pipeline:
     return v2_pipeline()
 
 
-@pytest.fixture(scope="module")
-def ltr_pipeline() -> M.V2Pipeline:
-    return v2_pipeline(retrieval="adaptive_ltr")
-
-
 # ---------------------------------------------------------------- formulas
-def test_p_hat_band_fit_and_ltr_query_mastery() -> None:
+def test_p_hat_band_and_fit() -> None:
     # cold learner at 0.5 on an exercise of success 0.5: only the intercept and the se term remain
     assert M.calibrated_p_hat(0.5, 0, 0.5, COEF) == pytest.approx(1 / (1 + math.exp(-(0.9917 - 4.4278 * 0.5))))
     # the same mastery backed by more answers is predicted higher (se shrinks faster than log1p n grows)
@@ -168,10 +150,6 @@ def test_p_hat_band_fit_and_ltr_query_mastery() -> None:
     assert M.zpd_fit(0.7) == 1.0 and M.zpd_fit(0.0) == pytest.approx(0.0)
     bands = [M.zpd_band(p, 0.5, 0.8) for p in (0.2, 0.4, 0.5, 0.8, 0.85, 0.95)]
     assert bands == ["hard", "stretch", "in", "in", "near", "easy"]
-    for e in (0.1, 0.5, 0.9):
-        m = M.ltr_query_mastery(e)
-        logit = lambda p: math.log(p / (1 - p))  # noqa: E731
-        assert 1 / (1 + math.exp(-(logit(m) + logit(e)))) == pytest.approx(0.7)
 
 
 # ---------------------------------------------------------------- content, Layer 3, Layer 4
@@ -186,19 +164,6 @@ def test_content_shapes_for_the_engine(pipeline) -> None:
     assert sorted(item["skill_tag"] for item in multi) == ["Mean", "Unit-Rate"]
     assert {(item["subject"], item["grade"], item["mapping_status"]) for item in content.bank} == {
         ("Mathematics", "all", "mapped")}
-
-
-def test_ltr_retriever_orders_templates_first_and_drops_excluded_documents(ltr_pipeline) -> None:
-    retriever = ltr_pipeline.retriever
-    hits = retriever.retrieve("Unit-Rate", 0.5, 2, k=6)
-    chunks = [chunk for chunk, _ in hits]
-    templates = [chunk.split(":")[1] for chunk in chunks]
-    assert len(set(templates[:4])) == 4  # one chunk per template before any second one
-    assert all(chunk.endswith("#0") for chunk in chunks)  # worked examples only
-    excluded = retriever.retrieve("Unit-Rate", 0.5, 2, exclude_doc_ids={chunks[0].split("#")[0]}, k=6)
-    assert chunks[0] not in [chunk for chunk, _ in excluded]
-    assert retriever.retrieve("No-Such-Skill", 0.5, 2) == []
-    assert "mastery 0.5 on Unit Rate" in retriever.query("Unit-Rate", 0.5, 2)
 
 
 def test_adaptive_old_retriever_is_the_gold_formula_without_cf(pipeline) -> None:
@@ -229,6 +194,7 @@ def test_adaptive_old_retriever_is_the_gold_formula_without_cf(pipeline) -> None
     excluded = retriever.retrieve("Unit-Rate", 0.5, 3, exclude_doc_ids={first.split("#")[0]})
     assert first not in [chunk for chunk, _ in excluded] and len(excluded) == M.DOCUMENTS
     assert retriever.retrieve("No-Such-Skill", 0.5, 2) == []
+    assert "mastery 0.5 on Unit Rate" in retriever.query("Unit-Rate", 0.5, 2)  # the gold query form
     # a teacher's request reads like the gold query whose rule maps its mastery to the level
     from lmsrag.labels.rubric import target_level
     assert all(target_level(retriever.query_mastery(level, 0.5)) == level for level in (2, 3, 4, 5))
@@ -321,11 +287,12 @@ def test_feedback_starts_a_skill_from_its_prior() -> None:
 
 
 # ---------------------------------------------------------------- the service on v2
-RATED = (1.7, 1.7, 2.0, 2.4, 2.6)  # a generator that writes about level 2 whatever it is asked (as qwen3-32b)
+RATED = (1.7, 1.7, 2.0, 2.4, 2.6)  # bank levels: a generator that writes about level 2 whatever it is asked
 
 
 def fixed_curve(pipeline_: M.V2Pipeline, rated=RATED) -> flow.GeneratorCurve:
-    return flow.GeneratorCurve.from_levels("test", rated, flow.level_medians(pipeline_.recommender.exercise_bank))
+    return flow.GeneratorCurve.from_levels("test", rated, flow.level_medians(pipeline_.recommender.exercise_bank),
+                                           flow.IDENTITY_SCALE)
 
 
 @pytest.fixture
@@ -505,6 +472,8 @@ def test_answers_move_a_generated_tasks_difficulty_not_a_bank_exercises(v2_servi
     assert first["answers"] == 1
     assert first["difficulty_estimate"] == pytest.approx(flow.item_step(start, 0, 1.0, p_hat, COEF[2]))
     assert first["difficulty_estimate"] < start
+    # the answer carries the new estimate, so Moodle's copy of the task shows what the system now works with
+    assert answer.json()["difficulty_estimate"] == pytest.approx(first["difficulty_estimate"])
     # the same answer sent again (Moodle's retry) changes nothing
     client.post("/submit", headers=auth(), json={"user_id": "learner-0", "task_id": task["task_id"],
                                                  "answer": "42", "idempotency_key": "a1"})
@@ -518,6 +487,7 @@ def test_answers_move_a_generated_tasks_difficulty_not_a_bank_exercises(v2_servi
     assert second["answers"] == 2
     assert second["difficulty_estimate"] == pytest.approx(
         flow.item_step(first["difficulty_estimate"], 1, 0.0, p_hat, COEF[2]))
+    assert synced.json()["results"][0]["difficulty_estimate"] == pytest.approx(second["difficulty_estimate"])
 
     # a bank exercise keeps its difficulty; the learner's mastery still moves
     gold = pipeline.recommender.exercise_bank
@@ -525,6 +495,7 @@ def test_answers_move_a_generated_tasks_difficulty_not_a_bank_exercises(v2_servi
     graded = client.post("/submit", headers=auth(), json={"user_id": "learner-2", "task_id": bank_task["task_id"],
                                                            "answer": str(key), "idempotency_key": "b1"})
     assert graded.status_code == 200 and graded.json()["correct"] is True
+    assert graded.json()["difficulty_estimate"] is None
     after = client.get(f"/tasks/{bank_task['task_id']}", headers=auth()).json()["task"]
     assert after["answers"] == 0 and after["difficulty_estimate"] == pytest.approx(bank_task["difficulty"])
 
@@ -634,17 +605,12 @@ def test_build_writes_the_serving_file_and_the_service_refuses_changed_inputs(tm
     pd = pytest.importorskip("pandas")
     pytest.importorskip("pyarrow")
     pytest.importorskip("yaml")
-    lgb = pytest.importorskip("lightgbm")
     v2, tables = tmp_path / "v2", tmp_path / "tables"
     (v2 / "models").mkdir(parents=True)
     tables.mkdir()
     chunks, bank = corpus_records()
     (v2 / "corpus_chunks.jsonl").write_text("\n".join(json.dumps(c) for c in chunks), encoding="utf-8")
     (v2 / "exercise_bank_v2.jsonl").write_text("\n".join(json.dumps(b) for b in bank), encoding="utf-8")
-    rng = np.random.default_rng(0)
-    X, y = rng.random((60, 7)), rng.integers(0, 3, 60)
-    ranker = lgb.LGBMRanker(n_estimators=5, min_child_samples=2, verbose=-1).fit(X, y, group=[10] * 6)
-    ranker.booster_.save_model(str(v2 / "models" / "b3_ltr.txt"))
     (tables / M.CHOICES_TABLE).write_text(json.dumps({
         "ema": {"alpha": 0.1}, "ema_skill": {"fallback_alpha": 0.1}, "best_raw": "ema_skill",
         "item_coef(intercept,logitM,logit_e,log1p_n,se)": list(COEF)}), encoding="utf-8")
@@ -660,11 +626,11 @@ def test_build_writes_the_serving_file_and_the_service_refuses_changed_inputs(tm
     path = M.build(v2, tables, config.REPO / "configs" / "data.yaml", encoder=WordEncoder())
     frozen = json.loads(path.read_text(encoding="utf-8"))
     assert frozen["skill_prior"] == {"Mean": 1.0, "Unit-Rate": 0.5}  # canonical history rows only
-    assert frozen["template_popularity"] == {"t0": 2, "t1": 1, "t2": 1}  # history rows only
+    assert "template_popularity" not in frozen  # an LTR feature: the service has no LTR ranker
     assert frozen["mastery"]["alpha"] == 0.1 and frozen["zpd"] == {
         "lo": 0.5, "hi": 0.8, "target": 0.7, "p_hat_model": "ema_skill+item"}
-    assert frozen["retrieval"]["default"] == "adaptive_old" and frozen["retrieval"]["cf"] == "none"
-    assert set(frozen["files"]) == {"corpus", "bank", "ltr_model", "bge_vectors"}
+    assert frozen["retrieval"]["method"] == "adaptive_old" and frozen["retrieval"]["cf"] == "none"
+    assert set(frozen["files"]) == {"corpus", "bank", "bge_vectors"}  # no LTR model among the inputs
     with np.load(v2 / "models" / M.VECTORS_FILE) as data:
         assert list(data["chunk_ids"]) == sorted(c["chunk_id"] for c in chunks if c["content_type"] == "worked_example")
 
@@ -672,12 +638,6 @@ def test_build_writes_the_serving_file_and_the_service_refuses_changed_inputs(tm
                                          models=(WordEncoder(), OverlapReranker()))
     assert isinstance(loaded.retriever, M.AdaptiveOldRetriever)
     assert loaded.retriever.retrieve("Unit-Rate", 0.5, 2)
-    ltr = M.V2Pipeline.from_artifacts(state_store=None, directory=v2, generator=FakeGenerator(),
-                                      retrieval="adaptive_ltr")
-    assert isinstance(ltr.retriever.scorer, lgb.Booster)
-    assert ltr.retriever.retrieve("Unit-Rate", 0.5, 2)  # the real booster scores the features
-    with pytest.raises(ValueError, match="SERVICE_RETRIEVAL"):
-        M.V2Pipeline.from_artifacts(state_store=None, directory=v2, retrieval="bm25")
 
     with (v2 / "corpus_chunks.jsonl").open("a", encoding="utf-8") as handle:
         handle.write("\n")
@@ -691,25 +651,6 @@ def test_build_writes_the_serving_file_and_the_service_refuses_changed_inputs(tm
 
 # ---------------------------------------------------------------- the real artifacts
 REAL = config.ART / "v2"
-C3_RUN = REAL / "llm_runs" / "retrieval_adaptive_ltr.csv"
-REQUESTS = config.REPO / "lmsrag" / "data" / "llm_eval" / "requests_v1.jsonl"
-
-
-@pytest.mark.skipif(not ((REAL / "models" / M.SERVING_FILE).is_file() and C3_RUN.is_file() and REQUESTS.is_file()),
-                    reason="needs corpus v2, the P2-06 model, service_v2.json and the C3 retrieval run")
-def test_real_artifacts_reproduce_the_c3_retrieval_run() -> None:
-    pd = pytest.importorskip("pandas")
-    pytest.importorskip("lightgbm")
-    loaded = M.V2Pipeline.from_artifacts(state_store=None, generator=FakeGenerator(), retrieval="adaptive_ltr")
-    run = pd.read_csv(C3_RUN, dtype={"query_id": str, "chunk_id": str})
-    requests = [json.loads(line) for line in REQUESTS.read_text(encoding="utf-8").splitlines() if line.strip()]
-    for request in requests[:: max(1, len(requests) // 40)]:
-        want = run[run["query_id"] == request["request_id"]].sort_values("rank")["chunk_id"].tolist()
-        got = loaded.retriever.retrieve(request["skill_tag"], float(request["mastery"]), int(request["target_level"]),
-                                        k=len(want))
-        assert [chunk for chunk, _ in got] == want, request["request_id"]
-
-
 GOLD_RUN = REAL / "pool_runs" / "adaptive_old.csv"
 GOLD_QUERIES = config.REPO / "lmsrag" / "data" / "gold" / "queries_v1.csv"
 
@@ -720,7 +661,7 @@ def test_real_artifacts_reproduce_the_gold_adaptive_old_run() -> None:
     """The served retriever is the system scored on gold-v1 (its top 10 for a sample of gold queries)."""
     pd = pytest.importorskip("pandas")
     pytest.importorskip("sentence_transformers")
-    loaded = M.V2Pipeline.from_artifacts(state_store=None, generator=FakeGenerator(), retrieval="adaptive_old")
+    loaded = M.V2Pipeline.from_artifacts(state_store=None, generator=FakeGenerator())
     run = pd.read_csv(GOLD_RUN, dtype={"query_id": str, "chunk_id": str})
     queries = pd.read_csv(GOLD_QUERIES, dtype={"query_id": str})
     for q in queries.iloc[::9].itertuples():

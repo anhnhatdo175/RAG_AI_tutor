@@ -62,8 +62,18 @@ class_groups:
   generators:
     exact: {kind: exact}     # true difficulty = requested
     # qwen3:8b on the human difficulty sheet (d_difficulty_eval: 100 tasks, mean of two raters):
-    # rated level = 1.459 + 0.136 x requested level, residual sd 0.716
-    observed: {intercept: 1.459, slope: 0.136, resid_sd: 0.716}
+    # rated level = 1.459 + 0.136 x requested level on the raters' rubric, residual sd 0.716.
+    # scale, fixed 11/12/2026 (C6 and C6b rerun): the rubric is absolute and the bank's levels are quintiles, so the
+    # mean rating is put on bank levels through the P1-06 bank exercises (Khan, GSM8K, n = 75): rating = 1.182 + 0.384 x
+    # bank level (lmsrag.service.flow.rubric_scale; flow curves checks these two numbers). The spread stays 0.716 bank
+    # levels as before the fix: the bank's own exercises spread as much on the rubric (residual sd 0.732), so the
+    # ratings cannot tell how much of the 0.716 is the generator's.
+    observed: {intercept: 1.459, slope: 0.136, resid_sd: 0.716, scale: {intercept: 1.182, slope: 0.384}}
+    # qwen3-32b, the generator the service runs (H7 v2, C3 prompts), added 11/12/2026: mean bank level per requested
+    # level 1-5 = bank_level of lmsrag/data/service/generator_curves.json (judge ratings on the human scale, then on
+    # bank levels); spread = sd of those ratings per level (d_llm_generator_curve.csv; rubric points read as bank
+    # levels, as for observed). No human rated these tasks: the judge's own noise is in the sd
+    qwen32b: {kind: curve, bank_level: [1.352, 1.383, 2.078, 3.065, 3.753], sd: [0.399, 0.390, 0.551, 0.643, 0.688]}
   policies:
     fixed: {kind: fixed}                   # H6 baseline: random level-3 bank item
     bank: {kind: bank}                     # H6 proposed on classes: per learner from the bank, nothing generated
@@ -82,6 +92,7 @@ class_groups:
     individual_own: {kind: individual, pool: own, source: gen, generator: exact}
     group3_bank: {kind: groups, groups: 3, source: bank}
     group3_gen_observed: {kind: groups, groups: 3, source: gen, generator: observed}
+    group3_gen_qwen32b: {kind: groups, groups: 3, source: gen, generator: qwen32b}   # added 11/12/2026
   references:
     oracle_bank: {kind: oracle, source: bank}
     oracle_gen: {kind: oracle, source: gen, generator: exact}
@@ -95,6 +106,7 @@ class_groups:
     - [group3_gen, group3_bank]          # generated tasks against the nearest bank items
     - [group3_gen, bank]                 # against per-learner ranking of the whole bank
     - [group3_gen_observed, group3_gen]  # what the generator's difficulty error costs
+    - [group3_gen_qwen32b, group3_gen]   # the same for the service's generator (added 11/12/2026)
     - [bank, fixed]                      # H6's comparison, on classes
 # C6b exploratory flow experiment (lmsrag/sim/classes.py --section class_flow), set 10/12/2026 after C6 and before any
 # run; not pre-registered. Same world, classes, grid and generators as class_groups. (a) bank first, generate only for
@@ -132,6 +144,13 @@ class_flow:
     # the requested difficulty. Here the system knows the generator's mean curve (what H7d would measure)
     flow_gap_item_curve_observed: {kind: groups, groups: 3, source: gen, generator: observed, pool_bank: true,
                                    trigger: gap, item_update: generated, generator_curve: true}
+    # added 11/12/2026, after the runs above: the same with qwen3-32b, the generator the service runs. Nothing tuned
+    # (item_elo stays); descriptive. flow_gap_item_curve_qwen32b is the flow as the service runs it
+    group3_gen_qwen32b: {kind: groups, groups: 3, source: gen, generator: qwen32b}
+    flow_gap_item_qwen32b: {kind: groups, groups: 3, source: gen, generator: qwen32b, pool_bank: true, trigger: gap,
+                            item_update: generated}
+    flow_gap_item_curve_qwen32b: {kind: groups, groups: 3, source: gen, generator: qwen32b, pool_bank: true,
+                                  trigger: gap, item_update: generated, generator_curve: true}
   curve_tolerance: 0.10      # no request when no grid point's mean true difficulty is within 0.10 of d*
   references:
     oracle_gen: {kind: oracle, source: gen, generator: exact}
@@ -149,3 +168,42 @@ class_flow:
     - [flow_gap_item_s25, flow_gap_item]               # (c) a round every 25 turns, 25 tasks per group
     - [flow_gap_item_curve_observed, flow_gap_item_observed]  # (d) knowing the generator's curve
     - [flow_gap_item_curve_observed, bank]             # (d) is the flow then at least as good as no generation?
+    # qwen3-32b (added 11/12/2026)
+    - [flow_gap_item_qwen32b, bank]                    # the flow with qwen3-32b, curve unknown, against no generation
+    - [flow_gap_item_curve_qwen32b, flow_gap_item_qwen32b]  # (d) knowing qwen3-32b's curve
+    - [flow_gap_item_curve_qwen32b, bank]              # the service's flow against no generation
+    - [flow_gap_item_curve_qwen32b, flow_gap_item]     # against an exact generator
+    - [flow_gap_item_curve_qwen32b, flow_gap_item_curve_observed]  # qwen3-32b against qwen3:8b, both curves known
+# C6c exploratory calibration experiment (lmsrag/sim/classes.py --section class_calibration), set 11/12/2026 after
+# C6b and before any run; not pre-registered. A learner's first `turns` answers go to the task with p_hat nearest 0.5
+# (an answer there tells the most about theta), the rest to the task nearest 0.7 as before. Rule written before the
+# run, world 2026 only, nothing tuned: the primary comparison is flow_gap_item_cal5 - flow_gap_item, ZPD hit rate over
+# all 50 turns, paired by class. Calibration enters the flow only if that difference is above 0 (95% interval) under
+# all three learning rules; otherwise the flow stays as it is. Everything else is descriptive. zpd_hit_late and
+# p_error_late (turns 11-50) show whether a better theta_hat is what moves.
+class_calibration:
+  base: class_flow
+  output: c6c_calibration
+  late_from: 10              # the longest calibration tried, so the late turns follow every calibration
+  policies:
+    bank: {kind: bank}
+    bank_cal5: {kind: bank, calibration: {turns: 5, target: 0.5}}
+    flow_gap_item: {kind: groups, groups: 3, source: gen, generator: exact, pool_bank: true, trigger: gap,
+                    item_update: generated}
+    flow_gap_item_cal3: {kind: groups, groups: 3, source: gen, generator: exact, pool_bank: true, trigger: gap,
+                         item_update: generated, calibration: {turns: 3, target: 0.5}}
+    flow_gap_item_cal5: {kind: groups, groups: 3, source: gen, generator: exact, pool_bank: true, trigger: gap,
+                         item_update: generated, calibration: {turns: 5, target: 0.5}}
+    flow_gap_item_cal10: {kind: groups, groups: 3, source: gen, generator: exact, pool_bank: true, trigger: gap,
+                          item_update: generated, calibration: {turns: 10, target: 0.5}}
+    flow_gap_item_curve_observed: {kind: groups, groups: 3, source: gen, generator: observed, pool_bank: true,
+                                   trigger: gap, item_update: generated, generator_curve: true}
+    flow_gap_item_curve_observed_cal5: {kind: groups, groups: 3, source: gen, generator: observed, pool_bank: true,
+                                        trigger: gap, item_update: generated, generator_curve: true,
+                                        calibration: {turns: 5, target: 0.5}}
+  compare:
+    - [flow_gap_item_cal5, flow_gap_item]              # primary: one session of calibration in the flow
+    - [flow_gap_item_cal3, flow_gap_item]              # shorter
+    - [flow_gap_item_cal10, flow_gap_item]             # longer
+    - [bank_cal5, bank]                                # without generation
+    - [flow_gap_item_curve_observed_cal5, flow_gap_item_curve_observed]  # with qwen3:8b's error and its curve

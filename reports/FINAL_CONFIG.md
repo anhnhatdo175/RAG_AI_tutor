@@ -85,6 +85,10 @@ Tách lỗi trên 1.500 bản ghi `eval` mỗi điều kiện (`d_llm_records.cs
   cấu hình của tag. Sơ đồ Chương 3 (`docs/chuong3/*.puml`) và bảng test case đã sửa theo; ảnh PNG của sơ đồ, ảnh chụp
   giao diện và số đo latency P3-05 vẫn là của `adaptive_ltr`. Container chưa được dựng lại và chạy thử. Phần sinh bài
   (C3) với tài liệu `adaptive_old` chưa được đánh giá. Sinh bài và thứ tự bài (|p̂ − 0,7|) không đổi.
+- Đã đổi (11/12/2026): dịch vụ bỏ hẳn công tắc `SERVICE_RETRIEVAL=adaptive_ltr` và lớp `LtrRetriever`. `service_v2.json`
+  không còn cần `b3_ltr.txt` và bảng độ phổ biến template (đặc trưng của LTR); dựng lại ngày 11/12, vector BGE và mọi
+  tham số giữ nguyên. Truy xuất `adaptive_ltr` và lần chạy C3 vẫn tái lập được bằng mã thực nghiệm
+  (`lmsrag.retrieval.ltr`, `lmsrag.llm_eval`), không qua dịch vụ.
 - Lý do bỏ CF ở truy xuất (phân tích thăm dò 07/12, sau khi có gold): thêm thành phần CF 75 % của bản v1 vào
   `adaptive_old` làm NDCG@5 trên pool có nhãn giảm 0,045 [0,022; 0,073] (từ vựng, p Holm < 0,001) và 0,019–0,031
   (BGE). Khung ban đầu cũng đặt CF ở tầng 4, không ở tầng 3. Kết quả: `lmsrag/artifacts/v2/cf_gold_probe/`.

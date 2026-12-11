@@ -1,9 +1,9 @@
 @startuml 11_trang_thai_nhiem_vu
-' Mục 3.2–3.3: vòng đời của một nhiệm vụ sinh ra (bảng tasks; giáo viên duyệt trước khi giao).
+' Mục 3.2–3.3: vòng đời của một nhiệm vụ sinh ra trong vòng sinh (bảng tasks; giáo viên duyệt trước khi giao).
 !include _style.iuml
 
-[*] --> Draft : /generate, JSON hợp lệ
-[*] --> NeedsReview : /generate, JSON sai schema sau 3 lần\nhoặc thiếu tài liệu
+[*] --> Draft : vòng sinh (/rounds),\nbài qua mọi bước kiểm tra
+[*] --> NeedsReview : vòng sinh, sinh thất bại (đề trống):\nJSON sai hoặc lộ đáp án sau 3 lần,\nLLM báo thiếu ngữ cảnh, hết bài gốc
 state "draft" as Draft
 state "needs_review" as NeedsReview
 state "approved" as Approved : assignments.status = active\nhọc sinh thấy và nộp được

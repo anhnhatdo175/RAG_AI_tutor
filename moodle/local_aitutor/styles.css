@@ -1,11 +1,1288 @@
-/* local_aitutor: small layout rules the theme utilities do not cover. */
+/* local_aitutor: Material Design 3 patterns (cards, chips, linear progress, segmented buttons, lists, chat)
+   drawn with the theme's own tokens: the Moodle design system (--mds-*) in Moodle 5, Bootstrap variables
+   otherwise. The pages follow the site colours, font and dark mode. Every rule is scoped to the plugin. */
 
-/* Chat turns of the Socratic tutor: no blank line under the last paragraph of a message. */
-.aitutor-turn p:last-child {
-    margin-bottom: 0;
+.path-local-aitutor {
+    --at-primary: var(--mds-bg-interactive-primary-default, var(--bs-primary, var(--primary, #0f6cbf)));
+    --at-on-primary: #fff;
+    --at-primary-container: var(--mds-bg-feedback-primary-light, var(--bs-primary-bg-subtle, #e7f0f9));
+    --at-on-primary-container: var(--mds-text-feedback-primary, var(--bs-primary-text-emphasis, #062b4c));
+    --at-success: var(--mds-bg-feedback-success-default, var(--bs-success, var(--success, #357a32)));
+    --at-success-container: var(--mds-bg-feedback-success-light, var(--bs-success-bg-subtle, #ebf2ea));
+    --at-on-success-container: var(--mds-text-feedback-success, var(--bs-success-text-emphasis, #153114));
+    --at-danger: var(--mds-bg-feedback-danger-default, var(--bs-danger, var(--danger, #ca3120)));
+    --at-danger-container: var(--mds-bg-feedback-danger-light, var(--bs-danger-bg-subtle, #faeae9));
+    --at-on-danger-container: var(--mds-text-feedback-danger, var(--bs-danger-text-emphasis, #51140d));
+    --at-warning: var(--mds-bg-feedback-warning-default, var(--bs-warning, var(--warning, #f0ad4e)));
+    --at-warning-container: var(--mds-bg-feedback-warning-light, var(--bs-warning-bg-subtle, #fdf7ed));
+    --at-on-warning-container: var(--mds-text-feedback-warning, var(--bs-warning-text-emphasis, #60451f));
+    --at-info: var(--mds-bg-feedback-info-default, var(--bs-info, var(--info, #008196)));
+    --at-info-container: var(--mds-bg-feedback-info-light, var(--bs-info-bg-subtle, #e5f2f4));
+    --at-on-info-container: var(--mds-text-feedback-info, var(--bs-info-text-emphasis, #00343c));
+    --at-surface: var(--mds-bg-surface-default, #fff);
+    --at-surface-low: var(--mds-bg-surface-subtle, #f8f9fa);
+    --at-surface-high: var(--mds-bg-surface-strong, #e9ecef);
+    --at-on-surface: var(--mds-text-default, var(--bs-body-color, #1d2125));
+    --at-on-surface-variant: var(--mds-text-muted, #6a737b);
+    --at-outline: var(--mds-border-default, var(--bs-border-color, #dee2e6));
+    --at-outline-variant: var(--mds-border-subtle, #e9ecef);
+    --at-radius-sm: var(--mds-border-radius-md, .5rem);
+    --at-radius-md: var(--mds-border-radius-lg, .75rem);
+    --at-radius-lg: var(--mds-border-radius-xl, 1rem);
+    --at-elevation-1: 0 1px 2px rgba(0, 0, 0, .06), 0 1px 3px 1px rgba(0, 0, 0, .04);
+    --at-elevation-2: 0 1px 2px rgba(0, 0, 0, .08), 0 2px 6px 2px rgba(0, 0, 0, .06);
+    --at-ease: cubic-bezier(.2, 0, 0, 1);
 }
 
-/* The task prompt box: no blank line under its last paragraph either. */
-.aitutor-prompt p:last-child {
+/* Icons inside the plugin's components follow the text colour and size. */
+.path-local-aitutor .aitutor-icon {
+    margin: 0;
+    width: auto;
+    height: auto;
+    font-size: 1em;
+}
+.path-local-aitutor .aitutor-icon[class*="text-"] {
+    color: inherit !important;
+}
+.path-local-aitutor .aitutor-muted {
+    color: var(--at-on-surface-variant);
+}
+.path-local-aitutor .aitutor-label {
+    display: inline-block;
+    margin: 0 .25rem 0 0;
+    font-size: .75rem;
+    font-weight: 600;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: var(--at-on-surface-variant);
+}
+
+/* Page header: title, supporting line, and the segmented navigation between the plugin pages. */
+.aitutor-page {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem 1.5rem;
+    margin: 0 0 1.5rem;
+}
+.aitutor-page .aitutor-page__title {
+    margin: 0;
+}
+.aitutor-page__subtitle {
+    margin-top: .25rem;
+    color: var(--at-on-surface-variant);
+}
+.aitutor-segmented {
+    display: inline-flex;
+    border: 1px solid var(--at-outline);
+    border-radius: 999px;
+    overflow: hidden;
+    background: var(--at-surface);
+}
+.aitutor-segment {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+    min-height: 2.5rem;
+    padding: 0 1rem;
+    color: var(--at-on-surface);
+    font-size: .875rem;
+    font-weight: 500;
+    text-decoration: none !important;
+    white-space: nowrap;
+    transition: background-color .2s var(--at-ease);
+}
+.aitutor-segment + .aitutor-segment {
+    border-left: 1px solid var(--at-outline);
+}
+.aitutor-segment:hover,
+.aitutor-segment:focus {
+    color: var(--at-on-surface);
+    text-decoration: none;
+    background: color-mix(in srgb, var(--at-on-surface) 8%, transparent);
+}
+.aitutor-segment.is-selected {
+    background: var(--at-primary-container);
+    color: var(--at-on-primary-container);
+}
+.aitutor-back {
+    margin: -.75rem 0 .75rem -.75rem;
+}
+
+/* Cards. */
+.aitutor-card {
+    background: var(--at-surface);
+    color: var(--at-on-surface);
+    border: 1px solid var(--at-outline-variant);
+    border-radius: var(--at-radius-md);
+    box-shadow: var(--at-elevation-1);
+    padding: 1.25rem 1.5rem;
+    margin-bottom: 1rem;
+}
+.aitutor-card--tonal {
+    background: var(--at-primary-container);
+    color: var(--at-on-primary-container);
+    border-color: transparent;
+    box-shadow: none;
+}
+.aitutor-section {
+    margin: 0 0 1.5rem;
+}
+.aitutor-head {
+    display: flex;
+    align-items: flex-start;
+    gap: .75rem;
+    margin-bottom: .75rem;
+}
+.aitutor-head__icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 50%;
+    background: var(--at-primary-container);
+    color: var(--at-on-primary-container);
+}
+.aitutor-head__text {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.path-local-aitutor .aitutor-head__title {
+    margin: 0;
+    font-size: 1.125rem;
+    font-weight: 600;
+    line-height: 2.25rem;
+}
+.aitutor-head__subtitle {
+    margin-top: -.25rem;
+    font-size: .875rem;
+    color: var(--at-on-surface-variant);
+}
+.aitutor-head__trailing {
+    flex: none;
+    align-self: center;
+}
+.aitutor-overline {
+    display: flex;
+    align-items: center;
+    gap: .375rem;
+    margin-bottom: .5rem;
+    font-size: .75rem;
+    font-weight: 600;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+}
+
+/* Chips. */
+.aitutor-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .375rem;
+}
+.aitutor-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: .3rem;
+    min-height: 1.625rem;
+    padding: .125rem .625rem;
+    border: 1px solid var(--at-outline);
+    border-radius: var(--at-radius-sm);
+    background: var(--at-surface);
+    color: var(--at-on-surface);
+    font-size: .8125rem;
+    font-weight: 500;
+    line-height: 1.2;
+    vertical-align: middle;
+    white-space: nowrap;
+}
+.aitutor-chip--primary,
+.aitutor-chip--success,
+.aitutor-chip--danger,
+.aitutor-chip--warning,
+.aitutor-chip--info {
+    border-color: transparent;
+}
+.aitutor-chip--primary {
+    background: var(--at-primary-container);
+    color: var(--at-on-primary-container);
+}
+.aitutor-chip--success {
+    background: var(--at-success-container);
+    color: var(--at-on-success-container);
+}
+.aitutor-chip--danger {
+    background: var(--at-danger-container);
+    color: var(--at-on-danger-container);
+}
+.aitutor-chip--warning {
+    background: var(--at-warning-container);
+    color: var(--at-on-warning-container);
+}
+.aitutor-chip--info {
+    background: var(--at-info-container);
+    color: var(--at-on-info-container);
+}
+.aitutor-card--tonal .aitutor-chip--neutral {
+    background: transparent;
+    border-color: color-mix(in srgb, currentColor 30%, transparent);
+    color: inherit;
+}
+.aitutor-reason {
+    margin-top: .5rem;
+    font-size: .875rem;
+}
+.aitutor-chance {
+    font-weight: 600;
+}
+
+/* Buttons: Moodle's own, plus the M3 tonal style and an icon gap. */
+.path-local-aitutor .aitutor-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .5rem;
+}
+.path-local-aitutor .aitutor-btn-tonal {
+    background: var(--at-primary-container);
+    color: var(--at-on-primary-container);
+    border-color: transparent;
+}
+.path-local-aitutor .aitutor-btn-tonal:hover,
+.path-local-aitutor .aitutor-btn-tonal:focus {
+    background: color-mix(in srgb, var(--at-primary) 22%, var(--at-primary-container));
+    color: var(--at-on-primary-container);
+}
+.path-local-aitutor .aitutor-card--tonal .aitutor-btn-tonal {
+    background: var(--at-surface);
+}
+.path-local-aitutor .aitutor-btn-danger {
+    color: var(--at-danger);
+}
+.path-local-aitutor .aitutor-btn-danger:hover {
+    color: var(--at-danger);
+    background: var(--at-danger-container);
+    text-decoration: none;
+}
+.aitutor-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+    margin-top: 1rem;
+}
+
+/* Linear progress. */
+.aitutor-progress {
+    display: flex;
+    height: .375rem;
+    border-radius: 999px;
+    background: var(--at-surface-high);
+    overflow: hidden;
+}
+.aitutor-progress--lg {
+    height: .625rem;
+}
+.aitutor-progress__bar {
+    height: 100%;
+    background: var(--at-primary);
+    border-radius: 999px;
+    transition: width .6s var(--at-ease);
+}
+.aitutor-progress--success .aitutor-progress__bar {
+    background: var(--at-success);
+}
+.aitutor-progress--danger .aitutor-progress__bar {
+    background: var(--at-danger);
+}
+.aitutor-progress--warning .aitutor-progress__bar {
+    background: var(--at-warning);
+}
+.aitutor-progress--info .aitutor-progress__bar {
+    background: var(--at-info);
+}
+.aitutor-progress--neutral .aitutor-progress__bar {
+    background: var(--at-outline);
+}
+.aitutor-progress__bar.is-kept {
+    border-radius: 999px 0 0 999px;
+}
+.aitutor-progress__bar.is-gain {
+    background: var(--at-success);
+    border-radius: 0 999px 999px 0;
+    margin-left: 2px;
+}
+.aitutor-progress__bar.is-loss {
+    background: var(--at-danger);
+    border-radius: 0 999px 999px 0;
+    margin-left: 2px;
+}
+.aitutor-progress--indeterminate {
+    position: relative;
+}
+.aitutor-progress--indeterminate .aitutor-progress__bar {
+    position: absolute;
+    width: 40%;
+    animation: aitutor-indeterminate 1.6s var(--at-ease) infinite;
+}
+@keyframes aitutor-indeterminate {
+    from {
+        left: -40%;
+    }
+    to {
+        left: 100%;
+    }
+}
+.aitutor-waiting {
+    display: grid;
+    gap: .5rem;
+    margin-top: .75rem;
+    color: var(--at-on-surface-variant);
+    font-size: .875rem;
+}
+.aitutor-waiting--card {
+    grid-column: 1 / -1;
+    padding: 1rem;
+    border-radius: var(--at-radius-sm);
+    background: var(--at-primary-container);
+    color: var(--at-on-primary-container);
+}
+.aitutor-waiting__text {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+}
+.aitutor-waiting__clock {
+    font-variant-numeric: tabular-nums;
+}
+
+/* Stat tiles. */
+.aitutor-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    gap: .75rem;
+    margin-bottom: 1.5rem;
+}
+.aitutor-stat {
+    padding: 1rem 1.125rem;
+    border: 1px solid var(--at-outline-variant);
+    border-radius: var(--at-radius-md);
+    background: var(--at-surface);
+    box-shadow: var(--at-elevation-1);
+}
+.aitutor-stat__main {
+    display: flex;
+    align-items: center;
+    gap: .875rem;
+}
+.aitutor-stat__icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: var(--at-radius-md);
+    font-size: 1.125rem;
+}
+.aitutor-stat--primary .aitutor-stat__icon {
+    background: var(--at-primary-container);
+    color: var(--at-on-primary-container);
+}
+.aitutor-stat--success .aitutor-stat__icon {
+    background: var(--at-success-container);
+    color: var(--at-on-success-container);
+}
+.aitutor-stat--danger .aitutor-stat__icon {
+    background: var(--at-danger-container);
+    color: var(--at-on-danger-container);
+}
+.aitutor-stat--warning .aitutor-stat__icon {
+    background: var(--at-warning-container);
+    color: var(--at-on-warning-container);
+}
+.aitutor-stat--info .aitutor-stat__icon {
+    background: var(--at-info-container);
+    color: var(--at-on-info-container);
+}
+.aitutor-stat__value {
+    font-size: 1.625rem;
+    font-weight: 600;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+}
+.aitutor-stat__suffix {
+    margin-left: .25rem;
+    color: var(--at-on-surface-variant);
+    font-size: .9375rem;
+}
+.aitutor-stat__label {
+    color: var(--at-on-surface-variant);
+    font-size: .8125rem;
+}
+.aitutor-stat__progress {
+    margin-top: .875rem;
+}
+
+/* Recommendations: the next step first and wide, the alternatives side by side. */
+.aitutor-recs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .75rem;
+}
+.aitutor-recs .aitutor-card {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+}
+.aitutor-recs .aitutor-actions {
+    margin-top: auto;
+    padding-top: 1rem;
+}
+.aitutor-rec--top {
+    grid-column: 1 / -1;
+}
+.aitutor-rec__title {
+    margin: .625rem 0 0;
+    font-weight: 600;
+    line-height: 1.45;
+}
+.aitutor-rec--top .aitutor-rec__title {
+    font-size: 1.125rem;
+}
+
+/* Lists (M3 list items): a leading state icon, a body, trailing actions. */
+.aitutor-list {
+    list-style: none;
+    margin: .75rem 0;
+    padding: 0;
+    border: 1px solid var(--at-outline-variant);
+    border-radius: var(--at-radius-md);
+    background: var(--at-surface);
+    box-shadow: var(--at-elevation-1);
+    overflow: hidden;
+}
+.aitutor-list__item {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: .875rem 1.25rem;
+    transition: background-color .2s var(--at-ease);
+}
+.aitutor-list__item + .aitutor-list__item {
+    border-top: 1px solid var(--at-outline-variant);
+}
+.aitutor-list__item:hover {
+    background: color-mix(in srgb, var(--at-on-surface) 4%, transparent);
+}
+.aitutor-list__lead {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 50%;
+    background: var(--at-surface-high);
+    color: var(--at-on-surface-variant);
+    font-weight: 600;
+}
+.aitutor-list__lead--primary {
+    background: var(--at-primary-container);
+    color: var(--at-on-primary-container);
+}
+.aitutor-list__lead--success {
+    background: var(--at-success-container);
+    color: var(--at-on-success-container);
+}
+.aitutor-list__lead--danger {
+    background: var(--at-danger-container);
+    color: var(--at-on-danger-container);
+}
+.aitutor-list__lead--warning {
+    background: var(--at-warning-container);
+    color: var(--at-on-warning-container);
+}
+.aitutor-list__body {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.aitutor-list__title {
+    display: -webkit-box;
+    margin-bottom: .375rem;
+    overflow: hidden;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    line-height: 1.45;
+}
+.aitutor-list__trail {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: .75rem;
+}
+
+/* Notes and details. */
+.aitutor-note {
+    display: flex;
+    align-items: flex-start;
+    gap: .5rem;
+    padding: .625rem .875rem;
+    border-radius: var(--at-radius-sm);
+    background: var(--at-surface-low);
+    color: var(--at-on-surface-variant);
+    font-size: .875rem;
+}
+.aitutor-note .aitutor-icon {
+    margin-top: .2rem;
+}
+.aitutor-note--info {
+    background: var(--at-info-container);
+    color: var(--at-on-info-container);
+}
+.aitutor-note--warning {
+    background: var(--at-warning-container);
+    color: var(--at-on-warning-container);
+}
+.aitutor-details {
+    margin-top: .75rem;
+}
+.aitutor-details > summary,
+.aitutor-hints > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+    padding: .25rem .5rem;
+    margin-left: -.5rem;
+    border-radius: var(--at-radius-sm);
+    color: var(--at-primary);
+    font-size: .875rem;
+    font-weight: 500;
+    cursor: pointer;
+}
+.aitutor-details > summary:hover,
+.aitutor-hints > summary:hover {
+    background: color-mix(in srgb, var(--at-primary) 8%, transparent);
+}
+.aitutor-details__body {
+    padding: .5rem 0 0;
+    color: var(--at-on-surface-variant);
+    font-size: .875rem;
+}
+.aitutor-details--card > summary {
+    font-size: 1rem;
+}
+.aitutor-excerpts {
+    margin: .5rem 0 0;
+    padding-left: 1.25rem;
+}
+.aitutor-excerpt {
+    margin: .125rem 0 .5rem;
+    color: var(--at-on-surface-variant);
+    font-size: .8125rem;
+}
+
+/* The task. */
+.aitutor-prompt {
+    margin-top: .875rem;
+    font-size: 1.125rem;
+    line-height: 1.65;
+}
+.aitutor-prompt--sm {
+    font-size: 1rem;
+    margin-top: .625rem;
+}
+.aitutor-prompt p:last-child,
+.aitutor-turn p:last-child,
+.aitutor-result__feedback p:last-child {
     margin-bottom: 0;
+}
+.aitutor-hints {
+    margin-top: 1rem;
+    padding: .75rem 1rem;
+    border-radius: var(--at-radius-sm);
+    background: var(--at-warning-container);
+    color: var(--at-on-warning-container);
+}
+.aitutor-hints > summary {
+    color: inherit;
+}
+.aitutor-hints ol {
+    margin: .5rem 0 0;
+    padding-left: 1.5rem;
+}
+.aitutor-hints li {
+    margin-bottom: .375rem;
+}
+.aitutor-hints li.is-new {
+    animation: aitutor-appear .3s var(--at-ease);
+}
+.aitutor-hints [data-aitutor-hint-next] {
+    margin-top: .25rem;
+}
+
+/* Answer box: the label above a large field (Moodle's full-width-labels), the button beside it. */
+.aitutor-answer .mform {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: .75rem;
+}
+.aitutor-answer .mform > .fitem,
+.aitutor-composer .mform > .fitem,
+.aitutor-generate .mform > .fitem {
+    margin: 0;
+    margin-left: 0;
+    margin-right: 0;
+}
+.aitutor-answer .mform > .fitem {
+    flex: 1 1 18rem;
+    display: block;
+}
+.aitutor-answer .mform > .fitem.femptylabel {
+    flex: 0 0 auto;
+}
+.aitutor-answer .fitem > .col-md-3,
+.aitutor-answer .fitem > .col-md-9,
+.aitutor-generate .fitem > .col-md-3,
+.aitutor-generate .fitem > .col-md-9 {
+    padding-left: 0;
+    padding-right: 0;
+}
+.aitutor-answer .fitem > .col-md-3 {
+    padding-bottom: .375rem;
+    font-weight: 600;
+}
+.aitutor-answer .femptylabel > .col-md-3,
+.aitutor-generate .femptylabel > .col-md-3,
+.aitutor-answer .fdescription.required,
+.aitutor-composer .fdescription.required {
+    display: none;
+}
+.aitutor-answer input[name="answer"] {
+    width: 100%;
+    min-height: 3rem;
+    font-size: 1.125rem;
+    border-radius: var(--at-radius-sm);
+}
+.aitutor-answer input[type="submit"] {
+    min-height: 3rem;
+    padding-left: 1.5rem;
+    padding-right: 1.5rem;
+}
+.aitutor-answer-value {
+    display: inline-block;
+    padding: 0 .375rem;
+    border-radius: .25rem;
+    background: var(--at-surface-high);
+    color: var(--at-on-surface);
+    font-family: var(--bs-font-monospace, monospace);
+    font-weight: 600;
+}
+
+/* The Socratic chat. */
+.aitutor-chat {
+    display: flex;
+    flex-direction: column;
+    gap: .875rem;
+    max-height: min(60vh, 38rem);
+    padding: .25rem .125rem;
+    overflow-y: auto;
+}
+.aitutor-msg {
+    display: flex;
+    align-items: flex-end;
+    gap: .5rem;
+    max-width: min(85%, 44rem);
+    animation: aitutor-appear .25s var(--at-ease);
+}
+.aitutor-msg--mine {
+    margin-left: auto;
+    flex-direction: row-reverse;
+}
+.aitutor-msg__avatar {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 50%;
+    background: var(--at-primary-container);
+    color: var(--at-on-primary-container);
+    font-size: .875rem;
+}
+.aitutor-msg__content {
+    min-width: 0;
+}
+.aitutor-msg__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .375rem;
+    margin: 0 .25rem .25rem;
+    color: var(--at-on-surface-variant);
+    font-size: .75rem;
+}
+.aitutor-msg--mine .aitutor-msg__meta {
+    justify-content: flex-end;
+}
+.aitutor-msg__bubble {
+    padding: .625rem .875rem;
+    border-radius: 1.125rem 1.125rem 1.125rem .25rem;
+    background: var(--at-surface-high);
+    color: var(--at-on-surface);
+    overflow-wrap: anywhere;
+}
+.aitutor-msg--mine .aitutor-msg__bubble {
+    border-radius: 1.125rem 1.125rem .25rem 1.125rem;
+    background: var(--at-primary);
+    color: var(--at-on-primary);
+}
+.aitutor-msg.is-pending {
+    opacity: .7;
+}
+.aitutor-typing {
+    display: inline-flex;
+    gap: .25rem;
+    padding: .875rem 1rem;
+}
+.aitutor-typing > span:not(.visually-hidden):not(.sr-only) {
+    width: .5rem;
+    height: .5rem;
+    border-radius: 50%;
+    background: var(--at-on-surface-variant);
+    animation: aitutor-dot 1.2s infinite ease-in-out;
+}
+.aitutor-typing > span:nth-child(2) {
+    animation-delay: .15s;
+}
+.aitutor-typing > span:nth-child(3) {
+    animation-delay: .3s;
+}
+@keyframes aitutor-dot {
+    0%, 80%, 100% {
+        opacity: .3;
+        transform: translateY(0);
+    }
+    40% {
+        opacity: 1;
+        transform: translateY(-3px);
+    }
+}
+@keyframes aitutor-appear {
+    from {
+        opacity: 0;
+        transform: translateY(4px);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+/* Message composer: one rounded field and a send button on one line; the label is kept for screen readers. */
+.aitutor-composer {
+    margin-top: 1rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--at-outline-variant);
+}
+.aitutor-composer .mform {
+    display: flex;
+    align-items: flex-start;
+    gap: .5rem;
+}
+.aitutor-composer .mform > .fitem {
+    display: block;
+    flex: 1 1 auto;
+}
+.aitutor-composer .mform > .fitem.femptylabel {
+    flex: none;
+}
+.aitutor-composer .fitem > .col-md-3 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+.aitutor-composer .fitem > .col-md-9 {
+    width: 100%;
+    max-width: 100%;
+    padding: 0;
+}
+.aitutor-composer textarea {
+    width: 100%;
+    min-height: 2.75rem;
+    max-height: 10rem;
+    padding: .625rem 1.125rem;
+    border-radius: 1.375rem;
+    resize: none;
+    field-sizing: content;
+}
+.aitutor-composer input[type="submit"] {
+    min-height: 2.75rem;
+    padding: 0 1.25rem;
+    border-radius: 999px;
+}
+
+/* Result. */
+.aitutor-result {
+    display: flex;
+    align-items: flex-start;
+    gap: 1rem;
+}
+.aitutor-result__icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 3.5rem;
+    height: 3.5rem;
+    border-radius: 50%;
+    font-size: 1.5rem;
+    animation: aitutor-pop .4s var(--at-ease);
+}
+.aitutor-result--success .aitutor-result__icon {
+    background: var(--at-success-container);
+    color: var(--at-success);
+}
+.aitutor-result--danger .aitutor-result__icon {
+    background: var(--at-danger-container);
+    color: var(--at-danger);
+}
+.aitutor-result--warning .aitutor-result__icon {
+    background: var(--at-warning-container);
+    color: var(--at-on-warning-container);
+}
+.aitutor-result__body {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.path-local-aitutor .aitutor-result__title {
+    margin: 0 0 .25rem;
+    font-size: 1.375rem;
+    font-weight: 600;
+}
+.aitutor-result--success .aitutor-result__title {
+    color: var(--at-success);
+}
+.aitutor-result--danger .aitutor-result__title {
+    color: var(--at-danger);
+}
+.aitutor-result__feedback {
+    margin-top: .75rem;
+    padding: .75rem 1rem;
+    border-radius: var(--at-radius-sm);
+    background: var(--at-surface-low);
+}
+.aitutor-result__mastery {
+    margin-top: 1.25rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--at-outline-variant);
+}
+.aitutor-mastery + .aitutor-mastery {
+    margin-top: .875rem;
+}
+.aitutor-mastery__head,
+.aitutor-skill__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+    margin-bottom: .5rem;
+}
+@keyframes aitutor-pop {
+    from {
+        transform: scale(.6);
+        opacity: 0;
+    }
+    to {
+        transform: none;
+        opacity: 1;
+    }
+}
+
+/* Empty states. */
+.aitutor-empty {
+    padding: 2rem 1rem;
+    text-align: center;
+    color: var(--at-on-surface-variant);
+}
+.aitutor-empty__icon {
+    display: grid;
+    place-items: center;
+    width: 4rem;
+    height: 4rem;
+    margin: 0 auto 1rem;
+    border-radius: 50%;
+    background: var(--at-primary-container);
+    color: var(--at-on-primary-container);
+    font-size: 1.5rem;
+}
+.aitutor-empty__title {
+    margin-bottom: .25rem;
+    color: var(--at-on-surface);
+    font-size: 1.125rem;
+    font-weight: 600;
+}
+.aitutor-empty .aitutor-actions {
+    justify-content: center;
+}
+
+/* Skills of the profile. */
+.aitutor-legend {
+    margin-bottom: 1rem;
+}
+.aitutor-skills {
+    display: grid;
+    gap: 1rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.aitutor-search {
+    position: relative;
+    max-width: 22rem;
+    margin: .25rem 0 1rem;
+}
+.aitutor-search .aitutor-icon {
+    position: absolute;
+    top: 50%;
+    left: .875rem;
+    transform: translateY(-50%);
+    color: var(--at-on-surface-variant);
+}
+.aitutor-search input {
+    padding-left: 2.5rem;
+    border-radius: 999px;
+}
+
+/* Tables (M3 data tables) and the class heatmap. */
+.aitutor-table-wrap {
+    overflow-x: auto;
+}
+.path-local-aitutor .aitutor-table {
+    margin: 0;
+}
+.path-local-aitutor .aitutor-table th {
+    color: var(--at-on-surface-variant);
+    font-size: .8125rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.path-local-aitutor .aitutor-table td {
+    vertical-align: middle;
+}
+.path-local-aitutor .aitutor-table .aitutor-table__total td {
+    font-weight: 600;
+    border-top: 2px solid var(--at-outline);
+}
+.aitutor-heatmap td:first-child {
+    position: sticky;
+    left: 0;
+    background: var(--at-surface);
+    white-space: nowrap;
+}
+/* A long skill tag (khan:multiplying_and_dividing_rational_expressions_3) wraps in its header, at the breaks
+   profile.php marks, instead of squeezing the learners' names. */
+.path-local-aitutor .aitutor-heatmap th:nth-child(n+3) {
+    max-width: 12rem;
+    white-space: normal;
+    overflow-wrap: normal;
+}
+.aitutor-heat {
+    display: inline-flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: .25rem;
+    min-width: 3.5rem;
+    padding: .25rem .5rem;
+    border-radius: var(--at-radius-sm);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+.aitutor-heat--success {
+    background: var(--at-success-container);
+    color: var(--at-on-success-container);
+}
+.aitutor-heat--warning {
+    background: var(--at-warning-container);
+    color: var(--at-on-warning-container);
+}
+.aitutor-heat--danger {
+    background: var(--at-danger-container);
+    color: var(--at-on-danger-container);
+}
+.aitutor-heat--prior {
+    border: 1px dashed var(--at-outline);
+    color: var(--at-on-surface-variant);
+    font-weight: 400;
+}
+.aitutor-heat__count {
+    font-size: .6875rem;
+    font-weight: 500;
+    opacity: .75;
+}
+.aitutor-person {
+    display: inline-flex;
+    align-items: center;
+    gap: .625rem;
+}
+.aitutor-person--lg {
+    margin: 0 0 1.25rem;
+}
+.aitutor-person img,
+.aitutor-person .userinitials {
+    margin: 0;
+}
+
+/* Teacher: the steps of the flow, the generate form in a grid, the review cards. */
+.aitutor-steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem 1.5rem;
+    margin: 0 0 1.25rem;
+    padding: 0;
+    list-style: none;
+    color: var(--at-on-surface-variant);
+    font-size: .875rem;
+}
+.aitutor-steps li {
+    display: flex;
+    flex: 1 1 14rem;
+    align-items: flex-start;
+    gap: .5rem;
+}
+.aitutor-steps__n {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 50%;
+    background: var(--at-primary);
+    color: var(--at-on-primary);
+    font-size: .75rem;
+    font-weight: 600;
+}
+.aitutor-generate .mform {
+    display: grid;
+    /* One row: the skill (wide), the mode, the tasks per group; the button below. */
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+    gap: 1rem 1.5rem;
+    align-items: start;
+}
+.aitutor-generate .mform > .fitem {
+    display: block;
+}
+.aitutor-generate .mform > .femptylabel,
+.aitutor-generate .mform > .fdescription {
+    grid-column: 1 / -1;
+}
+.aitutor-generate .fitem > .col-md-3 {
+    padding-bottom: .375rem;
+    font-weight: 600;
+}
+.aitutor-generate .mform > .fdescription {
+    margin: 0;
+    font-size: .8125rem;
+}
+.aitutor-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    margin: 0 0 1rem;
+}
+.aitutor-filter {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+    min-height: 2rem;
+    padding: 0 .875rem;
+    border: 1px solid var(--at-outline);
+    border-radius: var(--at-radius-sm);
+    color: var(--at-on-surface);
+    font-size: .875rem;
+    font-weight: 500;
+    text-decoration: none;
+}
+.aitutor-filter:hover,
+.aitutor-filter:focus {
+    color: var(--at-on-surface);
+    text-decoration: none;
+    background: color-mix(in srgb, var(--at-on-surface) 6%, transparent);
+}
+.aitutor-filter.is-selected {
+    border-color: transparent;
+    background: var(--at-primary-container);
+    color: var(--at-on-primary-container);
+}
+.aitutor-filter__count {
+    min-width: 1.375rem;
+    padding: 0 .375rem;
+    border-radius: 999px;
+    background: var(--at-surface-high);
+    color: var(--at-on-surface);
+    font-size: .75rem;
+    text-align: center;
+}
+.aitutor-filter__count.is-alert {
+    background: var(--at-warning);
+    color: #1d2125;
+}
+.aitutor-taskcard {
+    position: relative;
+    transition: opacity .2s var(--at-ease);
+}
+.aitutor-taskcard.is-todo {
+    border-left: 4px solid var(--at-warning);
+}
+.aitutor-taskcard.is-busy {
+    opacity: .5;
+    pointer-events: none;
+}
+.aitutor-taskcard__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+}
+.aitutor-taskcard__sources {
+    margin-top: .75rem;
+    font-size: .875rem;
+}
+.aitutor-taskcard .aitutor-note {
+    margin-top: .75rem;
+}
+.aitutor-edit .mform {
+    margin-top: .5rem;
+}
+
+/* Keyboard focus stays visible on every control of the plugin. */
+.aitutor-segment:focus-visible,
+.aitutor-filter:focus-visible,
+.aitutor-details > summary:focus-visible,
+.aitutor-hints > summary:focus-visible {
+    outline: 2px solid var(--at-primary);
+    outline-offset: 2px;
+}
+
+@media (max-width: 767.98px) {
+    .aitutor-recs,
+    .aitutor-generate .mform {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .aitutor-card {
+        padding: 1rem;
+    }
+    .aitutor-list__item {
+        flex-wrap: wrap;
+        padding: .875rem 1rem;
+    }
+    .aitutor-list__trail {
+        width: 100%;
+        justify-content: flex-end;
+    }
+    .aitutor-segmented {
+        width: 100%;
+    }
+    .aitutor-segment {
+        flex: 1 1 0;
+        justify-content: center;
+        padding: 0 .5rem;
+    }
+    .aitutor-msg {
+        max-width: 92%;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .path-local-aitutor [class*="aitutor-"] {
+        animation: none !important;
+        transition: none !important;
+    }
+}
+
+/* Fields as wide as their grid cell. */
+.aitutor-generate .mform select.form-select,
+.aitutor-generate .mform select.custom-select {
+    width: 100%;
+    max-width: 100%;
+}
+/* The skill search box fills its cell (Moodle's d-md-inline-block and me-md-2 are !important utilities) and
+   comes first, in line with the selects; the chosen skill shows below it as a chip. The empty option that keeps
+   the skill unset (generate_form) is not offered as a suggestion. */
+.aitutor-generate .felement[data-fieldtype="autocomplete"] {
+    display: flex !important;
+    flex-wrap: wrap;
+}
+.aitutor-generate .felement[data-fieldtype="autocomplete"] .form-autocomplete-suggestions li[data-value=""] {
+    display: none !important; /* Moodle's filter sets an inline display on every suggestion */
+}
+.aitutor-generate .felement[data-fieldtype="autocomplete"] .form-autocomplete-input {
+    display: block !important;
+    flex: 1 1 100%;
+    margin-right: 0 !important;
+    order: 1;
+}
+.aitutor-generate .felement[data-fieldtype="autocomplete"] .form-autocomplete-selection {
+    order: 2;
+    margin-top: .5rem;
+}
+.aitutor-generate .felement[data-fieldtype="autocomplete"] .form-autocomplete-suggestions {
+    order: 1;
+}
+.aitutor-generate .felement[data-fieldtype="autocomplete"] input[type="text"] {
+    width: 100%;
+    max-width: 100%;
+}
+
+/* Data tables: horizontal dividers only, full width; initials of a learner without a picture in a round avatar. */
+.path-local-aitutor table.aitutor-table {
+    width: 100%;
+    border: 0;
+}
+.path-local-aitutor table.aitutor-table th,
+.path-local-aitutor table.aitutor-table td {
+    border-left: 0;
+    border-right: 0;
+}
+.path-local-aitutor table.aitutor-table tbody tr:hover > * {
+    background-color: color-mix(in srgb, var(--at-on-surface) 3%, transparent);
+}
+.aitutor-person .userinitials {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 50%;
+    background: var(--at-primary-container);
+    color: var(--at-on-primary-container);
+    font-size: .75rem;
+    font-weight: 600;
+}
+.aitutor-person--lg .userinitials {
+    width: 3rem;
+    height: 3rem;
+    font-size: 1rem;
+}
+
+/* The grading notice takes its own line under the answer field. */
+.aitutor-answer .mform > .aitutor-waiting {
+    flex: 1 1 100%;
+    margin-top: 0;
+}
+
+/* Edit form: labels above the fields (full-width-labels), in bold like the other plugin forms. */
+.aitutor-edit .fitem > .col-md-3 {
+    padding-left: 0;
+    padding-bottom: .375rem;
+    font-weight: 600;
+}
+.aitutor-edit .fitem > .col-md-9 {
+    padding-left: 0;
+    padding-right: 0;
 }

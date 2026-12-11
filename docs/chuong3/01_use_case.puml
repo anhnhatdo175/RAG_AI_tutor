@@ -12,7 +12,7 @@ actor "Cron Moodle" as CRON <<hệ ngoài>>
 rectangle "Trợ giảng AI trong Moodle (plugin local_aitutor + dịch vụ REST)" {
   usecase "Cấu hình kết nối dịch vụ\n(URL, token, chuỗi băm id)" as UC_CFG
   usecase "Phân quyền manage / practice" as UC_CAP
-  usecase "Sinh nhiệm vụ theo ràng buộc\n(kỹ năng, mức khó, số bài, chế độ)" as UC_GEN
+  usecase "Sinh nhiệm vụ theo vòng sinh\n(chọn kỹ năng, chế độ, số bài mỗi nhóm;\nmức khó từ dữ liệu lớp)" as UC_GEN
   usecase "Duyệt, sửa hoặc từ chối nhiệm vụ" as UC_REV
   usecase "Xem tổng quan năng lực lớp" as UC_CLASS
   usecase "Xem danh sách bài được gợi ý" as UC_LIST

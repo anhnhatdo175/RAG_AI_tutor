@@ -6,7 +6,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# libgomp1: LightGBM, the retrieval model the v2 service serves (lmsrag/service/models_v2.py)
+# libgomp1: OpenMP runtime of LightGBM (requirements-service-test.txt); the service itself has no LTR ranker
 RUN apt-get update     && apt-get install -y --no-install-recommends libgomp1     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements-service-test.txt ./requirements-service-test.txt

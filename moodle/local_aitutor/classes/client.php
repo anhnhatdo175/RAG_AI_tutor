@@ -75,21 +75,6 @@ class client {
     }
 
     /**
-     * Whether /generate uses the grade field: the v1 service does, the v2 service (final-config models,
-     * whose corpus has no grade band) ignores it. True when the service cannot be asked, so the field
-     * is hidden only when the service says it is not used.
-     *
-     * @return bool
-     */
-    public function uses_grade(): bool {
-        try {
-            return ($this->health(5)['models'] ?? 'v1') === 'v1';
-        } catch (client_exception $e) {
-            return true;
-        }
-    }
-
-    /**
      * GET /skills: canonical skills with mapped source exercises in the active corpus.
      *
      * @return string[]
@@ -109,35 +94,6 @@ class client {
         $skills = array_values(array_unique(array_filter(array_map('trim', $skills), 'strlen')));
         sort($skills, SORT_NATURAL | SORT_FLAG_CASE);
         return $skills;
-    }
-
-    /**
-     * POST /generate.
-     *
-     * @param int $teacherid Moodle user id of the teacher
-     * @param int $courseid Moodle course id
-     * @param string $skilltag
-     * @param float $difficulty 0..1
-     * @param int $count 1..10
-     * @param string|null $grade
-     * @param string $mode practice (answer and grade) or socratic (step-by-step questions with the tutor)
-     * @return array list of public tasks (no answer key)
-     */
-    public function generate(int $teacherid, int $courseid, string $skilltag, float $difficulty,
-            int $count, ?string $grade = null, string $mode = 'practice'): array {
-        $body = [
-            'teacher_id' => self::pseudonym('user', $teacherid),
-            'course_id' => self::pseudonym('course', $courseid),
-            'skill_tag' => $skilltag,
-            'difficulty' => $difficulty,
-            'count' => $count,
-            'mode' => $mode === 'socratic' ? 'socratic' : 'practice',
-        ];
-        if ($grade !== null && $grade !== '') {
-            $body['grade'] = $grade;
-        }
-        $response = $this->request('POST', '/generate', $body);
-        return $response['tasks'] ?? [];
     }
 
     /**

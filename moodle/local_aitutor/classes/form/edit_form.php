@@ -32,7 +32,8 @@ class edit_form extends \moodleform {
             $mform->setType($name, $type);
         }
 
-        $mform->addElement('header', 'editheader', get_string('edittask', 'local_aitutor'));
+        // No form header: teacher.php puts the form in a card with its own title; labels sit above the fields.
+        $mform->updateAttributes(['class' => 'mform full-width-labels']);
 
         $answerrequired = !empty($this->_customdata['answerrequired']);
         $promptoptions = ['rows' => 6, 'cols' => 80];

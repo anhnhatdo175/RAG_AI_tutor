@@ -40,9 +40,9 @@ PR --> CLI
 SY --> CLI
 CLI --> APP : REST
 APP --> ENG
-ENG --> L3 : /generate
+ENG --> L3 : /rounds
 ENG --> L4 : /recommend, /tasks/rank, /profiles
-ENG --> L5 : /generate
+ENG --> L5 : /rounds
 ENG --> L5S : /tutor
 ENG --> L6 : /submit, /sync
 L3 --> L12

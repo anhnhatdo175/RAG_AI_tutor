@@ -31,7 +31,8 @@ class tutor_form extends \moodleform {
 
         $label = !empty($this->_customdata['restart']) ? get_string('tutorrestart', 'local_aitutor')
             : get_string('tutormessage', 'local_aitutor');
-        $mform->addElement('textarea', 'message', $label, ['rows' => 2, 'cols' => 60, 'maxlength' => 4000]);
+        $mform->addElement('textarea', 'message', $label, ['rows' => 1, 'cols' => 60, 'maxlength' => 4000,
+            'placeholder' => get_string('tutor_placeholder', 'local_aitutor')]);
         $mform->setType('message', PARAM_TEXT);
         $mform->addRule('message', null, 'required', null, 'client');
 

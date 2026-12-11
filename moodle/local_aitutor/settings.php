@@ -41,11 +41,5 @@ if ($hassiteconfig) {
             300,
             PARAM_INT
         ));
-        $settings->add(new admin_setting_configtextarea(
-            'local_aitutor/skills',
-            get_string('skills', 'local_aitutor'),
-            get_string('skills_desc', 'local_aitutor'),
-            "Unit-Rate\nPercent-Of\nMultiplication-Fractions\nMean\nPercent-Discount\nProportion"
-        ));
     }
 }

@@ -59,5 +59,11 @@ function xmldb_local_aitutor_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026120200, 'local', 'aitutor');
     }
 
+    if ($oldversion < 2026121101) {
+        // Skills come from the service's catalog only: the fallback list of the settings page is gone.
+        unset_config('skills', 'local_aitutor');
+        upgrade_plugin_savepoint(true, 2026121101, 'local', 'aitutor');
+    }
+
     return true;
 }
