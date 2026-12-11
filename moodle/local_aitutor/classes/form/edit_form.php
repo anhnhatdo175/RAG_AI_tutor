@@ -27,6 +27,10 @@ class edit_form extends \moodleform {
             'action' => PARAM_ALPHA,
             'filter' => PARAM_ALPHA,
             'taskpage' => PARAM_INT,
+            // Search and filters of the task list, to come back to the same list.
+            'q' => PARAM_TEXT,
+            'skill' => PARAM_TEXT,
+            'type' => PARAM_ALPHA,
         ] as $name => $type) {
             $mform->addElement('hidden', $name);
             $mform->setType($name, $type);

@@ -29,7 +29,9 @@ class generate_form extends \moodleform {
 
         $mform->addElement('hidden', 'courseid');
         $mform->setType('courseid', PARAM_INT);
-        foreach (['filter' => PARAM_ALPHA, 'taskpage' => PARAM_INT] as $name => $type) {
+        // The task list under the form: its status filter, page, search and filters stay after a round.
+        foreach (['filter' => PARAM_ALPHA, 'taskpage' => PARAM_INT, 'q' => PARAM_TEXT, 'skill' => PARAM_TEXT,
+                'type' => PARAM_ALPHA] as $name => $type) {
             $mform->addElement('hidden', $name);
             $mform->setType($name, $type);
         }

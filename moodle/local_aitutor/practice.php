@@ -22,8 +22,11 @@ $taskid = optional_param('taskid', '', PARAM_ALPHANUMEXT);
 $attemptid = optional_param('attempt', 0, PARAM_INT);
 $taskpage = max(0, optional_param('taskpage', 0, PARAM_INT));
 $perpage = 10;
+// Search and filters of the task list (text, skill, mode, the learner's own state); kept while a task is open,
+// so "back to the list" comes back to the same list.
+$query = local_aitutor_list_query(true);
 
-$params = ($taskid !== '' ? ['taskid' => $taskid] : []) +
+$params = ($taskid !== '' ? ['taskid' => $taskid] : []) + $query +
     ($taskpage === 0 ? [] : ['taskpage' => $taskpage]);
 [$course, $context, $url] = local_aitutor_setup_page($courseid, '/local/aitutor/practice.php', $params,
     'local/aitutor:practice', 'practicepage');
@@ -39,14 +42,17 @@ if ($taskid === '') {
         echo $OUTPUT->footer();
         exit;
     }
-    $lastpage = max(0, (int)ceil($total / $perpage) - 1);
+    [$querysql, $queryparams] = local_aitutor_list_sql($query, (int)$USER->id);
+    $select = 'courseid = :courseid AND status = :status' . $querysql;
+    $selectparams = ['courseid' => $course->id, 'status' => 'approved'] + $queryparams;
+    $matched = $query ? $DB->count_records_select('local_aitutor_task', $select, $selectparams) : $total;
+    $lastpage = max(0, (int)ceil($matched / $perpage) - 1);
     $taskpage = min($taskpage, $lastpage);
-    $listurl = new moodle_url('/local/aitutor/practice.php', ['courseid' => $course->id]);
+    $listurl = new moodle_url('/local/aitutor/practice.php', ['courseid' => $course->id] + $query);
     if ($taskpage > 0) {
         $listurl->param('taskpage', $taskpage);
     }
-    $tasks = $DB->get_records_select('local_aitutor_task', 'courseid = :courseid AND status = :status',
-        ['courseid' => $course->id, 'status' => 'approved'], 'timecreated ASC, id ASC', '*',
+    $tasks = $DB->get_records_select('local_aitutor_task', $select, $selectparams, 'timecreated ASC, id ASC', '*',
         $taskpage * $perpage, $perpage);
 
     // One list item per task: a state icon, the prompt with its chips, the last result and the action.
@@ -61,7 +67,7 @@ if ($taskid === '') {
                 'timecreated DESC, id DESC', '*', 0, 1);
             $last = $last ? reset($last) : null;
         }
-        $taskparams = ['courseid' => $course->id, 'taskid' => $task->taskid] +
+        $taskparams = ['courseid' => $course->id, 'taskid' => $task->taskid] + $query +
             ($taskpage === 0 ? [] : ['taskpage' => $taskpage]);
         if ($counted) {
             $link = ui::button(new moodle_url('/local/aitutor/practice.php', $taskparams + ['attempt' => $counted->id]),
@@ -123,7 +129,8 @@ if ($taskid === '') {
         $cards = '';
         foreach (array_values($recommended) as $i => [$rtask, $ranked]) {
             $start = ui::button(new moodle_url('/local/aitutor/practice.php',
-                ['courseid' => $course->id, 'taskid' => $rtask->taskid] + ($taskpage === 0 ? [] : ['taskpage' => $taskpage])),
+                ['courseid' => $course->id, 'taskid' => $rtask->taskid] + $query +
+                ($taskpage === 0 ? [] : ['taskpage' => $taskpage])),
                 get_string('start', 'local_aitutor'), $i === 0 ? 'filled' : 'tonal', $i === 0 ? 't/right' : '');
             $cards .= ui::card(
                 ($i === 0 ? html_writer::div(ui::icon('i/star') . get_string('recommended_top', 'local_aitutor'),
@@ -139,12 +146,29 @@ if ($taskid === '') {
             html_writer::div($cards, 'aitutor-recs'), ['class' => 'aitutor-section']);
     }
 
+    // All tasks, with search and filters. The search, the filters and the paging swap #aitutor-practicelist
+    // without a reload (soft.list); without JS the form and the links load the page.
     echo html_writer::start_tag('section', ['class' => 'aitutor-section']);
     echo ui::head(get_string('alltasks', 'local_aitutor'), '', 'i/competencies', ui::chip((string)$total));
-    echo $OUTPUT->paging_bar($total, $taskpage, $perpage, $listurl, 'taskpage');
-    echo html_writer::tag('ul', $rows, ['class' => 'aitutor-list']);
-    echo $OUTPUT->paging_bar($total, $taskpage, $perpage, $listurl, 'taskpage');
+    $skilltags = $DB->get_fieldset_sql("SELECT DISTINCT skilltag FROM {local_aitutor_task}
+        WHERE courseid = :courseid AND status = 'approved'", ['courseid' => $course->id]);
+    echo local_aitutor_filter_bar(new moodle_url('/local/aitutor/practice.php'), $query, $skilltags,
+        ['courseid' => $course->id], true);
+    echo html_writer::start_div('aitutor-tasklist', ['id' => 'aitutor-practicelist']);
+    if ($query) {
+        echo html_writer::div(get_string('matchcount', 'local_aitutor', (object)['shown' => $matched, 'total' => $total]),
+            'aitutor-muted mb-2', ['role' => 'status']);
+    }
+    if (!$matched) {
+        echo ui::card(ui::empty_state('i/filter', get_string('nomatch', 'local_aitutor')));
+    } else {
+        echo $OUTPUT->paging_bar($matched, $taskpage, $perpage, $listurl, 'taskpage');
+        echo html_writer::tag('ul', $rows, ['class' => 'aitutor-list']);
+        echo $OUTPUT->paging_bar($matched, $taskpage, $perpage, $listurl, 'taskpage');
+    }
+    echo html_writer::end_div();
     echo html_writer::end_tag('section');
+    local_aitutor_page_js("soft.list('#aitutor-practicelist', 'form[data-aitutor-filterform]');");
     echo $OUTPUT->footer();
     exit;
 }
@@ -152,7 +176,7 @@ if ($taskid === '') {
 $task = $DB->get_record('local_aitutor_task',
     ['courseid' => $course->id, 'taskid' => $taskid, 'status' => 'approved'], '*', MUST_EXIST);
 $taskurl = new moodle_url('/local/aitutor/practice.php',
-    ['courseid' => $course->id, 'taskid' => $task->taskid] +
+    ['courseid' => $course->id, 'taskid' => $task->taskid] + $query +
     ($taskpage === 0 ? [] : ['taskpage' => $taskpage]));
 
 $form = new answer_form($taskurl);
@@ -215,7 +239,7 @@ if (($task->mode ?? '') === 'socratic') {
 echo $OUTPUT->header();
 echo ui::page_header($course, $context, 'practice');
 
-$listurl = new moodle_url('/local/aitutor/practice.php', ['courseid' => $course->id] +
+$listurl = new moodle_url('/local/aitutor/practice.php', ['courseid' => $course->id] + $query +
     ($taskpage === 0 ? [] : ['taskpage' => $taskpage]));
 echo html_writer::div(ui::button($listurl, get_string('backtolist', 'local_aitutor'), 'text', 't/left'), 'aitutor-back');
 
@@ -563,7 +587,7 @@ if ($recommended) {
 $buttons = [];
 if ($next) {
     $nexturl = new moodle_url('/local/aitutor/practice.php',
-        ['courseid' => $course->id, 'taskid' => $next->taskid] +
+        ['courseid' => $course->id, 'taskid' => $next->taskid] + $query +
         ($taskpage === 0 ? [] : ['taskpage' => $taskpage]));
     $buttons[] = ui::button($nexturl, get_string('nexttask', 'local_aitutor'), 'filled', 't/right');
 }
