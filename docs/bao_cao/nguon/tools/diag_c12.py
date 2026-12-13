@@ -216,9 +216,9 @@ def h2_3():
                 fs=11, spacing=5)
     nob = d.box(bx[1], 712, bw, 86, "<b>no_bank</b>: kỹ năng không có bài ngân hàng tự chấm; sinh ở mức gần nhất",
                 pal="l5", fs=11, spacing=5)
-    oor = d.box(bx[2], 712, bw, 86, "<b>out_of_reach</b>: ngoài tầm bộ sinh; ngân hàng phục vụ, không sinh",
+    oor = d.box(bx[2], 712, bw, 86, "<b>out_of_reach</b> / <b>no_curve</b>: ngoài tầm bộ sinh hoặc chưa có đường cong; ngân hàng phục vụ",
                 pal="gray", fs=11, spacing=5)
-    non = d.box(bx[3], 712, bw, 86, "<b>no_source</b> / <b>no_curve</b>: không có bài gốc hoặc chưa đo đường cong; "
+    non = d.box(bx[3], 712, bw, 86, "<b>no_source</b>: không có bài ngân hàng tự chấm, không có bài gốc; "
                                      "không sinh", pal="gray", fs=11, spacing=5)
     yq = d.P(q2, 0, 0.5)[1]
     link(d, q2, gen, "", exit=(0, 0.5), entry=(0.5, 0))
@@ -251,9 +251,9 @@ def h2_4():
     W, Hh = 210, 96
     pos = [(245, 10), (480, 130), (480, 300), (245, 420), (10, 300), (10, 130)]
     items = [
-        ("gray", H("① Học sinh mở trang luyện tập", "Moodle gửi các bài chưa làm của kho lớp")),
+        ("gray", H("① Học sinh mở trang luyện tập", "hệ thống lấy các bài chưa làm của kho lớp")),
         ("l4", H("② Tầng 4 xếp hạng", "theo |p̂ − 0,7|; nhãn vùng ZPD và lý do; bỏ bài đã làm ở khóa khác")),
-        ("l5", H("③ Học sinh làm bài", "nhập đáp án, hoặc hội thoại Socratic từng bước (/tutor)")),
+        ("l5", H("③ Học sinh làm bài", "nhập đáp án, hoặc hội thoại Socratic từng bước")),
         ("l6", H("④ Tầng 6 chấm", "dung sai số, khớp chuẩn hóa, tương đương giá trị; nộp trùng trả lại kết quả cũ")),
         ("l1", H("⑤ Cập nhật hồ sơ", "M ← αS + (1 − α)M, α = 0,1; làm mới Ā, σ, W, ST, pace")),
         ("l6", H("⑥ Độ khó bài sinh", "Elo phía bài: logit e += K<sub>n</sub>(y − p̂)/c<sub>e</sub>")),

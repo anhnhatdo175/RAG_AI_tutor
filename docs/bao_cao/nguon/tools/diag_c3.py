@@ -358,7 +358,7 @@ def h3_4():
     q.msg("fb", "en", "S ∈ {0, 1} hoặc needs_review", ret=True)
     f3 = q.frame("opt", "[chấm được, bài chưa tính cho người học]", 220, 596)
     q.msg("en", "fb", "submit(sự kiện)")
-    q.self_("fb", "EMA:<br>M ← 0,1·S + 0,9·M", w=106, lines=2)
+    q.self_("fb", "cập nhật<br>EMA", w=106, lines=2)
     q.msg("fb", "db", "mastery_state,<br>applied_feedback_events", lines=2)
     q.msg("en", "db", "bài sinh: Elo cập nhật d̂")
     q.end(f3)
@@ -697,18 +697,18 @@ def h3_11():
     TL = ("#D0F0EF", "#3A8F8B")
     GR = ("#D5E8D4", "#82B366")
     npz, h_npz = er_table(d, 10, 10, 190, "Ma trận vector", [
-        "<u>chunk_ids</u>: str[4 702]", "vectors: float32[4 702 × 384]", "bge-small-en-v1.5, chuẩn hóa L2",
-        "cùng thứ tự với bài giải mẫu:", "Khan 2 349, GSM8K 1 892,", "MATH 461"], pal=TL)
+        "<u>chunk_ids</u>: str[4.702]", "vectors: float32[4.702 × 384]", "bge-small-en-v1.5, chuẩn hóa L2",
+        "cùng thứ tự với bài giải mẫu:", "Khan 2.349, GSM8K 1.892,", "MATH 461"], pal=TL)
     cor, h_cor = er_table(d, 250, 10, 205, "Kho đoạn tri thức", [
-        "14 931 đoạn", "<u>chunk_id</u>: khan:…#0, …#h1", "doc_id (bài gốc)", "source: khan | gsm8k | math",
+        "14.931 đoạn", "<u>chunk_id</u>: khan:…#0, …#h1", "doc_id (bài gốc)", "source: khan | gsm8k | math",
         "content_type: worked_example |", "\u00a0\u00a0hint_step", "skill_tag, skill_tags[]",
         "khan_slug, problem_type", "difficulty ∈ (0; 1), level 1–5", "difficulty_source, _n, _reliable",
         "p_correct_hist (Junyi)", "answer, answer_type", "text, token_count ≤ 512", "licence"], pal=GR)
     bank, h_bank = er_table(d, 505, 10, 185, "Ngân hàng bài tập", [
-        "3 956 bài: Khan 2 064,", "\u00a0\u00a0GSM8K 1 892", "<u>chunk_id</u>: …#q", "doc_id (bài gốc)", "source: khan | gsm8k", "content_type = exercise",
+        "3.956 bài: Khan 2.064,", "\u00a0\u00a0GSM8K 1.892", "<u>chunk_id</u>: …#q", "doc_id (bài gốc)", "source: khan | gsm8k", "content_type = exercise",
         "skill_tag, skill_tags[]", "difficulty, difficulty_level", "p_correct_hist", "text (đề bài)",
         "answer, answer_type", "licence"], pal=GR)
-    rv = d.box(505, 10 + h_bank + 24, 185, 56, H("Rà soát bài–kỹ năng", "bỏ 546 / 4 105 cặp bài–kỹ năng lệch khi chọn bài"),
+    rv = d.box(505, 10 + h_bank + 24, 185, 56, H("Rà soát bài–kỹ năng", "bỏ 546 / 4.105 cặp bài–kỹ năng lệch khi chọn bài"),
                pal=("#F8CECC", "#B85450"), fs=11)
     d.edge(rv, bank, "", exit=(0.5, 0), entry=(0.5, 1), arrow="open", end_fill=0, dashed=True)
     y1 = 10 + 24 + 17 * 0.5
@@ -718,10 +718,6 @@ def h3_11():
     y2 = 10 + 24 + 17 * 2.5
     d.edge(bank, cor, "doc_id", exit=(0, (y2 - 10) / h_bank), entry=(1, (y2 - 10) / h_cor), arrow="none",
            fs=10, loff=(0, -9), label_bg=False)
-    qn = ("<b>Tra cứu khi truy xuất</b><br>1. candidates(k): chỉ số các bài giải mẫu có kỹ năng k "
-          "(lưu đệm cùng tâm cụm centroid<sub>k</sub>)<br>2. q = BGE(tiền tố truy vấn + câu truy vấn), 384 chiều<br>"
-          "3. sim = vectors[idx] · q (cosine vì đã chuẩn hóa)<br>4. 50 đoạn cao nhất → cross-encoder")
-    d.box(10, 10 + h_npz + 24, 190, 140, qn, pal=NOTE, fs=10, align="left", valign="top", dashed=True, spacing=6)
     yb = max(10 + h_cor, 10 + h_bank + 24 + 56) + 16
     d.box(250, yb, 440, 40, "Bảng <b>chunks</b> (PostgreSQL): dịch vụ chép chunk_id, doc_id, source, skill_tag, text, "
                            "metadata lúc khởi động để tra nguồn trích dẫn", pal=("#F5F5F5", "#666666"), fs=10)
@@ -778,35 +774,23 @@ def h3_14():
                                                     "Elo (task_difficulty)"), pal="l6", fs=10)
     f = d.box(110, 104, 480, 40, "<b>Lọc</b>: bỏ bài đã nộp, bài trùng mẫu đã gặp (seen), bài ẩn; nhóm theo kỹ năng",
               fs=10)
-    e = d.box(110, 168, 480, 58, H("Xác suất làm đúng", "e = p_correct_hist (ngân hàng) | 1 − d̂ (bài sinh), kẹp "
-                                                       "[0,02; 0,98]<br>p̂ = σ(c₀ + c_M·logit M + c_e·logit e + "
-                                                       "c_n·ln(1 + n) + c_se·se)"), pal="l4", fs=10)
-    r = d.box(110, 250, 480, 40, "<b>Xếp hạng</b>: fit = 1 − |p̂ − 0,7| / 0,7; sắp giảm dần (hòa: task_id); lấy k bài",
-              pal="l4", fs=10)
-    rs = d.box(110, 314, 480, 58, H("Lý do (reason) trả về và ghi decision_log",
-                                    "source, mastery, mastery_source, delta = d − M, p̂, zpd_band, cold_start"),
+    r = d.box(110, 168, 480, 40, "<b>Tầng 4</b>: tính p̂ và xếp hạng theo mục 2.5.3; lấy k bài", pal="l4", fs=10)
+    rs = d.box(110, 232, 480, 58, H("Lý do (reason)", "trả về cùng danh sách bài và ghi vào decision_log"),
                pal="gray", fs=10)
     for a in (i1, i2, i3):
         d.edge(a, f, "", exit=(0.5, 1), entry=((d.P(a, 0.5, 1)[0] - 110) / 480, 0) if 110 <= d.P(a, 0.5, 1)[0] <= 590
                else (0.5, 0), pts=None if 110 <= d.P(a, 0.5, 1)[0] <= 590 else
                [(d.P(a, 0.5, 1)[0], 90), (350, 90)])
-    for a, b_ in ((f, e), (e, r), (r, rs)):
+    for a, b_ in ((f, r), (r, rs)):
         d.edge(a, b_, "", exit=(0.5, 1), entry=(0.5, 0))
-    t = d.box(10, 400, 330, 70, H("Giáo viên (tổng quan, bài tập)", "chip dải + “thành thạo {kỹ năng} 0,62, độ khó bài "
+    t = d.box(10, 318, 330, 70, H("Giáo viên (tổng quan, bài tập)", "chip dải + “thành thạo {kỹ năng} 0,62, độ khó bài "
                                                                   "0,70 (Δ = +0,08), khả năng làm đúng dự đoán 71%.”"),
               pal="white", fs=10)
-    l_ = d.box(360, 400, 330, 70, H("Học sinh (Luyện tập)", "chip dải + “Khả năng bạn làm đúng: khoảng 71%” + "
+    l_ = d.box(360, 318, 330, 70, H("Học sinh (Luyện tập)", "chip dải + “Khả năng bạn làm đúng: khoảng 71%” + "
                                                           "thành thạo, độ khó; nguồn trích dẫn của bài"),
                pal="white", fs=10)
-    d.edge(rs, t, "", exit=(0.25, 1), entry=(0.5, 0), pts=[(230, 386), (175, 386)])
-    d.edge(rs, l_, "", exit=(0.75, 1), entry=(0.5, 0), pts=[(470, 386), (525, 386)])
-    bands = [("l6", "Còn khó<br>p̂ &lt; 0,35"), ("l3", "Thử thách<br>[0,35; 0,5)"), ("l2", "<b>Vừa sức</b><br>[0,5; 0,8]"),
-             ("l1", "Sát trình độ<br>(0,8; 0,9]"), ("gray", "Ôn lại<br>p̂ &gt; 0,9")]
-    bw = 680 / 5
-    for i, (pal, txt) in enumerate(bands):
-        d.box(10 + i * bw, 490, bw, 42, txt, pal=pal, fs=10, rounded=False)
-    d.text(10, 534, 680, 18, "zpd_band → nhãn hiển thị: hard, stretch, in, near, easy (đọc từ trái sang phải)", fs=10,
-           italic=True)
+    d.edge(rs, t, "", exit=(0.25, 1), entry=(0.5, 0), pts=[(230, 304), (175, 304)])
+    d.edge(rs, l_, "", exit=(0.75, 1), entry=(0.5, 0), pts=[(470, 304), (525, 304)])
     d.save(OUT / "h3_14_goi_y_giai_thich.drawio")
 
 
@@ -879,29 +863,14 @@ def h3_17():
     d.text(10, 4, 205, 20, "<b>Ngoại tuyến (Chương 2)</b>", fs=11)
     d.text(240, 4, 190, 20, "<b>Khởi động dịch vụ</b>", fs=11)
     d.text(455, 4, 235, 20, "<b>Trực tuyến (mỗi yêu cầu)</b>", fs=11)
-    off = [("l1", H("Tầng 1", "3 bộ nhật ký → α = 0,1; 5 hệ số p̂; ZPD [0,5; 0,8]; prior kỹ năng")),
-           ("l2", H("Tầng 2", "kho tri thức, ngân hàng bài, độ khó; vector BGE")),
-           ("l3", H("Tầng 3", "chọn Adaptive-Linear: β = 0,65, 50 ứng viên, không CF")),
-           ("l5", H("Tầng 5", "đo đường cong độ khó của qwen3-32b"))]
-    files = ["Tệp tham số", "Kho đoạn<br>Ngân hàng bài<br>Ma trận vector",
-             "Tệp tham số (phần truy xuất)", "Đường cong bộ sinh"]
-    ys = [30, 136, 266, 372]
-    ob = []
-    for (pal, t), fn, y in zip(off, files, ys):
-        b_ = d.box(10, y, 205, 56, t, pal=pal, fs=10)
-        fl = d.doc(30, y + 62, 165, 28 if "<br>" not in fn else 40, fn, pal=("#FFFFFF", "#888888"), fs=9)
-        d.edge(b_, fl, "", exit=(0.5, 1), entry=(0.5, 0))
-        ob.append(fl)
+    fl = d.doc(10, 150, 205, 150, "<b>Tệp mô hình</b> (Hình 2.2)<br><br>tệp tham số<br>kho đoạn, ngân hàng bài<br>"
+                                  "ma trận vector<br>đường cong bộ sinh", pal=("#FFFFFF", "#888888"), fs=10)
     st = d.box(240, 120, 190, 210, "<b>ServiceEngine khởi tạo V2Pipeline</b><br><br>"
-                                   "• đọc tham số, kho, ngân hàng (bỏ 546 cặp bài–kỹ năng lệch)<br>• kiểm tra mã đoạn khớp "
+                                   "• kiểm tra mã băm của các tệp<br>• đọc tham số, kho, ngân hàng (bỏ 546 cặp bài–kỹ năng lệch)<br>• kiểm tra mã đoạn khớp "
                                    "bài giải mẫu<br>• nạp BGE, cross-encoder<br>• tạo bảng, chép chunks<br>"
                                    "• chọn đường cong của mô hình sinh", pal=("#F2F2F2", "#666666"), fs=10,
                align="left", valign="top", spacing=6)
-    for fl in ob:
-        d.edge(fl, st, "", exit=(1, 0.5), entry=(0, (min(max(d.P(fl, 1, 0.5)[1], 130), 320) - 120) / 210),
-               dashed=True, arrow="open", end_fill=0,
-               pts=None if 130 <= d.P(fl, 1, 0.5)[1] <= 320 else [(222, d.P(fl, 1, 0.5)[1]),
-                                                                  (222, min(max(d.P(fl, 1, 0.5)[1], 130), 320))])
+    d.edge(fl, st, "", exit=(1, 0.5), entry=(0, 0.5), dashed=True, arrow="open", end_fill=0)
     eps = [("l4", "/tasks/rank, /recommend", "V2Recommender: p̂, fit, lý do"),
            ("l4", "/rounds/plan, /rounds", "luồng vòng sinh: d*, nhóm, đường cong → Tầng 3 → Tầng 5 (sinh, kiểm tra)"),
            ("l5", "/tutor", "SocraticTutor, bộ kiểm tra bước, LLM viết lời đáp"),

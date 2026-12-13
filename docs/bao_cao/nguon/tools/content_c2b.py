@@ -61,7 +61,8 @@ BLOCKS = [
 ("p", "với ℓ<sub>r</sub> ∈ {0, 1, 2} là nhãn của đoạn ở vị trí r và IDCG@K tính trên xếp hạng lý tưởng của mọi đoạn đã có nhãn. Khoảng tin cậy 95% được ước lượng bằng bootstrap ghép cặp theo cụm {c:efron1993}, 1.000 lần lấy mẫu (2.000 với tầng 5): cụm là người học, truy vấn, lớp hoặc yêu cầu tùy bài toán. Giá trị p hai phía là min(1, 2·min(P(Δ ≤ 0), P(Δ ≥ 0))); khi so nhiều cặp trong một họ, p được hiệu chỉnh Holm {c:holm1979}. Báo cáo gồm độ chênh, khoảng tin cậy và cỡ hiệu ứng, không chỉ giá trị p."),
 
 ("h2", "2.9. Kết quả thực nghiệm"),
-("h3", "2.9.1. Kiểm định dữ liệu: từ điển kỹ năng và độ khó"),
+("h3", "2.9.1. Kiểm định dữ liệu: làm sạch, từ điển kỹ năng và độ khó"),
+("p", "Làm sạch. Việc loại kỹ năng chưa ánh xạ (mục 2.2.1) làm ASSISTments 2009 khó hơn khoảng 4 điểm phần trăm: phần giữ có tỷ lệ đúng 0,656, phần loại 0,696, chênh lệch −0,039 [−0,048; −0,029]. Với ASSISTments 2012, chênh lệch +0,001 [−0,004; +0,006], không đáng kể."),
 ("p", "Từ điển kỹ năng. Trên 150 cặp (kỹ năng, tài liệu) lấy ngẫu nhiên, hai người gán đạt κ {c:cohen1960} 0,892 [0,775; 0,976]; sau phân xử, độ chính xác của ánh xạ là 82,0% [75,1; 87,3]: 92,0% với template Khan và 62,0% với quy tắc trên GSM8K, MATH. Các quy tắc sai đã được sửa ở phiên bản 1.1 nhưng chưa được đo lại bằng người. Trên tập vàng, tỷ lệ đoạn cùng kỹ năng bị gán nhãn 0 là 17,7% với GSM8K, 14,4% với MATH và 4,8% với Khan; đây là cận trên của tỷ lệ gắn sai kỹ năng."),
 ("p", "Độ khó. Trên 100 bài phân tầng theo mức và nguồn, hai người chấm khớp cao (κ có trọng số 0,893 [0,835; 0,936]). {t:diffval} cho tương quan hạng giữa độ khó tự động và điểm trung bình của người chấm."),
 ("tab", "Tương quan Spearman giữa độ khó tự động và điểm của người chấm", "diffval",
