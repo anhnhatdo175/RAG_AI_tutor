@@ -174,7 +174,14 @@ if ($taskid === '') {
 }
 
 $task = $DB->get_record('local_aitutor_task',
-    ['courseid' => $course->id, 'taskid' => $taskid, 'status' => 'approved'], '*', MUST_EXIST);
+    ['courseid' => $course->id, 'taskid' => $taskid, 'status' => 'approved']);
+if (!$task) {
+    // Hidden, rejected or deleted by the teacher since the learner opened it (or never given): back to the list
+    // with a word, not a database error. An answer typed into the page is not sent: the task is no longer given.
+    redirect(new moodle_url('/local/aitutor/practice.php', ['courseid' => $course->id] + $query +
+        ($taskpage === 0 ? [] : ['taskpage' => $taskpage])), get_string('task_gone', 'local_aitutor'), null,
+        \core\output\notification::NOTIFY_WARNING);
+}
 $taskurl = new moodle_url('/local/aitutor/practice.php',
     ['courseid' => $course->id, 'taskid' => $task->taskid] + $query +
     ($taskpage === 0 ? [] : ['taskpage' => $taskpage]));

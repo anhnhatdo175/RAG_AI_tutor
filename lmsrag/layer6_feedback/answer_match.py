@@ -7,11 +7,14 @@ plus what Vietnamese learners type:
 
 - a decimal comma ("1,75") and a thousands dot ("1.000"); both readings are tried when one is ambiguous;
 - a unit after a number ("9 m", "3 cm²", "12 cuốn sách");
-- "hoặc" / "và" between values, "bằng" for "=", and a lead-in such as "đáp án là".
+- "hoặc" / "và" between values, "bằng" for "=", and a lead-in such as "đáp án là";
+- working that ends in the answer: "4x = 7 nên x = 7/4", "vậy x = 1,75" (12/12/2026, a Socratic learner who wrote
+  the last step and the answer in one message was not done).
 
 An equation that still holds the unknown ("4x - 3 = 4") is a step, not an answer. The evaluation reads the last
 member of such a chain (the solver's working ends in the result), but in a Socratic dialogue that would take a step
-whose right side happens to equal the key for the final answer.
+whose right side happens to equal the key for the final answer. So after working, only an assignment of the unknown
+("... nên x = 7/4") is read as the answer.
 """
 from __future__ import annotations
 
@@ -35,6 +38,12 @@ _LEAD_IN = re.compile(
     r"|(?:đáp\s*án|đáp\s*số|kết\s*quả|câu\s*trả\s*lời|trả\s*lời)\s*(?:của\s+em\s*)?(?:là|:|=)?)\s*",
     re.IGNORECASE,
 )
+# Words that join the steps of a learner's working ("4x = 7 nên x = 7/4") or lead to the answer ("vậy x = 7/4").
+_CHAIN = re.compile(
+    r"\s*(?:=>|⇒|⟹|→|;|\n|(?<![^\W\d_])(?:nên|vậy|suy\s+ra|do\s+đó|so|hence|thus|therefore)(?![^\W\d_]))\s*",
+    re.IGNORECASE,
+)
+_UNKNOWN_ASSIGNED = re.compile(r"([A-Za-z])\s*=\s*([^=]+)")
 _THOUSANDS_DOT = re.compile(r"(?<![\d.,])\d{1,3}(?:\.\d{3})+(?![\d.,])")
 _DECIMAL_COMMA = re.compile(r"(?<=\d),(?=\d)")
 _LATEX_COMMAND = re.compile(r"\\[A-Za-z]+")
@@ -83,6 +92,27 @@ def _is_equation_step(text: str) -> bool:
     return any(re.search(r"[A-Za-z]", _LATEX_COMMAND.sub("", member)) for member in members[:-1])
 
 
+def _chain_answer(text: str) -> str | None:
+    """The answer at the end of a learner's working: "4x = 7 nên x = 7/4" -> "7/4", "vậy x = 1,75" -> "1,75",
+    "vậy đáp án là 7/4" -> "đáp án là 7/4"; None when the text is not such working.
+
+    After working, only an assignment of the unknown to a value counts, so working that ends in a step
+    ("x = 7/4 nên 4x = 7"; "... nên 4x = 7" with the key 7) is not an answer.
+    """
+    parts = [part.strip() for part in _CHAIN.split(text)]
+    if len(parts) < 2 or not parts[-1].rstrip(".").strip():
+        return None
+    last = parts[-1].rstrip(".").strip()
+    match = _UNKNOWN_ASSIGNED.fullmatch(last)
+    if match is None:
+        # Alone, the connective is a lead-in ("vậy 7/4"); after working, the end must assign the unknown.
+        return None if any(parts[:-1]) else last
+    value = match.group(2)
+    if re.search(r"[A-Za-z]", _LATEX_COMMAND.sub("", _drop_unit(_normalize(value)))):
+        return None  # "x = 2x - 1" is not a value
+    return value
+
+
 def answer_matches(response: object, answer_key: object, response_type: str = "exact",
                    tolerance: float = 0.0) -> bool:
     """True when ``response`` gives the answer ``answer_key``. ``numeric`` keys also accept any value within
@@ -96,7 +126,11 @@ def answer_matches(response: object, answer_key: object, response_type: str = "e
     if re.sub(r"\s+", " ", text).casefold() == re.sub(r"\s+", " ", key).casefold():
         return True
     keys = list(dict.fromkeys([key, _drop_unit(key)]))
-    for reading in _readings(text):
+    readings = _readings(text)
+    chained = _chain_answer(text)
+    if chained:
+        readings += [reading for reading in _readings(chained) if reading not in readings]
+    for reading in readings:
         if _is_equation_step(reading) and not _is_equation_step(key):
             continue
         if response_type == "numeric" and tolerance > 0:

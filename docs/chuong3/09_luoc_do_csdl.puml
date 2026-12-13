@@ -24,7 +24,7 @@ entity tasks {
   answer_key : TEXT (không trả ra API)
   hints, generation : JSON
   mode : practice | socratic
-  status : draft | needs_review | approved | rejected
+  status : draft | needs_review | approved | rejected | hidden
   created_by_hash, created_at, updated_at
 }
 entity task_citations {

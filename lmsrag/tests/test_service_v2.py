@@ -403,6 +403,24 @@ def round_body(course: str = "c1", **extra) -> dict:
     return {"teacher_id": "t1", "course_id": course, "skill_tag": "Unit-Rate", "user_ids": CLASS, **extra}
 
 
+def test_the_skill_catalog_says_what_a_round_can_do_with_each_skill(v2_service) -> None:
+    """The teacher picks a topic from /skills; its catalog gives each skill's gradable bank exercises and the levels a
+    round may ask the generator for, counted as plan_round counts them."""
+    client, _pipeline, _ = v2_service
+    engine = client.app.state.service_engine
+    body = client.get("/skills", headers=auth()).json()
+    assert [entry["skill_tag"] for entry in body["catalog"]] == body["skills"] == ["Mean", "Unit-Rate"]
+    for entry in body["catalog"]:
+        plan = client.post("/rounds/plan", headers=auth(), json={"course_id": "c-catalog", "skill_tag": entry["skill_tag"],
+                                                                 "user_ids": CLASS}).json()["plan"]
+        assert entry["bank"] == plan["pool_bank"] == len(engine._bank_candidates(entry["skill_tag"]))
+        assert entry["levels"] == [level for level, n in zip(flow.LEVELS, plan["seeds_per_level"]) if n > 0]
+    assert next(entry for entry in body["catalog"] if entry["skill_tag"] == "Unit-Rate")["bank"] == 12
+
+    engine.curve = None  # no measured curve: a round generates nothing, the bank still serves
+    assert all(entry["levels"] == [] for entry in client.get("/skills", headers=auth()).json()["catalog"])
+
+
 def test_round_plan_cold_class_is_served_by_the_bank(v2_service) -> None:
     client, pipeline, _ = v2_service
     plan = client.post("/rounds/plan", headers=auth(), json={"course_id": "c1", "skill_tag": "Unit-Rate",
@@ -530,6 +548,114 @@ def test_rank_orders_the_class_pool_and_skips_exercises_answered_elsewhere(v2_se
     ranked = client.post("/tasks/rank", headers=auth(), json={
         "user_id": "learner-3", "task_ids": [task["task_id"] for task in bank2.values()], "k": 50}).json()
     assert bank2[item_id]["task_id"] in ranked["skipped"] and len(ranked["ranked"]) == 11
+
+
+def test_a_teacher_hides_a_bank_exercise_of_the_class_pool_and_shows_it_again(v2_service) -> None:
+    client, pipeline, _ = v2_service
+    bank = [task for task in client.post("/rounds", headers=auth(), json=round_body("c1")).json()["tasks"]
+            if task["source"] == "bank"]
+    other = [task for task in client.post("/rounds", headers=auth(), json=round_body("c2")).json()["tasks"]
+             if task["source"] == "bank"]
+    hidden = bank[0]
+    review = lambda task_id, action: client.post(f"/tasks/{task_id}/review", headers=auth(), json={"action": action})
+    plan = lambda course: client.post("/rounds/plan", headers=auth(), json={
+        "course_id": course, "skill_tag": "Unit-Rate", "user_ids": CLASS}).json()["plan"]
+    rank = lambda tasks: client.post("/tasks/rank", headers=auth(), json={
+        "user_id": "learner-4", "task_ids": [task["task_id"] for task in tasks], "k": 50}).json()
+
+    response = review(hidden["task_id"], "hide")
+    assert response.status_code == 200, response.text
+    assert response.json()["task"]["status"] == "hidden"
+    # out of the class pool: not counted by a round, not ranked, no answers
+    assert plan("c1")["pool_bank"] == 11 and plan("c2")["pool_bank"] == 12   # course c2's copy is not touched
+    ranked = rank(bank)
+    assert hidden["task_id"] in ranked["skipped"] and len(ranked["ranked"]) == 11
+    assert len(rank(other)["ranked"]) == 12
+    key = next(item["gold_answer"] for item in pipeline.recommender.exercise_bank if item["item_id"] == hidden["item_id"])
+    assert client.post("/submit", headers=auth(), json={"user_id": "learner-4", "task_id": hidden["task_id"],
+                                                        "answer": str(key), "idempotency_key": "h1"}).status_code == 409
+    # a later round keeps it hidden
+    again = client.post("/rounds", headers=auth(), json=round_body("c1")).json()
+    assert next(task for task in again["tasks"] if task["task_id"] == hidden["task_id"])["status"] == "hidden"
+    assert again["plan"]["pool_bank"] == 11
+    # hide only what is shown, show only what is hidden
+    assert review(hidden["task_id"], "hide").status_code == 409
+    assert review(bank[1]["task_id"], "show").status_code == 409
+
+    response = review(hidden["task_id"], "show")
+    assert response.status_code == 200 and response.json()["task"]["status"] == "approved"
+    assert plan("c1")["pool_bank"] == 12 and len(rank(bank)["ranked"]) == 12
+
+
+def test_only_bank_exercises_can_be_hidden(v2_service) -> None:
+    client, pipeline, _ = v2_service
+    engine = client.app.state.service_engine
+    engine.curve = fixed_curve(pipeline, rated=(1.0, 2.0, 3.0, 4.0, 5.0))  # an exact generator: one draft at least
+    tasks = client.post("/rounds", headers=auth(), json=round_body(tasks_per_group=1)).json()["tasks"]
+    generated = next(task for task in tasks if task["source"] == "generated")
+    response = client.post(f"/tasks/{generated['task_id']}/review", headers=auth(), json={"action": "hide"})
+    assert response.status_code == 409
+    approved = client.post(f"/tasks/{generated['task_id']}/review", headers=auth(), json={"action": "approve"})
+    assert approved.status_code == 200
+    assert client.post(f"/tasks/{generated['task_id']}/review", headers=auth(),
+                       json={"action": "hide"}).status_code == 409
+
+
+def test_a_teacher_deletes_a_generated_task_no_learner_has_answered(v2_service) -> None:
+    client, pipeline, _ = v2_service
+    engine = client.app.state.service_engine
+    engine.curve = fixed_curve(pipeline, rated=(1.0, 2.0, 3.0, 4.0, 5.0))  # an exact generator: two drafts
+    tasks = client.post("/rounds", headers=auth(), json=round_body(tasks_per_group=2)).json()["tasks"]
+    draft, answered = [task for task in tasks if task["source"] == "generated"]
+    bank = next(task for task in tasks if task["source"] == "bank")
+
+    response = client.delete(f"/tasks/{draft['task_id']}", headers=auth())
+    assert response.status_code == 200, response.text
+    assert response.json() == {"deleted": draft["task_id"]}
+    assert client.get(f"/tasks/{draft['task_id']}", headers=auth()).status_code == 404
+    assert client.delete(f"/tasks/{draft['task_id']}", headers=auth()).status_code == 404
+    assert client.delete(f"/tasks/{draft['task_id']}").status_code == 401
+
+    # approved without answers: deletable; with an answer: part of the learner's history, so it stays
+    assert client.post(f"/tasks/{answered['task_id']}/review", headers=auth(), json={"action": "approve"}).status_code == 200
+    assert client.post("/submit", headers=auth(), json={"user_id": "learner-0", "task_id": answered["task_id"],
+                                                        "answer": "42", "idempotency_key": "d1"}).status_code == 200
+    assert client.delete(f"/tasks/{answered['task_id']}", headers=auth()).status_code == 409
+    assert client.get(f"/tasks/{answered['task_id']}", headers=auth()).status_code == 200
+    # a bank exercise is hidden from the class, not deleted
+    assert client.delete(f"/tasks/{bank['task_id']}", headers=auth()).status_code == 409
+
+
+def test_a_delete_raced_by_an_answer_is_a_conflict_and_deletes_nothing(v2_service, monkeypatch) -> None:
+    """An answer saved between the check and the delete makes the delete fail on the foreign key: 409, rolled back."""
+    import lmsrag.service.engine as engine_module
+    from sqlalchemy.exc import IntegrityError
+
+    client, pipeline, database = v2_service
+    engine = client.app.state.service_engine
+    engine.curve = fixed_curve(pipeline, rated=(1.0, 2.0, 3.0, 4.0, 5.0))
+    draft = next(task for task in client.post("/rounds", headers=auth(), json=round_body(tasks_per_group=1)).json()["tasks"]
+                 if task["source"] == "generated")
+    real_delete = engine_module.delete
+
+    def rows(table):
+        with database.engine.connect() as connection:
+            return len(connection.execute(select(table).where(table.c.task_id == draft["task_id"])).fetchall())
+
+    before = (rows(engine_module.task_citations), rows(engine_module.assignments))
+    assert before[1] == 1
+
+    def racing_delete(table):
+        if table is engine_module.tasks:
+            raise IntegrityError("DELETE FROM tasks", {}, Exception("submissions_task_id_fkey"))
+        return real_delete(table)
+
+    monkeypatch.setattr(engine_module, "delete", racing_delete)
+    response = client.delete(f"/tasks/{draft['task_id']}", headers=auth())
+    assert response.status_code == 409 and "meanwhile" in response.text
+    monkeypatch.setattr(engine_module, "delete", real_delete)
+    assert client.get(f"/tasks/{draft['task_id']}", headers=auth()).status_code == 200
+    assert (rows(engine_module.task_citations), rows(engine_module.assignments)) == before  # rolled back too
 
 
 def test_a_skill_without_gradable_bank_exercises_still_gets_tasks(v2_service, monkeypatch) -> None:

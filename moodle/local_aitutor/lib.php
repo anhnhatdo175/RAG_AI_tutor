@@ -165,8 +165,13 @@ var soft = {
     list: function(selector, form) {
         var seq = 0;
         var timer = null;
+        // Whether the search being typed already has its history entry (mode 'search', see below).
+        var searching = false;
         var go = function(url, mode) {
             var mine = ++seq;
+            if (mode !== 'search') {
+                searching = false;
+            }
             var box = document.querySelector(selector);
             if (box) {
                 box.classList.add('is-loading');
@@ -194,6 +199,16 @@ var soft = {
                     if (clear && freshclear) {
                         clear.hidden = freshclear.hidden;
                     }
+                }
+                // A search adds one entry when its first results come (an earlier request it replaced never
+                // got here), the next results of the same search replace it: Back leaves the whole search.
+                if (mode === 'search') {
+                    mode = searching ? 'replace' : 'push';
+                    searching = true;
+                }
+                // The same address again (Enter after typing, the current chip) is not a new entry.
+                if (mode === 'push' && page.url === window.location.href) {
+                    mode = 'replace';
                 }
                 if (mode === 'push') {
                     history.pushState({aitutorlist: true}, '', page.url);
@@ -247,7 +262,7 @@ var soft = {
                 go(formUrl(f), 'push');
             }
         });
-        // Search as one types; one history entry for the whole word.
+        // Search as one types; one history entry for the whole search.
         document.addEventListener('input', function(e) {
             var f = e.target.closest && e.target.closest(form);
             if (!f || !e.target.matches('input[type="search"]')) {
@@ -255,7 +270,7 @@ var soft = {
             }
             clearTimeout(timer);
             timer = setTimeout(function() {
-                go(formUrl(f), 'replace');
+                go(formUrl(f), 'search');
             }, 350);
         });
         window.addEventListener('popstate', function() {
@@ -321,7 +336,7 @@ JS;
  * array can be added to the parameters of a URL as it is.
  *
  * @param bool $learner also read the learner's own state filter (todo, done, correct, incorrect)
- * @return array q (text searched in the prompt and the skill), skill, type (practice or socratic), state
+ * @return array q (text searched in the prompt, the skill's tag and its name), skill, type (practice or socratic), state
  */
 function local_aitutor_list_query(bool $learner): array {
     $query = [
@@ -355,9 +370,17 @@ function local_aitutor_list_sql(array $query, int $userid = 0, string $alias = '
     $params = [];
     if (isset($query['q'])) {
         $like = '%' . $DB->sql_like_escape($query['q']) . '%';
-        $where[] = '(' . $DB->sql_like($p . 'prompt', ':aitutorq1', false, false) . ' OR ' .
-            $DB->sql_like($p . 'skilltag', ':aitutorq2', false, false) . ')';
+        $or = [$DB->sql_like($p . 'prompt', ':aitutorq1', false, false),
+            $DB->sql_like($p . 'skilltag', ':aitutorq2', false, false)];
         $params += ['aitutorq1' => $like, 'aitutorq2' => $like];
+        // The topics whose name matches ("phần trăm", "phan tram" or "percent" find Percent-Of).
+        $named = \local_aitutor\skills::search(\local_aitutor\skills::known(), $query['q']);
+        if ($named) {
+            [$in, $inparams] = $DB->get_in_or_equal($named, SQL_PARAMS_NAMED, 'aitutorskilln');
+            $or[] = $p . 'skilltag ' . $in;
+            $params += $inparams;
+        }
+        $where[] = '(' . implode(' OR ', $or) . ')';
     }
     if (isset($query['skill'])) {
         $where[] = "{$p}skilltag = :aitutorskill";
@@ -412,9 +435,9 @@ function local_aitutor_filter_bar(moodle_url $action, array $query, array $skill
                 ['id' => $sid, 'class' => 'form-select custom-select']),
             'aitutor-filterbar__field');
     };
-    sort($skills, SORT_NATURAL | SORT_FLAG_CASE);
     if ($skills) {
-        $fields .= $select('skill', array_combine($skills, array_map('s', $skills)),
+        // Topics by name; the option's value stays the tag, so a link with ?skill=<tag> keeps working.
+        $fields .= $select('skill', array_map('s', \local_aitutor\skills::options(array_map('strval', $skills))),
             get_string('filter_allskills', 'local_aitutor'));
     }
     $fields .= $select('type', ['practice' => get_string('mode_practice', 'local_aitutor'),

@@ -15,6 +15,7 @@ use local_aitutor\client_exception;
 use local_aitutor\form\edit_form;
 use local_aitutor\form\generate_form;
 use local_aitutor\output\ui;
+use local_aitutor\skills;
 use local_aitutor\store;
 
 $courseid = required_param('courseid', PARAM_INT);
@@ -22,15 +23,30 @@ $action = optional_param('action', '', PARAM_ALPHA);
 $taskid = optional_param('taskid', '', PARAM_ALPHANUMEXT);
 $taskpage = max(0, optional_param('taskpage', 0, PARAM_INT));
 $perpage = 10;
-// Status filter of the task list; approve and reject come back to the same filter.
+// Status filter of the generated tasks; approve and reject come back to the same filter. The "bank" view lists the
+// bank exercises of the class pool instead, which need no review but can be hidden from the class.
 $filters = ['all' => null, 'todo' => ['draft', 'needs_review'], 'approved' => ['approved'], 'rejected' => ['rejected']];
 $filter = optional_param('filter', 'all', PARAM_ALPHA);
-if (!array_key_exists($filter, $filters)) {
+if (!array_key_exists($filter, $filters) && $filter !== 'bank') {
     $filter = 'all';
 }
 // Search and filters (text, skill, mode) on top of the status filter.
 $query = local_aitutor_list_query(false);
 [$querysql, $queryparams] = local_aitutor_list_sql($query);
+// The tasks a view lists, as SQL on {local_aitutor_task}: [sql, params].
+$scope = static function(string $view) use ($filters): array {
+    global $DB;
+    if ($view === 'bank') {
+        return store::bank_sql();
+    }
+    [$sql, $params] = store::not_bank_sql();
+    if ($filters[$view] !== null) {
+        [$statussql, $statusparams] = $DB->get_in_or_equal($filters[$view], SQL_PARAMS_NAMED, 'status');
+        $sql .= ' AND status ' . $statussql;
+        $params += $statusparams;
+    }
+    return [$sql, $params];
+};
 
 [$course, $context, $url] = local_aitutor_setup_page($courseid, '/local/aitutor/teacher.php', [],
     'local/aitutor:manage', 'teacherpage');
@@ -39,10 +55,59 @@ $listurl = new moodle_url('/local/aitutor/teacher.php', ['courseid' => $course->
     ($taskpage === 0 ? [] : ['taskpage' => $taskpage]));
 $client = local_aitutor_client_or_notify();
 
-// Approve or reject a task.
-if (in_array($action, ['approve', 'reject'], true) && $taskid !== '' && $client) {
+// After an action that takes a task out of the current view, stay on a page of the list that still exists.
+$clamppage = function() use ($scope, $filter, $querysql, $queryparams, $course, $perpage, &$taskpage, $listurl): void {
+    global $DB;
+    [$scopesql, $scopeparams] = $scope($filter);
+    $remaining = $DB->count_records_select('local_aitutor_task', "courseid = :courseid AND {$scopesql}{$querysql}",
+        ['courseid' => $course->id] + $scopeparams + $queryparams);
+    $lastpage = max(0, (int)ceil($remaining / $perpage) - 1);
+    if ($taskpage > $lastpage) {
+        $taskpage = $lastpage;
+        $listurl->param('taskpage', $taskpage);
+    }
+};
+
+// The task an action names; gone (deleted in another tab, say), the list comes back with a word, not a database error.
+$findtask = static function(string $taskid) use ($DB, $course, &$listurl): \stdClass {
+    $task = $DB->get_record('local_aitutor_task', ['courseid' => $course->id, 'taskid' => $taskid]);
+    if (!$task) {
+        redirect($listurl, get_string('task_missing', 'local_aitutor'), null, \core\output\notification::NOTIFY_WARNING);
+    }
+    return $task;
+};
+
+// Delete a generated task that no learner has answered: from the service, then Moodle's copy. A task with answers
+// stays (reject it instead); a bank exercise is hidden, not deleted.
+if ($action === 'delete' && $taskid !== '' && $client) {
     require_sesskey();
-    $task = $DB->get_record('local_aitutor_task', ['courseid' => $course->id, 'taskid' => $taskid], '*', MUST_EXIST);
+    $task = $findtask($taskid);
+    if (store::is_bank($task->taskid)) {
+        redirect($listurl);
+    }
+    if (!store::deletable($task->taskid)) {
+        redirect($listurl, get_string('delete_answered', 'local_aitutor'), null, \core\output\notification::NOTIFY_ERROR);
+    }
+    try {
+        $client->delete_task($task->taskid);
+    } catch (client_exception $e) {
+        // 404: the service no longer has it, so only Moodle's copy is left to remove. Any other error keeps both.
+        if ($e->httpstatus !== 404) {
+            redirect($listurl, $e->getMessage(), null, \core\output\notification::NOTIFY_ERROR);
+        }
+    }
+    $DB->delete_records('local_aitutor_task', ['id' => $task->id]);
+    $clamppage();
+    redirect($listurl, get_string('review_delete_done', 'local_aitutor'), null, \core\output\notification::NOTIFY_SUCCESS);
+}
+
+// Approve or reject a generated task; hide a bank exercise from the class, or show it again.
+if (in_array($action, ['approve', 'reject', 'hide', 'show'], true) && $taskid !== '' && $client) {
+    require_sesskey();
+    $task = $findtask($taskid);
+    if (in_array($action, ['hide', 'show'], true) !== store::is_bank($task->taskid)) {
+        redirect($listurl);
+    }
     // A task whose generation failed has no prompt; learners would get an empty task.
     if ($action === 'approve' && store::prompt_key((string)$task->prompt) === '') {
         redirect($listurl, get_string('emptyprompt', 'local_aitutor'), null, \core\output\notification::NOTIFY_ERROR);
@@ -50,22 +115,7 @@ if (in_array($action, ['approve', 'reject'], true) && $taskid !== '' && $client)
     try {
         $reviewed = $client->review($task->taskid, $action);
         store::save_task($course->id, $reviewed, $USER->id);
-        $statusfilter = $filters[$filter];
-        [$notbank, $notbankparams] = store::not_bank_sql();
-        if ($statusfilter === null) {
-            $remaining = $DB->count_records_select('local_aitutor_task', "courseid = :courseid AND {$notbank}{$querysql}",
-                ['courseid' => $course->id] + $notbankparams + $queryparams);
-        } else {
-            [$statussql, $statusparams] = $DB->get_in_or_equal($statusfilter, SQL_PARAMS_NAMED, 'status');
-            $remaining = $DB->count_records_select('local_aitutor_task',
-                "courseid = :courseid AND {$notbank} AND status " . $statussql . $querysql,
-                ['courseid' => $course->id] + $notbankparams + $statusparams + $queryparams);
-        }
-        $lastpage = max(0, (int)ceil($remaining / $perpage) - 1);
-        if ($taskpage > $lastpage) {
-            $taskpage = $lastpage;
-            $listurl->param('taskpage', $taskpage);
-        }
+        $clamppage();
         redirect($listurl, get_string('review_' . $action . '_done', 'local_aitutor'), null,
             \core\output\notification::NOTIFY_SUCCESS);
     } catch (client_exception $e) {
@@ -75,7 +125,7 @@ if (in_array($action, ['approve', 'reject'], true) && $taskid !== '' && $client)
 
 // Edit a task (review action "edit": it goes back to draft and must be approved again).
 if ($action === 'edit' && $taskid !== '') {
-    $task = $DB->get_record('local_aitutor_task', ['courseid' => $course->id, 'taskid' => $taskid], '*', MUST_EXIST);
+    $task = $findtask($taskid);
     if (!$client) {
         redirect($listurl);
     }
@@ -124,7 +174,7 @@ if ($action === 'edit' && $taskid !== '') {
     echo html_writer::start_div('aitutor-card aitutor-edit');
     echo ui::head(get_string('edittask', 'local_aitutor'), get_string('edittask_help', 'local_aitutor'), 'i/edit');
     echo ui::chips([store::status_badge((string)$task->status), store::socratic_badge($task->mode ?? 'practice'),
-        ui::chip(s($task->skilltag), 'neutral', 'i/competencies'),
+        skills::chip((string)$task->skilltag),
         ui::chip(store::level_label((float)$task->difficulty), 'neutral', 'i/chartbar')], 'mb-3');
     if ($answerrequired) {
         echo html_writer::div(ui::icon('i/warning') . html_writer::span(get_string('review_empty_task', 'local_aitutor')),
@@ -136,20 +186,21 @@ if ($action === 'edit' && $taskid !== '') {
     exit;
 }
 
-// Generate tasks: one way, the generation round (vòng sinh). The skills come from the service's corpus only:
-// without the catalog nothing can be generated, so the form is not shown.
-$skills = [];
+// Generate tasks: one way, the generation round (vòng sinh). The topics come from the service's corpus only, and only
+// those a round serves the whole class on (skills::offered): without them the form is not shown.
+$catalog = [];
 if ($client) {
     try {
-        $skills = $client->skills();
-        if (!$skills) {
+        $catalog = $client->catalog();
+        if (!$catalog) {
             \core\notification::warning(get_string('skill_catalog_empty', 'local_aitutor'));
         }
     } catch (client_exception $e) {
         \core\notification::warning(get_string('skill_catalog_unavailable', 'local_aitutor', $e->getMessage()));
     }
 }
-$generateform = new generate_form(new moodle_url('/local/aitutor/teacher.php'), ['skills' => $skills]);
+$skills = skills::offered($catalog);
+$generateform = new generate_form(new moodle_url('/local/aitutor/teacher.php'), ['catalog' => $catalog]);
 $generateform->set_data(['courseid' => $course->id, 'filter' => $filter, 'taskpage' => $taskpage] + $query);
 if (($data = $generateform->get_data()) && $client) {
     core_php_time_limit::raise(900);
@@ -168,7 +219,7 @@ if (($data = $generateform->get_data()) && $client) {
         $bank = 0;
         foreach ($result['tasks'] as $task) {
             $isbank = ($task['source'] ?? '') === 'bank';
-            $bank += $isbank ? 1 : 0;
+            $bank += $isbank && ($task['status'] ?? '') === 'approved' ? 1 : 0;   // not the ones the teacher hid
             if ($isbank && $DB->record_exists('local_aitutor_task', ['taskid' => (string)$task['task_id']])) {
                 continue;
             }
@@ -200,19 +251,368 @@ echo html_writer::tag('ol', $steps, ['class' => 'aitutor-steps']);
 if ($skills) {
     $generateform->display();
 } else {
-    echo html_writer::div(ui::icon('i/warning') . html_writer::span(get_string('generate_unavailable',
-        'local_aitutor')), 'aitutor-note aitutor-note--warning');
+    // The catalog did not load, or none of its topics has an exercise the service grades.
+    echo html_writer::div(ui::icon('i/warning') . html_writer::span(get_string($catalog ? 'generate_nooffered'
+        : 'generate_unavailable', 'local_aitutor')), 'aitutor-note aitutor-note--warning');
 }
 echo html_writer::end_div();
+
+// The topic picker: the grouped select of the form becomes a searchable list (diacritics ignored, by name, code or
+// area) that says, for each topic, what a round can do with it: the gradable bank exercises, the levels the
+// generator reaches, and the tasks the class already has. Only the offered topics are listed (skills::offered).
+if ($skills) {
+    $pool = $DB->get_records_sql_menu("SELECT skilltag, COUNT(1) FROM {local_aitutor_task}
+        WHERE courseid = :courseid AND status = 'approved' GROUP BY skilltag", ['courseid' => $course->id]);
+    $topics = [];
+    foreach (skills::grouped($skills) as $arealabel => $options) {
+        foreach ($options as $tag => $label) {
+            $tag = (string)$tag;
+            $info = $catalog[$tag] ?? null;
+            $meta = [];
+            $state = 'unknown';   // an older service sends no catalog: nothing to say
+            if ($info !== null) {
+                // Offered: bank exercises, and levels unless the service has no measured curve (bank only).
+                $meta[] = get_string('topic_bank', 'local_aitutor', $info['bank']);
+                $meta[] = $info['levels'] ? get_string('topic_levels', 'local_aitutor', skills::levels_text($info['levels']))
+                    : get_string('topic_nolevels', 'local_aitutor');
+                $state = $info['levels'] ? 'both' : 'bank';
+            }
+            $count = (int)($pool[$tag] ?? 0);
+            $topics[] = [
+                'v' => $tag, 'n' => $label, 'a' => $arealabel, 'h' => skills::haystack($tag), 'ha' => skills::fold($arealabel),
+                'm' => $meta,
+                'p' => $count ? get_string('topic_pool', 'local_aitutor', $count) : '', 's' => $state,
+                'hint' => $state === 'unknown' ? '' : get_string('topic_hint_' . $state, 'local_aitutor'),
+            ];
+        }
+    }
+    $flags = JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT;
+    $topicsjson = json_encode($topics, $flags);
+    $topictext = json_encode([
+        'search' => get_string('topic_search', 'local_aitutor'),
+        'showall' => get_string('topic_showall', 'local_aitutor'),
+        'count' => get_string('topic_count', 'local_aitutor', '{n}'),
+        'none' => get_string('topic_none', 'local_aitutor', '{q}'),
+    ], $flags);
+    local_aitutor_page_js(<<<JS
+var select = document.querySelector('form[data-aitutor="generate"] select[data-aitutor-topic]');
+if (!select) {
+    return;
+}
+var topics = {$topicsjson};
+var text = {$topictext};
+var fold = function(value) {
+    return String(value).toLowerCase().replace(/đ/g, 'd').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[\s_:-]+/g, ' ').trim();
+};
+var make = function(tag, cls, content) {
+    var el = document.createElement(tag);
+    if (cls) {
+        el.className = cls;
+    }
+    if (content !== undefined) {
+        el.textContent = content;
+    }
+    return el;
+};
+var byValue = {};
+topics.forEach(function(topic, i) {
+    byValue[topic.v] = i;
+});
+
+// The control: a text box (combobox) over the select, which stays in the form for submit and validation.
+var wrap = make('div', 'aitutor-topic');
+var control = make('div', 'aitutor-topic__control');
+var input = make('input', 'form-control aitutor-topic__input');
+input.type = 'text';
+input.id = select.id + '_search';
+input.setAttribute('role', 'combobox');
+input.setAttribute('autocomplete', 'off');
+input.setAttribute('spellcheck', 'false');
+input.setAttribute('aria-autocomplete', 'list');
+input.setAttribute('aria-expanded', 'false');
+input.placeholder = text.search;
+var toggle = make('button', 'aitutor-topic__toggle');
+toggle.type = 'button';
+toggle.tabIndex = -1;
+toggle.setAttribute('aria-label', text.showall);
+toggle.innerHTML = '<span aria-hidden="true"></span>';
+control.appendChild(input);
+control.appendChild(toggle);
+var panel = make('div', 'aitutor-topic__panel');
+panel.hidden = true;
+var list = make('div', 'aitutor-topic__list');
+list.id = select.id + '_listbox';
+list.setAttribute('role', 'listbox');
+var empty = make('div', 'aitutor-topic__empty');
+empty.hidden = true;
+panel.appendChild(list);
+panel.appendChild(empty);
+var info = make('div', 'aitutor-topic__info');
+info.id = select.id + '_info';
+var status = make('div', 'visually-hidden sr-only');
+status.setAttribute('role', 'status');
+control.appendChild(panel);   // under the text box, over what follows
+wrap.appendChild(control);
+wrap.appendChild(info);
+wrap.appendChild(status);
+select.insertAdjacentElement('afterend', wrap);
+input.setAttribute('aria-controls', list.id);
+var label = document.getElementById(select.id + '_label');
+if (label) {
+    label.htmlFor = input.id;
+    input.setAttribute('aria-labelledby', label.id);
+}
+input.setAttribute('aria-describedby', info.id + ' ' + 'id_error_' + select.name);
+select.classList.add('aitutor-topic-native');
+select.tabIndex = -1;
+select.setAttribute('aria-hidden', 'true');
+// Moodle focuses the first invalid field when validation fails: the text box stands in for the select.
+select.addEventListener('focus', function() {
+    input.focus();
+});
+new MutationObserver(function() {
+    var invalid = select.classList.contains('is-invalid');
+    input.classList.toggle('is-invalid', invalid);
+    input.setAttribute('aria-invalid', invalid ? 'true' : 'false');
+}).observe(select, {attributes: true, attributeFilter: ['class']});
+
+var shown = [];   // indexes of the topics listed, in order
+var active = -1;  // position in shown
+var typed = false;
+
+var optionId = function(i) {
+    return select.id + '_opt_' + i;
+};
+var describe = function(topic, box, withArea) {
+    box.textContent = '';
+    var meta = (withArea ? [topic.a] : []).concat(topic.m);
+    if (meta.length) {
+        box.appendChild(make('span', 'aitutor-topic__meta', meta.join(' · ')));
+    }
+    box.appendChild(make('code', 'aitutor-topic__tag', topic.v));
+    if (topic.p) {
+        box.appendChild(make('span', 'aitutor-topic__badge', topic.p));
+    }
+};
+var render = function(query) {
+    var words = fold(query).split(' ').filter(Boolean);
+    var matches = function(topic, area) {
+        var haystack = area ? topic.h + ' ' + topic.ha : topic.h;
+        return words.every(function(word) {
+            return haystack.indexOf(word) !== -1;
+        });
+    };
+    // By name and code first; the area's name only when that finds nothing (as skills::search).
+    var byArea = words.length > 0 && !topics.some(function(topic) {
+        return matches(topic, false);
+    });
+    list.textContent = '';
+    shown = [];
+    var group = null;
+    var area = null;
+    topics.forEach(function(topic, i) {
+        if (words.length && !matches(topic, byArea)) {
+            return;
+        }
+        if (topic.a !== area) {
+            area = topic.a;
+            group = make('div', 'aitutor-topic__group');
+            group.setAttribute('role', 'group');
+            var head = make('div', 'aitutor-topic__grouphead', area);
+            head.id = select.id + '_group_' + i;
+            head.setAttribute('role', 'presentation');
+            group.setAttribute('aria-labelledby', head.id);
+            group.appendChild(head);
+            list.appendChild(group);
+        }
+        var option = make('div', 'aitutor-topic__option');
+        option.id = optionId(i);
+        option.dataset.index = i;
+        option.setAttribute('role', 'option');
+        option.setAttribute('aria-selected', select.value === topic.v ? 'true' : 'false');
+        option.appendChild(make('span', 'aitutor-topic__name', topic.n));
+        var details = make('span', 'aitutor-topic__details');
+        describe(topic, details, false);
+        option.appendChild(details);
+        group.appendChild(option);
+        shown.push(i);
+    });
+    // The group heads count what they list.
+    Array.from(list.querySelectorAll('.aitutor-topic__group')).forEach(function(g) {
+        g.querySelector('.aitutor-topic__grouphead').appendChild(
+            make('span', 'aitutor-topic__groupcount', String(g.querySelectorAll('[role="option"]').length)));
+    });
+    empty.hidden = shown.length > 0;
+    empty.textContent = shown.length ? '' : text.none.replace('{q}', query.trim());
+    status.textContent = shown.length ? text.count.replace('{n}', shown.length) : empty.textContent;
+    var current = shown.indexOf(byValue[select.value]);
+    setActive(typed || current === -1 ? (shown.length ? 0 : -1) : current);
+};
+var setActive = function(k) {
+    var old = list.querySelector('.is-active');
+    if (old) {
+        old.classList.remove('is-active');
+    }
+    active = k >= 0 && k < shown.length ? k : -1;
+    if (active === -1) {
+        input.removeAttribute('aria-activedescendant');
+        return;
+    }
+    var el = document.getElementById(optionId(shown[active]));
+    el.classList.add('is-active');
+    input.setAttribute('aria-activedescendant', el.id);
+    if (!panel.hidden) {
+        el.scrollIntoView({block: 'nearest'});
+    }
+};
+var open = function() {
+    if (panel.hidden) {
+        panel.hidden = false;
+        wrap.classList.add('is-open');
+        input.setAttribute('aria-expanded', 'true');
+        if (active !== -1) {
+            document.getElementById(optionId(shown[active])).scrollIntoView({block: 'nearest'});
+        }
+    }
+};
+var close = function() {
+    panel.hidden = true;
+    wrap.classList.remove('is-open');
+    input.setAttribute('aria-expanded', 'false');
+};
+var showSelected = function() {
+    var i = byValue[select.value];
+    var topic = i === undefined ? null : topics[i];
+    input.value = topic ? topic.n : '';
+    typed = false;
+    info.textContent = '';
+    if (topic) {
+        var line = make('div', 'aitutor-topic__chosen');
+        describe(topic, line, true);
+        info.appendChild(line);
+        if (topic.hint) {
+            info.appendChild(make('div', 'aitutor-topic__hint', topic.hint));
+        }
+    }
+};
+var choose = function(i) {
+    var topic = topics[i];
+    select.value = topic.v;
+    select.dispatchEvent(new Event('change', {bubbles: true}));   // Moodle's validation clears its error
+    close();
+    showSelected();
+};
+
+input.addEventListener('input', function() {
+    typed = true;
+    render(input.value);
+    open();
+});
+input.addEventListener('click', function() {
+    if (panel.hidden) {
+        render(typed ? input.value : '');
+        open();
+    }
+});
+input.addEventListener('focus', function() {
+    input.select();
+});
+// Keys are taken on window in the capture phase: Boost's aria.js handles every [role=combobox] on document in the
+// capture phase, with its own idea of the active option, and would move or "select" a second time (or fail).
+window.addEventListener('keydown', function(e) {
+    if (e.target !== input || !['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Enter', 'Escape', 'Tab'].includes(e.key)) {
+        return;
+    }
+    if (e.key !== 'Tab') {
+        e.stopPropagation();
+    }
+    var step = {ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8}[e.key];
+    if (step) {
+        e.preventDefault();
+        if (panel.hidden) {
+            render(typed ? input.value : '');
+            open();
+            return;
+        }
+        var target = Math.max(0, Math.min(shown.length - 1, (active === -1 ? (step > 0 ? -1 : shown.length) : active) + step));
+        setActive(target);
+    } else if (e.key === 'Enter') {
+        // Never submits the form from here: a half-typed topic would start a round.
+        e.preventDefault();
+        if (!panel.hidden && active !== -1) {
+            choose(shown[active]);
+        } else if (panel.hidden) {
+            render(typed ? input.value : '');
+            open();
+        }
+    } else if (e.key === 'Escape') {
+        if (!panel.hidden) {
+            e.preventDefault();
+            close();
+        }
+        showSelected();
+    } else if (e.key === 'Tab') {
+        close();
+        showSelected();
+    }
+}, true);
+toggle.addEventListener('mousedown', function(e) {
+    e.preventDefault();   // keep the focus in the text box
+});
+toggle.addEventListener('click', function() {
+    if (panel.hidden) {
+        typed = false;
+        render('');
+        open();
+        input.focus();
+    } else {
+        close();
+    }
+});
+list.addEventListener('mousedown', function(e) {
+    e.preventDefault();
+});
+list.addEventListener('click', function(e) {
+    e.stopPropagation();   // not to Boost's aria.js, which would mark the option selected its own way
+    var option = e.target.closest('[role="option"]');
+    if (option) {
+        choose(Number(option.dataset.index));
+    }
+});
+list.addEventListener('mousemove', function(e) {
+    var option = e.target.closest('[role="option"]');
+    if (option) {
+        var k = shown.indexOf(Number(option.dataset.index));
+        if (k !== active) {
+            setActive(k);
+        }
+    }
+});
+input.addEventListener('blur', function() {
+    setTimeout(function() {
+        if (!wrap.contains(document.activeElement)) {
+            close();
+            showSelected();
+        }
+    }, 0);
+});
+showSelected();
+JS
+    );
+}
 
 // Generate, approve and reject change the page in place: no reload, the form keeps its values and the
 // list keeps its scroll position. /rounds blocks until every task of the round is generated (30-60 s each),
 // so the button shows a notice and is locked: a second click would run the round again.
 $roundmessage = json_encode(get_string('roundrunning', 'local_aitutor'));
 $failmessage = json_encode(get_string('softfailed', 'local_aitutor'));
-$rejecttitle = json_encode(get_string('reject_confirm_title', 'local_aitutor'));
-$rejectquestion = json_encode(get_string('reject_confirm', 'local_aitutor'));
-$rejectlabel = json_encode(get_string('review_reject', 'local_aitutor'));
+$confirms = json_encode([
+    'reject' => [get_string('reject_confirm_title', 'local_aitutor'), get_string('reject_confirm', 'local_aitutor'),
+        get_string('review_reject', 'local_aitutor')],
+    'delete' => [get_string('delete_confirm_title', 'local_aitutor'), get_string('delete_confirm', 'local_aitutor'),
+        get_string('review_delete', 'local_aitutor')],
+], JSON_UNESCAPED_UNICODE);
 local_aitutor_page_js(<<<JS
 var form = document.querySelector('form[data-aitutor="generate"]');
 var list = '#aitutor-tasklist';
@@ -226,23 +626,28 @@ var failed = function() {
     }
 };
 
-// Reject asks first: a rejected task cannot be approved again from this page.
-var confirmReject = function(link) {
+// Reject and delete ask first: a rejected task cannot be approved again from this page, a deleted one is gone.
+var confirms = {$confirms};
+var confirmAction = function(link, name) {
+    var title = confirms[name][0], question = confirms[name][1], label = confirms[name][2];
     return new Promise(function(resolve, reject) {
         require(['core/notification'], function(Notification) {
             var ask = Notification.deleteCancelPromise || Notification.saveCancelPromise;
             if (!ask) {
-                return window.confirm({$rejectquestion}) ? resolve() : reject();
+                return window.confirm(question) ? resolve() : reject();
             }
-            ask({$rejecttitle}, {$rejectquestion}, {$rejectlabel}, {triggerElement: link}).then(resolve, reject);
+            ask(title, question, label, {triggerElement: link}).then(resolve, reject);
             return null;
         });
     });
 };
 
-// Approve and reject: fetch the action link, then take the new list and notification from the page it returns.
+// Approve, reject, hide, show and delete: fetch the action link, then take the new list and notification from the
+// page it returns.
 document.addEventListener('click', function(e) {
-    var link = e.target.closest(list + ' a[href*="action=approve"], ' + list + ' a[href*="action=reject"]');
+    var link = e.target.closest(['approve', 'reject', 'hide', 'show', 'delete'].map(function(name) {
+        return list + ' a[href*="action=' + name + '&"], ' + list + ' a[href$="action=' + name + '"]';
+    }).join(', '));
     if (!link || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) {
         return;
     }
@@ -251,8 +656,8 @@ document.addEventListener('click', function(e) {
     if (card.dataset.busy) {
         return;
     }
-    var rejecting = link.href.indexOf('action=reject') !== -1;
-    (rejecting ? confirmReject(link) : Promise.resolve()).then(function() {
+    var name = (link.href.match(/action=(\w+)/) || [])[1];
+    (confirms[name] ? confirmAction(link, name) : Promise.resolve()).then(function() {
         card.dataset.busy = '1';
         card.classList.add('is-busy');
         return soft.load(link.href).then(function(page) {
@@ -331,41 +736,50 @@ window.addEventListener('submit', function(e) {
 JS
 );
 
-// Task list. The JS above swaps #aitutor-tasks after generate and #aitutor-tasklist after approve and reject;
-// the status chips, the paging, the search and the filters swap #aitutor-tasklist too (soft.list).
+// Task list. The JS above swaps #aitutor-tasks after generate and #aitutor-tasklist after approve, reject, hide and
+// show; the chips, the paging, the search and the filters swap #aitutor-tasklist too (soft.list).
 echo html_writer::start_tag('section', ['class' => 'aitutor-section', 'id' => 'aitutor-tasks']);
-// The bank exercises of the class pool need no review: the list holds the generated tasks, and one line
-// says how many bank exercises the learners also see.
+// The list holds the generated tasks, which the teacher reviews. The bank exercises of the class pool need no
+// review: one line says how many the learners also see, and the "bank" view lists them, to hide one from the class.
 [$notbank, $notbankparams] = store::not_bank_sql();
+[$isbank, $isbankparams] = store::bank_sql();
 $taskcount = $DB->count_records_select('local_aitutor_task', "courseid = :courseid AND {$notbank}",
     ['courseid' => $course->id] + $notbankparams);
-// The counts of the status chips follow the search and filters.
+$bankcount = $DB->count_records_select('local_aitutor_task', "courseid = :courseid AND {$isbank}",
+    ['courseid' => $course->id] + $isbankparams);
+$bankshown = $DB->count_records_select('local_aitutor_task', "courseid = :courseid AND {$isbank} AND status = :shown",
+    ['courseid' => $course->id, 'shown' => 'approved'] + $isbankparams);
+// The counts of the chips follow the search and filters.
 $statuscounts = $DB->get_records_sql(
     "SELECT status, COUNT(id) AS taskcount FROM {local_aitutor_task}
       WHERE courseid = :courseid AND {$notbank}{$querysql} GROUP BY status",
     ['courseid' => $course->id] + $notbankparams + $queryparams
 );
 $allcount = array_sum(array_map(static fn($record) => (int)$record->taskcount, $statuscounts));
-$bankcount = $DB->count_records_select('local_aitutor_task', 'courseid = :courseid AND ' .
-    $DB->sql_like('taskid', ':bankprefix'), ['courseid' => $course->id, 'bankprefix' => store::BANK_PREFIX . '%']);
+$bankmatch = $DB->count_records_select('local_aitutor_task', "courseid = :courseid AND {$isbank}{$querysql}",
+    ['courseid' => $course->id] + $isbankparams + $queryparams);
 echo ui::head(get_string('tasklist', 'local_aitutor'), '', 'i/competencies');
-if ($bankcount) {
-    echo html_writer::div(ui::icon('i/info') . html_writer::span(get_string('bankpoolinfo', 'local_aitutor', $bankcount)),
+if ($filter === 'bank') {
+    echo html_writer::div(ui::icon('i/info') . html_writer::span(get_string('bankview_help', 'local_aitutor')),
+        'aitutor-note mb-3');
+} else if ($bankshown) {
+    echo html_writer::div(ui::icon('i/info') . html_writer::span(get_string('bankpoolinfo', 'local_aitutor', $bankshown)),
         'aitutor-note mb-3');
 }
-if (!$taskcount) {
+if (!$taskcount && !$bankcount) {
     echo ui::card(ui::empty_state('i/grading', get_string('empty_teacher_title', 'local_aitutor'),
         get_string('notasks', 'local_aitutor')));
 } else {
+    [$scopesql, $scopeparams] = $scope($filter === 'bank' ? 'bank' : 'all');
     $skilltags = $DB->get_fieldset_sql("SELECT DISTINCT skilltag FROM {local_aitutor_task}
-        WHERE courseid = :courseid AND {$notbank}", ['courseid' => $course->id] + $notbankparams);
+        WHERE courseid = :courseid AND {$scopesql}", ['courseid' => $course->id] + $scopeparams);
     echo local_aitutor_filter_bar(new moodle_url('/local/aitutor/teacher.php'), $query, $skilltags,
         ['courseid' => $course->id, 'filter' => $filter], false);
     echo html_writer::start_div('aitutor-tasklist', ['id' => 'aitutor-tasklist']);
     // Filter chips with the count of each group; "to review" is what the teacher has to act on.
     $pills = '';
-    foreach ($filters as $name => $statuses) {
-        $count = $statuses === null ? $allcount : 0;
+    foreach ($filters + ['bank' => null] as $name => $statuses) {
+        $count = $name === 'bank' ? $bankmatch : ($statuses === null ? $allcount : 0);
         if ($statuses !== null) {
             foreach ($statuses as $status) {
                 $count += (int)($statuscounts[$status]->taskcount ?? 0);
@@ -381,20 +795,21 @@ if (!$taskcount) {
     }
     echo html_writer::tag('nav', $pills, ['class' => 'aitutor-filters', 'aria-label' => get_string('filter')]);
 
-    $statuses = $filters[$filter];
-    if ($statuses === null) {
-        $filteredcount = $allcount;
-        $select = "courseid = :courseid AND {$notbank}{$querysql}";
-        $params = ['courseid' => $course->id] + $notbankparams + $queryparams;
-    } else {
-        $statuscondition = $DB->get_in_or_equal($statuses, SQL_PARAMS_NAMED, 'status');
-        $select = "courseid = :courseid AND {$notbank} AND status " . $statuscondition[0] . $querysql;
-        $params = ['courseid' => $course->id] + $notbankparams + $statuscondition[1] + $queryparams;
-        $filteredcount = $DB->count_records_select('local_aitutor_task', $select, $params);
-    }
+    [$scopesql, $scopeparams] = $scope($filter);
+    $select = "courseid = :courseid AND {$scopesql}{$querysql}";
+    $params = ['courseid' => $course->id] + $scopeparams + $queryparams;
+    $filteredcount = $DB->count_records_select('local_aitutor_task', $select, $params);
 
     if (!$filteredcount) {
-        echo ui::card(ui::empty_state('i/filter', get_string($query ? 'nomatch' : 'nofiltered', 'local_aitutor')));
+        if ($filter === 'bank' && !$bankcount) {
+            $empty = ui::empty_state('i/info', get_string('nobank', 'local_aitutor'));
+        } else if ($filter === 'all' && !$taskcount && !$query) {
+            $empty = ui::empty_state('i/grading', get_string('empty_teacher_title', 'local_aitutor'),
+                get_string('notasks', 'local_aitutor'));
+        } else {
+            $empty = ui::empty_state('i/filter', get_string($query ? 'nomatch' : 'nofiltered', 'local_aitutor'));
+        }
+        echo ui::card($empty);
     } else {
         $lastpage = max(0, (int)ceil($filteredcount / $perpage) - 1);
         $taskpage = min($taskpage, $lastpage);
@@ -407,50 +822,64 @@ if (!$taskcount) {
             '*', $taskpage * $perpage, $perpage);
         echo $OUTPUT->paging_bar($filteredcount, $taskpage, $perpage, $listurl, 'taskpage');
 
-        // Same prompt as another task that is not rejected: the service can return near copies.
+        // Same prompt as another task the learners can get: the service can return near copies.
         $promptcount = [];
         $allprompts = $DB->get_records_sql(
             'SELECT id, prompt, status FROM {local_aitutor_task} WHERE courseid = :courseid',
             ['courseid' => $course->id]
         );
+        $withdrawn = ['rejected', 'hidden'];
         foreach ($allprompts as $task) {
             $key = store::prompt_key((string)$task->prompt);
-            if ($key !== '' && $task->status !== 'rejected') {
+            if ($key !== '' && !in_array($task->status, $withdrawn, true)) {
                 $promptcount[$key] = ($promptcount[$key] ?? 0) + 1;
             }
         }
         // One card per task: chips, the whole prompt (the teacher reviews it), the tutor's first question,
-        // the sources, and the review actions while the task waits for review.
+        // the sources, and the review actions while the task waits for review. A bank exercise has one action:
+        // hide it from the class, or show it again.
         $buttons = ['approve' => ['filled', 't/check'], 'edit' => ['outlined', 'i/edit'], 'reject' => ['text', 't/block']];
+        $bankbuttons = ['hide' => ['text', 't/hide'], 'show' => ['outlined', 't/show']];
+        $deletebutton = ['delete' => ['text', 't/delete']];
         $cards = '';
         foreach ($tasks as $task) {
             $actions = [];
             $key = store::prompt_key((string)$task->prompt);
-            $todo = in_array($task->status, ['draft', 'needs_review'], true);
+            $banktask = store::is_bank($task->taskid);
+            $todo = !$banktask && in_array($task->status, ['draft', 'needs_review'], true);
+            $names = [];
             if ($todo) {
                 $names = $buttons;
                 if ($key === '') {
                     unset($names['approve']);
                 }
-                foreach ($names as $name => [$style, $icon]) {
-                    $params = ['courseid' => $course->id, 'taskid' => $task->taskid, 'action' => $name] +
-                        ($filter === 'all' ? [] : ['filter' => $filter]) + $query +
-                        ($taskpage === 0 ? [] : ['taskpage' => $taskpage]);
-                    if ($name !== 'edit') {
-                        $params['sesskey'] = sesskey();
-                    }
-                    $actions[] = ui::button(new moodle_url('/local/aitutor/teacher.php', $params),
-                        get_string('review_' . $name, 'local_aitutor'), $style, $icon,
-                        $name === 'reject' ? ['class' => 'aitutor-btn-danger'] : []);
+            } else if ($banktask) {
+                $name = $task->status === 'hidden' ? 'show' : 'hide';
+                $names = [$name => $bankbuttons[$name]];
+            }
+            if (!$banktask && store::deletable($task->taskid)) {
+                $names += $deletebutton;
+            }
+            foreach ($names as $name => [$style, $icon]) {
+                $params = ['courseid' => $course->id, 'taskid' => $task->taskid, 'action' => $name] +
+                    ($filter === 'all' ? [] : ['filter' => $filter]) + $query +
+                    ($taskpage === 0 ? [] : ['taskpage' => $taskpage]);
+                if ($name !== 'edit') {
+                    $params['sesskey'] = sesskey();
                 }
+                $actions[] = ui::button(new moodle_url('/local/aitutor/teacher.php', $params),
+                    get_string('review_' . $name, 'local_aitutor'), $style, $icon,
+                    in_array($name, ['reject', 'delete'], true) ? ['class' => 'aitutor-btn-danger'] : []);
             }
             $attempts = $DB->count_records('local_aitutor_attempt', ['taskid' => $task->taskid]);
             $chips = ui::chips([
-                store::status_badge($task->status),
+                $banktask ? store::bank_badge($task->taskid) : '',
+                // A bank exercise in use is approved by the service; only its hidden state is news to the teacher.
+                !$banktask || $task->status === 'hidden' ? store::status_badge($task->status) : '',
                 store::socratic_badge($task->mode ?? 'practice'),
-                ui::chip(s($task->skilltag), 'neutral', 'i/competencies'),
+                skills::chip((string)$task->skilltag),
                 ui::chip(store::level_label((float)$task->difficulty), 'neutral', 'i/chartbar'),
-                $key !== '' && $task->status !== 'rejected' && $promptcount[$key] > 1
+                $key !== '' && !in_array($task->status, $withdrawn, true) && $promptcount[$key] > 1
                     ? ui::chip(get_string('duplicateprompt', 'local_aitutor'), 'warning', 't/copy') : '',
             ]);
             $body = html_writer::div($chips . html_writer::span(get_string('attempts', 'local_aitutor') . ': ' . $attempts,
@@ -477,7 +906,8 @@ if (!$taskcount) {
             if ($actions) {
                 $body .= html_writer::div(implode('', $actions), 'aitutor-actions');
             }
-            $cards .= ui::card($body, 'aitutor-taskcard' . ($todo ? ' is-todo' : ''), ['data-aitutor-task' => $task->taskid]);
+            $cards .= ui::card($body, 'aitutor-taskcard' . ($todo ? ' is-todo' : '') .
+                ($task->status === 'hidden' ? ' is-hidden' : ''), ['data-aitutor-task' => $task->taskid]);
         }
         echo html_writer::div($cards, 'aitutor-taskcards');
         echo $OUTPUT->paging_bar($filteredcount, $taskpage, $perpage, $listurl, 'taskpage');

@@ -92,7 +92,8 @@ class TaskPublic(APIModel):
     personalization_reason: str
     supporting_doc_ids: list[str]
     tutor_turn: dict[str, Any] | None = None
-    status: Literal["draft", "needs_review", "approved", "rejected"]
+    # hidden: a bank exercise the teacher took out of the class pool (review action hide; show puts it back)
+    status: Literal["draft", "needs_review", "approved", "rejected", "hidden"]
     mode: Literal["practice", "socratic"] = "practice"
     citations: list[TaskCitation] = Field(default_factory=list)
 
@@ -226,7 +227,8 @@ class TaskEdit(APIModel):
 
 
 class ReviewRequest(APIModel):
-    action: Literal["approve", "edit", "reject"]
+    # approve, edit, reject: a generated task waiting for review; hide, show: a bank exercise of the class pool
+    action: Literal["approve", "edit", "reject", "hide", "show"]
     edit: TaskEdit | None = None
 
     @model_validator(mode="after")
@@ -240,6 +242,10 @@ class ReviewRequest(APIModel):
 
 class ReviewResponse(APIModel):
     task: TaskPublic
+
+
+class DeleteTaskResponse(APIModel):
+    deleted: str
 
 
 class ReviewDetailsResponse(APIModel):
@@ -326,5 +332,12 @@ class HealthResponse(APIModel):
     models: str  # "v2" (final-config models) or "v1" (SERVICE_MODELS=v1)
 
 
+class SkillInfo(APIModel):
+    skill_tag: str
+    bank: int  # gradable bank exercises (numeric key): they serve the groups out of the generator's reach
+    levels: list[int]  # levels 1..5 a round may ask the generator for; empty without a measured curve
+
+
 class SkillsResponse(APIModel):
     skills: list[str]
+    catalog: list[SkillInfo] = Field(default_factory=list)  # one entry per skill of ``skills``, same order

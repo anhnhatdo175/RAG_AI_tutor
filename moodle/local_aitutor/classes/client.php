@@ -81,6 +81,16 @@ class client {
      * @throws client_exception
      */
     public function skills(): array {
+        return array_map('strval', array_keys($this->catalog()));
+    }
+
+    /**
+     * GET /skills with what a generation round can do with each skill: its gradable bank exercises and the levels
+     * the generator may be asked for. An older service sends the skills only; their entries are then null.
+     *
+     * @return array<string, array|null> tag => ['bank' => int, 'levels' => int[]] or null, sorted by tag
+     */
+    public function catalog(): array {
         $response = $this->request('GET', '/skills');
         if (!isset($response['skills']) || !is_array($response['skills'])) {
             throw new client_exception('badresponse', 'Missing skills list');
@@ -90,10 +100,21 @@ class client {
                 throw new client_exception('badresponse', 'Invalid skills list');
             }
         }
-        $skills = $response['skills'];
-        $skills = array_values(array_unique(array_filter(array_map('trim', $skills), 'strlen')));
+        $info = [];
+        foreach (is_array($response['catalog'] ?? null) ? $response['catalog'] : [] as $entry) {
+            if (is_array($entry) && is_string($entry['skill_tag'] ?? null)) {
+                $levels = array_values(array_filter(array_map('intval', (array)($entry['levels'] ?? [])),
+                    static fn(int $level): bool => $level >= 1 && $level <= 5));
+                $info[trim($entry['skill_tag'])] = ['bank' => max(0, (int)($entry['bank'] ?? 0)), 'levels' => $levels];
+            }
+        }
+        $skills = array_values(array_unique(array_filter(array_map('trim', $response['skills']), 'strlen')));
         sort($skills, SORT_NATURAL | SORT_FLAG_CASE);
-        return $skills;
+        $catalog = [];
+        foreach ($skills as $skill) {
+            $catalog[$skill] = $info[$skill] ?? null;
+        }
+        return $catalog;
     }
 
     /**
@@ -148,7 +169,7 @@ class client {
      * POST /tasks/{id}/review.
      *
      * @param string $taskid
-     * @param string $action approve, edit or reject
+     * @param string $action approve, edit or reject (a generated task); hide or show (a bank exercise of the class pool)
      * @param array|null $edit prompt, hints, personalization_reason, answer_key
      * @return array the reviewed public task
      */
@@ -159,6 +180,18 @@ class client {
         }
         $response = $this->request('POST', '/tasks/' . rawurlencode($taskid) . '/review', $body);
         return $response['task'] ?? [];
+    }
+
+    /**
+     * DELETE /tasks/{id}: a generated task that no learner has answered (the service refuses one with answers, and
+     * a bank exercise, with HTTP 409).
+     *
+     * @param string $taskid
+     * @return void
+     * @throws client_exception
+     */
+    public function delete_task(string $taskid): void {
+        $this->request('DELETE', '/tasks/' . rawurlencode($taskid));
     }
 
     /**
@@ -316,6 +349,9 @@ class client {
         if ($method === 'GET') {
             $curl->setHeader($headers);
             $raw = $curl->get($url, [], $options);
+        } else if ($method === 'DELETE') {
+            $curl->setHeader($headers);
+            $raw = $curl->delete($url, [], $options);
         } else {
             $headers[] = 'Content-Type: application/json';
             $curl->setHeader($headers);

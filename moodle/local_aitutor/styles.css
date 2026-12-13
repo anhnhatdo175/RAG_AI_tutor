@@ -1142,6 +1142,10 @@
     opacity: .5;
     pointer-events: none;
 }
+/* A bank exercise hidden from the class: still listed, so the teacher can show it again. */
+.aitutor-taskcard.is-hidden .aitutor-prompt {
+    opacity: .55;
+}
 .aitutor-taskcard__head {
     display: flex;
     flex-wrap: wrap;
@@ -1211,32 +1215,157 @@
     width: 100%;
     max-width: 100%;
 }
-/* The skill search box fills its cell (Moodle's d-md-inline-block and me-md-2 are !important utilities) and
-   comes first, in line with the selects; the chosen skill shows below it as a chip. The empty option that keeps
-   the skill unset (generate_form) is not offered as a suggestion. */
-.aitutor-generate .felement[data-fieldtype="autocomplete"] {
-    display: flex !important;
-    flex-wrap: wrap;
+/* The topic picker (teacher.php): a text box over the grouped select of the form, which stays for submit and
+   validation but is not shown. The list opens under the box, grouped by area; each topic says what a round can do
+   with it. */
+.aitutor-generate .aitutor-topic-native {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    padding: 0 !important;
+    border: 0 !important;
 }
-.aitutor-generate .felement[data-fieldtype="autocomplete"] .form-autocomplete-suggestions li[data-value=""] {
-    display: none !important; /* Moodle's filter sets an inline display on every suggestion */
+.aitutor-topic {
+    position: relative;
+    width: 100%;
 }
-.aitutor-generate .felement[data-fieldtype="autocomplete"] .form-autocomplete-input {
-    display: block !important;
-    flex: 1 1 100%;
-    margin-right: 0 !important;
-    order: 1;
+.aitutor-topic__control {
+    position: relative;
 }
-.aitutor-generate .felement[data-fieldtype="autocomplete"] .form-autocomplete-selection {
-    order: 2;
-    margin-top: .5rem;
-}
-.aitutor-generate .felement[data-fieldtype="autocomplete"] .form-autocomplete-suggestions {
-    order: 1;
-}
-.aitutor-generate .felement[data-fieldtype="autocomplete"] input[type="text"] {
+.aitutor-topic .aitutor-topic__input {
     width: 100%;
     max-width: 100%;
+    padding-right: 2.5rem;
+}
+.aitutor-topic .aitutor-topic__input.is-invalid {
+    background-image: none; /* Bootstrap's icon would sit under the toggle; the border and message say it */
+}
+.aitutor-topic__toggle {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 2.5rem;
+    border: 0;
+    background: transparent;
+    color: var(--at-on-surface-variant);
+    cursor: pointer;
+}
+.aitutor-topic__toggle span {
+    display: inline-block;
+    width: .5rem;
+    height: .5rem;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: translateY(-25%) rotate(45deg);
+    transition: transform .15s var(--at-ease);
+}
+.aitutor-topic.is-open .aitutor-topic__toggle span {
+    transform: translateY(15%) rotate(-135deg);
+}
+.aitutor-topic__panel {
+    position: absolute;
+    z-index: 1000;
+    top: 100%;
+    left: 0;
+    right: 0;
+    margin-top: .25rem;
+    max-height: min(26rem, 60vh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--at-outline);
+    border-radius: var(--at-radius-sm);
+    background: var(--at-surface);
+    box-shadow: var(--at-elevation-2);
+}
+.aitutor-topic__grouphead {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    justify-content: space-between;
+    gap: .5rem;
+    padding: .375rem .875rem;
+    background: var(--at-surface-low);
+    border-bottom: 1px solid var(--at-outline-variant);
+    color: var(--at-on-surface-variant);
+    font-size: .75rem;
+    font-weight: 600;
+    letter-spacing: .02em;
+    text-transform: uppercase;
+}
+.aitutor-topic__groupcount {
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+}
+.aitutor-topic__option {
+    display: flex;
+    flex-direction: column;
+    gap: .125rem;
+    padding: .5rem .875rem;
+    cursor: pointer;
+    border-left: 3px solid transparent;
+}
+.aitutor-topic__option + .aitutor-topic__option {
+    border-top: 1px solid var(--at-outline-variant);
+}
+.aitutor-topic__option.is-active {
+    background: color-mix(in srgb, var(--at-primary) 8%, var(--at-surface));
+}
+.aitutor-topic__option[aria-selected="true"] {
+    border-left-color: var(--at-primary);
+}
+.aitutor-topic__option[aria-selected="true"] .aitutor-topic__name {
+    color: var(--at-primary);
+}
+.aitutor-topic__name {
+    color: var(--at-on-surface);
+    font-weight: 500;
+    line-height: 1.35;
+}
+.aitutor-topic__details,
+.aitutor-topic__chosen {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .25rem .5rem;
+    color: var(--at-on-surface-variant);
+    font-size: .8125rem;
+    line-height: 1.35;
+}
+.aitutor-topic__tag {
+    padding: 0 .3rem;
+    border-radius: .25rem;
+    background: var(--at-surface-high);
+    color: var(--at-on-surface-variant);
+    font-size: .75rem;
+    word-break: break-all;
+}
+.aitutor-topic__badge {
+    padding: .05rem .5rem;
+    border-radius: 999px;
+    background: var(--at-success-container);
+    color: var(--at-on-success-container);
+    font-size: .75rem;
+    font-weight: 500;
+}
+.aitutor-topic__empty {
+    padding: .75rem .875rem;
+    color: var(--at-on-surface-variant);
+}
+.aitutor-topic__info:not(:empty) {
+    margin-top: .5rem;
+}
+.aitutor-topic__hint {
+    margin-top: .25rem;
+    color: var(--at-on-surface-variant);
+    font-size: .8125rem;
 }
 
 /* Data tables: horizontal dividers only, full width; initials of a learner without a picture in a round avatar. */

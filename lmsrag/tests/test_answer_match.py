@@ -31,6 +31,25 @@ def test_an_equation_in_the_unknown_is_a_step_even_when_its_right_side_is_the_ke
     assert score("y = 2x + 1", "y=1+2x") == 1.0 and score("y = 2x + 1", "y = 2x - 1") == 0.0
 
 
+# Found 12/12/2026: a Socratic learner who wrote the last step and the answer in one message was not done.
+@pytest.mark.parametrize("answer", ["vậy x = 7/4", "Vậy x = 1,75.", "suy ra x = 7/4", "vậy đáp án là 7/4",
+                                    "4x = 7 nên x = 7/4", "4x = 7 => x = 1,75", "4x - 3 = 4; 4x = 7; x = 7/4"])
+def test_working_that_ends_in_the_answer_is_right(answer: str) -> None:
+    assert score("7/4", answer) == 1.0
+
+
+@pytest.mark.parametrize("answer", ["4x = 7 nên x = 2", "x = 7/4 nên 4x = 7", "4x = 7 nên x = 2x - 1",
+                                    "vậy 4x = 7"])
+def test_working_that_ends_in_a_step_or_another_value_is_wrong(answer: str) -> None:
+    assert score("7/4", answer) == 0.0
+
+
+def test_working_ending_in_a_step_whose_right_side_is_the_key_is_not_the_answer() -> None:
+    assert score("7", "4x - 3 = 4 nên 4x = 7") == 0.0
+    assert score("7", "4x - 3 = 25 nên 4x = 28 nên x = 7") == 1.0
+    assert score("10", "15 + 6t = 75 nên t = 10 phút", "numeric") == 1.0
+
+
 @pytest.mark.parametrize("answer, expected", [
     ("9", 1.0), ("x = 9", 1.0), ("9 m", 1.0), ("9 mét", 1.0), ("9m^2", 1.0), ("9 cm²", 1.0), ("9 cuốn sách", 1.0),
     ("9,0", 1.0), ("3^2", 1.0), ("8", 0.0), ("2x", 0.0), ("9 x", 0.0), ("12 cuốn sách", 0.0),

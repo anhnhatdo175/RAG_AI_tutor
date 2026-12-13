@@ -1,5 +1,6 @@
 @startuml 11_trang_thai_nhiem_vu
-' Mục 3.2–3.3: vòng đời của một nhiệm vụ sinh ra trong vòng sinh (bảng tasks; giáo viên duyệt trước khi giao).
+' Mục 3.2–3.3: vòng đời của một nhiệm vụ trong kho của lớp (bảng tasks): bài sinh, giáo viên duyệt trước khi giao;
+' bài ngân hàng vào thẳng approved, giáo viên ẩn hoặc hiện lại được. Bài sinh chưa ai trả lời thì xóa được.
 !include _style.iuml
 
 [*] --> Draft : vòng sinh (/rounds),\nbài qua mọi bước kiểm tra
@@ -8,12 +9,19 @@ state "draft" as Draft
 state "needs_review" as NeedsReview
 state "approved" as Approved : assignments.status = active\nhọc sinh thấy và nộp được
 state "rejected" as Rejected
+state "hidden" as Hidden : assignments.status = hidden\nchỉ bài ngân hàng; học sinh không thấy,\nvòng sinh không đếm
+
+[*] --> Approved : vòng sinh thêm bài ngân hàng\nvào kho của lớp (có answer_key)
 
 Draft --> Approved : review: approve\n[có answer_key]
 Draft --> Draft : review: edit\n(sửa đề, đáp án)
 NeedsReview --> Draft : review: edit
 Draft --> Rejected : review: reject
 NeedsReview --> Rejected : review: reject
-Approved --> [*]
+Approved --> Hidden : review: hide\n[bài ngân hàng]
+Hidden --> Approved : review: show
+Draft --> [*] : DELETE /tasks/{id}
+NeedsReview --> [*] : DELETE /tasks/{id}
+Approved --> [*] : DELETE /tasks/{id}\n[bài sinh, chưa có bài làm\nhay lượt Socratic]
 Rejected --> [*]
 @enduml

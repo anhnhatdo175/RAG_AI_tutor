@@ -16,7 +16,7 @@ Thư mục này chứa nguồn sơ đồ, ảnh, bảng test case và phiếu kh
 | `08_lop_thiet_ke.puml` | `img/so_do/08_lop_thiet_ke.png` | 3.3 | Lớp pha thiết kế (tên lớp, phương thức như trong mã) |
 | `09_luoc_do_csdl.puml` | `img/so_do/09_luoc_do_csdl.png` | 3.3 | Lược đồ CSDL của dịch vụ (`sql/001_init.sql`, 11 bảng) |
 | `10_trang_thai_socratic.puml` | `img/so_do/10_trang_thai_socratic.png` | 3.3 | Máy trạng thái Socratic (`socratic.py`, tối đa 4 lượt) |
-| `11_trang_thai_nhiem_vu.puml` | `img/so_do/11_trang_thai_nhiem_vu.png` | 3.2–3.3 | Vòng đời nhiệm vụ: draft, needs_review, approved, rejected |
+| `11_trang_thai_nhiem_vu.puml` | `img/so_do/11_trang_thai_nhiem_vu.png` | 3.2–3.3 | Vòng đời nhiệm vụ: draft, needs_review, approved, rejected; bài ngân hàng: approved, hidden |
 
 `_style.iuml` giữ kiểu chung (đen trắng, Times New Roman). Sơ đồ dùng engine `smetana` có sẵn trong PlantUML nên không cần Graphviz. Xuất lại ảnh (PlantUML 1.2026.10, Java 11 trở lên):
 
