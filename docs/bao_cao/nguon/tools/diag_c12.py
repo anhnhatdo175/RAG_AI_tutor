@@ -140,7 +140,7 @@ def h2_1():
                pal="l5", fs=11, spacing=5)
     for b in (t1, t2, cv):
         d.edge(b, art, "", color="#666666", exit=(0.5, 0), entry=((d.P(b, 0.5, 0)[0] - 30) / 660, 1))
-    d.edge(art, svc, "nạp khi khởi động, kiểm tra băm", color="#666666", dashed=True,
+    d.edge(art, svc, "nạp khi khởi động", color="#666666", dashed=True,
            exit=((560 - 30) / 660, 0), entry=((560 - 10) / 700, 1), fs=11)
     # legend
     d.text(420, 665, 280, 20, "①–⑤: vòng sinh · ⓐ–ⓓ: vòng học", fs=11, align="left")
@@ -171,7 +171,6 @@ def h2_2():
     }
     arts = ["Tệp tham số", "Kho đoạn<br>Ngân hàng bài<br>Ma trận vector",
             "Đường cong bộ sinh"]
-    art_ids = []
     for ci, (x, pal, title) in enumerate(cols):
         d.box(x, 10, W, 36, title, pal=pal, bold=True, fs=12, rounded=False)
         prev = None
@@ -184,11 +183,6 @@ def h2_2():
             y += Hh + G
         a = d.doc(x + 20, 556, W - 40, 64, arts[ci], pal=("#FFFFFF", "#666666"), fs=11)
         d.edge(prev, a, "", exit=(0.5, 1), entry=(0.5, 0))
-        art_ids.append(a)
-    chk = d.box(10, 660, 700, 44, "<b>Kiểm tra băm:</b> dịch vụ chỉ khởi động khi băm của các tệp đầu vào khớp với tệp "
-                                  "mô hình đã dựng", pal="gray", fs=12)
-    for a in art_ids:
-        d.edge(a, chk, "", exit=(0.5, 1), entry=((d.P(a, 0.5, 1)[0] - 10) / 700, 0), color="#666666")
     d.save(OUT / "h2_2_ngoai_tuyen.drawio")
 
 
