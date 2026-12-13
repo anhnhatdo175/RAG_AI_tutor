@@ -162,7 +162,7 @@ BLOCKS = [
 ("fig", "h3_8_lop_thiet_ke.png", "Biểu đồ lớp pha thiết kế của dịch vụ trợ giảng", "h3_8", 15.5),
 
 ("h3", "3.3.3. Thiết kế cơ sở dữ liệu quan hệ"),
-("p", "CSDL của dịch vụ (rag_ai_tutor trên PostgreSQL) có 11 bảng ({f:h3_9}, {t:db_service}). Khóa chính của người học là mã giả danh 64 ký tự; không bảng nào chứa tên hay mã Moodle. Hai ràng buộc duy nhất hiện thực quy tắc nghiệp vụ: (learner_hash, idempotency_key) trên submissions để chống nộp trùng và (learner_hash, task_id) trên applied_feedback_events để mỗi bài chỉ tính một lần cho một học sinh."),
+("p", "CSDL của dịch vụ (rag_ai_tutor trên PostgreSQL) có 11 bảng ({f:h3_9}, {t:db_service}). Khóa chính của người học là mã giả danh 64 ký tự; không bảng nào chứa tên hay mã Moodle. Hai ràng buộc duy nhất hiện thực quy tắc nghiệp vụ: (learner_hash, idempotency_key) trên submissions để chống nộp trùng và (learner_hash, task_id) trên applied_feedback_events để mỗi bài chỉ tính một lần cho một học sinh. Khi một lần nộp trùng khóa idempotency, dịch vụ trả lại bản ghi submissions cũ thay vì chấm lại. Sự kiện trong applied_feedback_events và hồ sơ mới trong mastery_state được ghi trong cùng một giao dịch, nên hồ sơ không thể được cập nhật mà thiếu sự kiện hay ngược lại; kết quả chấm trong submissions và độ khó bài sinh trong task_difficulty được ghi chung trong một giao dịch khác."),
 ("tab", "Các bảng của CSDL dịch vụ", "db_service",
  ["Bảng", "Nội dung", "Khóa, ràng buộc"],
  [["learners", "Người học giả danh", "learner_hash (PK)"],
@@ -190,8 +190,7 @@ BLOCKS = [
 ("fig", "h3_12_tu_dien_ky_nang.png", "Từ điển ánh xạ kỹ năng nối nhật ký, học liệu và hồ sơ", "h3_12", 15.5),
 
 ("h3", "3.3.6. Quy trình RAG hai giai đoạn"),
-("p", "{f:h3_13} là quy trình truy xuất của tầng 3 như cài đặt trong dịch vụ. Đầu vào là kỹ năng k, mức ℓ (hoặc mức thành thạo M) và bài gốc cần loại. Câu truy vấn được viết theo mẫu, chuẩn hóa, rồi mã hóa bằng BGE. Giai đoạn 1 lấy 50 bài giải mẫu cùng kỹ năng có cosine cao nhất. Giai đoạn 2 chấm lại 50 đoạn bằng cross-encoder, kết hợp với điểm hồ sơ theo {e:score}, bỏ tài liệu của bài gốc và trả năm đoạn đầu. Trong vòng sinh, M của truy vấn được đặt theo mức ℓ khớp với d* của nhóm; khi gọi /generate cho một học sinh, M là mức thành thạo của học sinh đó."),
-("fig", "h3_13_rag_hai_giai_doan.png", "Quy trình RAG hai giai đoạn với điểm thích ứng theo ZPD", "h3_13", 15.5),
+("p", "Dịch vụ cài quy trình truy xuất của tầng 3 theo {f:h2_6} ở Chương 2. Đầu vào là kỹ năng k, mức ℓ (hoặc mức thành thạo M) và bài gốc cần loại. Câu truy vấn được viết theo mẫu, chuẩn hóa, rồi mã hóa bằng BGE. Giai đoạn 1 lấy 50 bài giải mẫu cùng kỹ năng có cosine cao nhất. Giai đoạn 2 chấm lại 50 đoạn bằng cross-encoder, kết hợp với điểm hồ sơ theo {e:score}, bỏ tài liệu của bài gốc và trả năm đoạn đầu. Trong vòng sinh, M của truy vấn được đặt theo mức ℓ khớp với d* của nhóm; khi gọi /generate cho một học sinh, M là mức thành thạo của học sinh đó."),
 
 ("h3", "3.3.7. Pipeline gợi ý, sinh nhiệm vụ và cơ chế giải thích"),
 ("p", "Vòng sinh theo {f:h2_3} ở Chương 2. Vòng học được cài như {f:h3_14}: từ kho của lớp, dịch vụ bỏ bài đã nộp, bài trùng mẫu đã gặp và bài ẩn; tính e từ tỷ lệ đúng lịch sử (bài ngân hàng) hoặc từ độ khó ước lượng (bài sinh); tính p̂ theo {e:phat}, độ phù hợp theo {e:fit}, rồi sắp giảm dần."),
@@ -206,7 +205,7 @@ BLOCKS = [
 ("fig", "h3_16_trang_thai_nhiem_vu.png", "Máy trạng thái của nhiệm vụ", "h3_16", 14),
 
 ("h3", "3.3.9. Thiết kế API"),
-("p", "Dịch vụ có 16 endpoint ({t:api}). Mọi endpoint trừ /health yêu cầu token Bearer, thiếu hoặc sai token trả 401. Dữ liệu vào được kiểm tra bằng lược đồ: mã người dùng phải là chuỗi 1–200 ký tự, sai định dạng trả 422. Lỗi tra cứu (bài, kỹ năng không tồn tại) trả 404; vi phạm trạng thái (nộp bài chưa duyệt, duyệt lại bài đã loại, xóa bài đã có người làm) trả 409; lỗi không lường trước trả 500 nhưng vẫn ghi decision_log. Plugin dùng 13 endpoint; /recommend, /generate và /rounds/plan dành cho việc gọi thẳng API, chẳng hạn để thử nghiệm hoặc nối với LMS khác. Tài liệu OpenAPI được sinh tự động tại /docs ({f:s02})."),
+("p", "Dịch vụ có 16 endpoint ({t:api}). Mọi endpoint trừ /health yêu cầu token Bearer, thiếu hoặc sai token trả 401. Dữ liệu vào được kiểm tra bằng lược đồ: mã người dùng phải là chuỗi 1–200 ký tự, sai định dạng trả 422. Lỗi tra cứu (bài, kỹ năng không tồn tại) trả 404; vi phạm trạng thái (nộp bài chưa duyệt, duyệt lại bài đã loại, xóa bài đã có người làm) trả 409; lỗi không lường trước trả 500 nhưng vẫn ghi decision_log. Plugin dùng 13 endpoint; /recommend, /generate và /rounds/plan dành cho việc gọi thẳng API, chẳng hạn để thử nghiệm hoặc nối với LMS khác. Tài liệu OpenAPI được sinh tự động tại /docs."),
 ("tab", "Các endpoint của dịch vụ trợ giảng", "api",
  ["Phương thức, đường dẫn", "Chức năng", "Bên gọi", "Lỗi riêng"],
  [["GET /health", "Trạng thái dịch vụ, CSDL và phiên bản mô hình", "Kiểm tra kết nối, Docker", "503"],

@@ -767,42 +767,7 @@ def h3_12():
     d.save(OUT / "h3_12_tu_dien_ky_nang.drawio")
 
 
-# ---------------------------------------------------------------- Hình 3.13: quy trình RAG hai giai đoạn (thiết kế)
-def h3_13():
-    d = Diagram("h3_13_rag_hai_giai_doan", font_size=11)
-    X, W = 30, 330
-    inp = d.box(X, 10, W, 46, H("Đầu vào", "kỹ năng k, mức ℓ (hoặc mastery M), bài gốc cần loại"), pal="gray", fs=11)
-    q1 = d.box(X, 76, W, 58, H("query()", "“A student with mastery {M} on {skill} needs a worked example at "
-                                         "difficulty level {ℓ} of 5.”"), fs=11)
-    q2 = d.box(X, 154, W, 40, "<b>QueryRewriter.rewrite()</b>: chuẩn hóa câu chữ, giữ số và LaTeX", fs=11)
-    q3 = d.box(X, 214, W, 40, "<b>BGE encode_queries</b>: tiền tố truy vấn → q ∈ ℝ<sup>384</sup>", fs=11)
-    g1 = d.box(X, 286, W, 58, H("Giai đoạn 1: truy hồi dày", "candidates(k) → sim = V[idx] · q → 50 đoạn cao nhất "
-                                                          "(hòa: chunk_id)"), pal="l3", fs=11)
-    g2 = d.box(X, 364, W, 58, H("Giai đoạn 2: xếp lại", "cross-encoder ms-marco-MiniLM-L-6-v2: ce(câu truy vấn, "
-                                                     "đoạn) cho 50 đoạn"), pal="l3", fs=11)
-    sc = d.box(X, 442, W, 72, H("Điểm thích ứng (Adaptive-Linear)", "sem = minmax(ce); prof = clip((cos(v, centroid<sub>k"
-                                                               "</sub>) + 1)/2)<br>score = 0,35·sem + 0,65·prof·"
-                                                               "ZPD(d − M), d lấy từ kho"), pal="l3", fs=11)
-    out = d.box(X, 534, W, 46, H("Đầu ra D′", "sắp theo score, bỏ tài liệu của bài gốc → 5 đoạn đầu"), pal="l5",
-                fs=11)
-    for a, b_ in ((inp, q1), (q1, q2), (q2, q3), (q3, g1), (g1, g2), (g2, sc), (sc, out)):
-        d.edge(a, b_, "", exit=(0.5, 1), entry=(0.5, 0))
-    npz = d.cylinder(420, 270, 240, 70, H("Ma trận vector", "4 702 vector bài giải mẫu"), pal=("#D0F0EF",
-                                                                                                 "#3A8F8B"), fs=10)
-    cor = d.cylinder(420, 360, 240, 64, H("Kho đoạn tri thức", "văn bản, độ khó d, kỹ năng"), pal="l2", fs=10)
-    d.edge(npz, g1, "", exit=(0, 0.5), entry=(1, 0.5), dashed=True, arrow="open", end_fill=0)
-    d.edge(cor, g2, "", exit=(0, 0.5), entry=(1, 0.5), dashed=True, arrow="open", end_fill=0)
-    zp = ("<b>ZPD(δ), δ = d − M</b><br>1,0 khi 0,05 ≤ δ ≤ 0,30<br>0,7 khi −0,10 ≤ δ &lt; 0,05<br>"
-          "0,5 khi 0,30 &lt; δ ≤ 0,50<br>0,3 khi δ &lt; −0,10<br>0,2 khi δ &gt; 0,50")
-    d.box(420, 446, 240, 110, zp, pal=NOTE, fs=10, align="left", valign="top", dashed=True, spacing=6)
-    d.box(420, 76, 240, 100, "<b>M theo nơi gọi</b><br>vòng sinh: M = clip((ℓ − 1)/5; 0,02; 0,98), ℓ là mức "
-                             "khớp với d* của nhóm<br>/generate không kèm độ khó: M của học sinh<br><br>"
-                             "<b>Độ trễ CPU</b>: trung vị 1,6 s; p95 3,1 s", pal=NOTE, fs=10, align="left",
-          valign="top", dashed=True, spacing=6)
-    d.save(OUT / "h3_13_rag_hai_giai_doan.drawio")
-
-
-# ---------------------------------------------------------------- Hình 3.14: pipeline gợi ý và cơ chế giải thích
+# ---------------------------------------------------------------- Hình 3.13 (tệp h3_14): pipeline gợi ý và cơ chế giải thích
 def h3_14():
     d = Diagram("h3_14_goi_y_giai_thich", font_size=11)
     i1 = d.box(10, 10, 215, 66, H("Kho của lớp", "assignments active, tasks approved:<br>bài ngân hàng + bài sinh "
@@ -845,7 +810,7 @@ def h3_14():
     d.save(OUT / "h3_14_goi_y_giai_thich.drawio")
 
 
-# ---------------------------------------------------------------- Hình 3.15: máy trạng thái hội thoại Socratic
+# ---------------------------------------------------------------- Hình 3.14 (tệp h3_15): máy trạng thái hội thoại Socratic
 def h3_15():
     d = Diagram("h3_15_trang_thai_socratic", font_size=11)
     d.circle(300, 10, 20)
@@ -873,7 +838,7 @@ def h3_15():
     d.save(OUT / "h3_15_trang_thai_socratic.drawio")
 
 
-# ---------------------------------------------------------------- Hình 3.16: máy trạng thái nhiệm vụ
+# ---------------------------------------------------------------- Hình 3.15 (tệp h3_16): máy trạng thái nhiệm vụ
 def h3_16():
     d = Diagram("h3_16_trang_thai_nhiem_vu", font_size=11)
     d.circle(320, 10, 20)
@@ -908,7 +873,7 @@ def h3_16():
     d.save(OUT / "h3_16_trang_thai_nhiem_vu.drawio")
 
 
-# ---------------------------------------------------------------- Hình 3.17: tích hợp mô hình và luồng suy luận trực tuyến
+# ---------------------------------------------------------------- Hình 3.16 (tệp h3_17): tích hợp mô hình và luồng suy luận trực tuyến
 def h3_17():
     d = Diagram("h3_17_tich_hop_suy_luan", font_size=11)
     d.text(10, 4, 205, 20, "<b>Ngoại tuyến (Chương 2)</b>", fs=11)
