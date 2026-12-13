@@ -2,6 +2,8 @@
 
 Trợ giảng AI cho LMS: xây learner profile từ log ASSISTments, truy xuất thích ứng trên kho bài tập toán (GSM8K, MATH, Khan Academy), gợi ý bài theo ZPD + CF, sinh nội dung bằng LLM và cập nhật mastery sau khi chấm.
 
+Sửa báo cáo đồ án: nguồn ở `docs/bao_cao/nguon/`; quy ước, quyết định đã chốt và nguồn số liệu ở `AGENTS.md` (đọc trước, kể cả khi dùng trợ lý AI).
+
 ## Cấu trúc repo
 
 ```text

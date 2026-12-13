@@ -2,6 +2,7 @@
 
 Bản báo cáo hiện tại (Chương 1–3, phụ lục): `output/Chuong1_2_3_hoan_thien_13-12_v2.docx`.
 Bản này được dựng từ nguồn trong thư mục này; mục lục và danh mục hình, bảng đã cập nhật.
+Các quyết định nội dung đã chốt, nguồn số liệu và việc còn mở ở `AGENTS.md` tại gốc repo.
 
 ## Cấu trúc
 
