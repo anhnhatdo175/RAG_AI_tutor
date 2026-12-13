@@ -90,13 +90,12 @@ def h1_1():
 # ---------------------------------------------------------------- Hình 2.1: kiến trúc
 def h2_1():
     d = Diagram("h2_1_kien_truc", font_size=12)
-    d.group(10, 10, 700, 140, "MOODLE (plugin local_aitutor)", pal=("#F7F7F7", "#888888"), fs=12)
-    gv = d.box(30, 48, 300, 84, H("Giáo viên: trang Bài tập", "chọn chủ đề, chế độ, số bài mỗi nhóm; duyệt, sửa, loại "
-                                                            "bài; tổng quan lớp"), pal="white", fs=12, spacing=6)
-    hs = d.box(390, 48, 300, 84, H("Học sinh: trang Luyện tập", "bài gợi ý kèm lý do và nguồn; nộp bài; hội thoại "
-                                                              "Socratic; hồ sơ"), pal="white", fs=12, spacing=6)
+    gv = d.box(30, 48, 300, 84, H("Giáo viên", "chọn chủ đề, chế độ, số bài mỗi nhóm; duyệt, sửa, loại bài"),
+               pal="gray", fs=12, spacing=6)
+    hs = d.box(390, 48, 300, 84, H("Học sinh", "làm bài được gợi ý, xem lý do và nguồn; hội thoại Socratic"),
+               pal="gray", fs=12, spacing=6)
     svc = d.group(10, 180, 700, 510, "", pal=("#FFFFFF", "#555555"))
-    d.text(20, 664, 360, 22, "<b>DỊCH VỤ TRỢ GIẢNG TRỰC TUYẾN</b> (FastAPI)", fs=12, align="left")
+    d.text(20, 664, 360, 22, "<b>TRỰC TUYẾN</b> (hai vòng)", fs=12, align="left")
     t4 = d.box(150, 220, 430, 80, H("Tầng 4. Gợi ý và lập kế hoạch theo ZPD",
                                     "p̂ hiệu chỉnh, dải [0,5; 0,8], d*; chia nhóm, khớp đường cong; xếp kho của lớp"),
                pal="l4", fs=12, spacing=6)
@@ -109,7 +108,7 @@ def h2_1():
     t6 = d.box(420, 360, 280, 100, H("Tầng 6. Chấm điểm và cập nhật thích ứng",
                                      "chấm theo đáp án, tương đương giá trị, chống nộp trùng; EMA α = 0,1; Elo phía bài"),
                pal="l6", fs=12, spacing=6)
-    db = d.cylinder(420, 520, 280, 90, H("PostgreSQL", "hồ sơ, kho của lớp, bài làm, hội thoại, nhật ký quyết định"),
+    db = d.cylinder(420, 520, 280, 90, H("Trạng thái", "hồ sơ P(u), kho của lớp, bài làm, hội thoại, nhật ký quyết định"),
                     pal="gray", fs=12)
     # generation loop
     d.edge(gv, t4, "① yêu cầu vòng sinh · ⑤ duyệt", color=BLUE, exit=((200 - 30) / 300, 1),
@@ -122,7 +121,7 @@ def h2_1():
            start_arrow="block", fs=11)
     d.edge(hs, t6, "ⓑ nộp bài", color=RED, exit=((650 - 390) / 300, 1), entry=((650 - 420) / 280, 0), fs=11)
     d.edge(t6, db, "ⓒ cập nhật M, d̂", color=RED, exit=(0.5, 1), entry=(0.5, 0), fs=11)
-    link(d, hs, t5, "ⓓ hội thoại Socratic (/tutor)", exit=(1, 0.5), entry=(0.5, 1), color=RED, fs=11,
+    link(d, hs, t5, "ⓓ hội thoại Socratic", exit=(1, 0.5), entry=(0.5, 1), color=RED, fs=11,
          pts=[(722, 90), (722, 645), (170, 645)], lpos=0.3)
     link(d, db, t4, "hồ sơ, kho", exit=(0, 0.3), entry=((365 - 150) / 430, 1), color="#666666", dashed=True, fs=11,
          pts=[(365, d.P(db, 0, 0.3)[1])])
@@ -140,7 +139,7 @@ def h2_1():
                pal="l5", fs=11, spacing=5)
     for b in (t1, t2, cv):
         d.edge(b, art, "", color="#666666", exit=(0.5, 0), entry=((d.P(b, 0.5, 0)[0] - 30) / 660, 1))
-    d.edge(art, svc, "nạp khi khởi động", color="#666666", dashed=True,
+    d.edge(art, svc, "đọc khi chạy", color="#666666", dashed=True,
            exit=((560 - 30) / 660, 0), entry=((560 - 10) / 700, 1), fs=11)
     # legend
     d.text(420, 665, 280, 20, "①–⑤: vòng sinh · ⓐ–ⓓ: vòng học", fs=11, align="left")
