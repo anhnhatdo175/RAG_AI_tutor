@@ -129,7 +129,7 @@ BLOCKS = [
 # ---------------------------------------------------------------- 3.3
 ("h2", "3.3. Thiết kế hệ thống"),
 ("h3", "3.3.1. Kiến trúc tổng thể"),
-("p", "Hệ thống gồm hai phần liên kết lỏng qua REST/JSON. Plugin local_aitutor chạy trong Moodle, lo giao diện, quyền và lưu bản sao để hiển thị. Dịch vụ trợ giảng, viết bằng FastAPI {c:fastapi}, giữ toàn bộ mô hình, đáp án và hồ sơ. Moodle không cần biết pipeline bên trong; dịch vụ không cần biết Moodle, chỉ thấy mã giả danh. Nhờ vậy có thể nối dịch vụ với LMS khác bằng một plugin khác, hoặc thay mô hình mà không sửa plugin. {t:layer_map} ánh xạ sáu tầng của Chương 2 sang các thành phần của dịch vụ."),
+("p", "Hệ thống gồm hai phần liên kết lỏng qua REST/JSON. Plugin local_aitutor chạy trong Moodle, lo giao diện, quyền và lưu bản sao để hiển thị. Dịch vụ trợ giảng, viết bằng FastAPI {c:fastapi}, giữ toàn bộ mô hình, đáp án và hồ sơ. Moodle không cần biết pipeline bên trong; dịch vụ không cần biết Moodle, chỉ thấy mã giả danh. Nhờ vậy có thể nối dịch vụ với LMS khác bằng một plugin khác, hoặc thay mô hình mà không sửa plugin; lõi cũng không phụ thuộc phiên bản Moodle, và phần đánh giá ở Chương 2 chạy ngoại tuyến mà không cần LMS. {t:layer_map} ánh xạ sáu tầng của Chương 2 sang các thành phần của dịch vụ."),
 ("tab", "Ánh xạ sáu tầng sang thành phần của dịch vụ", "layer_map",
  ["Tầng", "Thành phần trong dịch vụ", "Dữ liệu sử dụng"],
  [["1. Dữ liệu và hồ sơ người học", "LearnerState, ServingParams (α, hệ số p̂, prior), DatabaseStateStore; xử lý nhật ký ngoại tuyến", "Bảng learners, mastery_state"],
