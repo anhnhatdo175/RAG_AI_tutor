@@ -7,7 +7,7 @@ CONCLUSION = [
 ("section", {"num": "decimal", "continue": True, "header": "Kết luận, kiến nghị"}),
 ("fh", "KẾT LUẬN, KIẾN NGHỊ", {"toc": True}),
 ("hp", "1. Kết quả đạt được"),
-("p", "Đề tài đã xây dựng một pipeline trợ giảng AI sáu tầng cho môn Toán và tích hợp pipeline đó vào Moodle. Về nghiên cứu, mỗi tầng được đánh giá có đối chứng; kết quả theo bốn câu hỏi nghiên cứu như sau:"),
+("p", "Đề tài đã xây dựng một pipeline trợ giảng AI sáu tầng cho LMS, thử nghiệm trên môn Toán và hiện thực thành plugin trên Moodle. Về nghiên cứu, mỗi tầng được đánh giá có đối chứng; kết quả theo bốn câu hỏi nghiên cứu như sau:"),
 ("bul", ["Ước lượng năng lực (CH2): EMA có hiệu chỉnh theo nhiệm vụ dự đoán đúng/sai tốt hơn mô hình tốt nhất trong BKT, PFA, AFM trên cả ba bộ nhật ký (AUC +0,018, +0,035 và +0,008; GT1a–c đạt) và sát DKT mà không cần GPU. Quy tắc chọn bài theo p̂ chọn được bài có tỷ lệ làm đúng thực tế 0,69–0,71, gần mục tiêu 0,7.",
          "Gợi ý và chọn bài (CH3): xếp hạng lai hơn lọc cộng tác tốt nhất trên nhật ký Junyi (GT2a–b đạt); chọn bài có p̂ gần 0,7 trúng vùng phát triển gần nhiều hơn chọn theo độ khó cố định trên học sinh mô phỏng (GT3a–c đạt); luồng sinh theo lớp hơn chỉ dùng ngân hàng 4–6 điểm phần trăm lượt trúng ZPD trên mô phỏng.",
          "Truy xuất thích ứng (CH1): Adaptive-Linear cho NDCG@5 cao nhất trên tập truy vấn vàng (0,761), hơn RAG truyền thống 0,037 nhưng chưa có ý nghĩa sau hiệu chỉnh Holm; thành phần ZPD là phần đóng góp chính.",
