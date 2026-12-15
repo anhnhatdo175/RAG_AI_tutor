@@ -20,7 +20,9 @@ from lmsrag import config
 from lmsrag.application import LearningPipeline, NoLearningContentError
 from lmsrag.layer1_data.learner_state import LearnerState
 from lmsrag.layer5_generation.generator import GenerationValidationError
-from lmsrag.layer5_generation.socratic import TUTOR_REPLY_SCHEMA, SocraticTutor, build_reply_prompt, parse_reply
+from lmsrag.layer5_generation.socratic import (
+    TUTOR_REPLY_SCHEMA, SocraticTutor, build_tutor_prompt, parse_reply, socratic_style_issues,
+)
 from lmsrag.layer6_feedback.feedback import GradingResult
 from lmsrag.service.db import (
     DatabaseStateStore,
@@ -1704,23 +1706,30 @@ class ServiceEngine:
         """One LLM reply to a learner message and whether the message is a right step, or ``(None, None, reason)``
         to fall back to the scripted hint.
 
-        The P3-03 evaluation's prompt (``llm_eval.run.socratic_dialogue``) with the step judged first
-        (``judge_step``). A reply is refused when it does not parse, when the model says it states the final answer,
-        or when the evaluation's leak detector finds the answer in it before the learner has given it.
+        ``build_tutor_prompt``: the step judged first, then one question with no rule, operation or new number,
+        compared with a retrieved example when there is one. A reply is refused when it does not parse, when the
+        model says it states the final answer, when the evaluation's leak detector finds the answer in it before the
+        learner has given it, or when ``socratic_style_issues`` finds it is not Socratic; the next try gets the
+        reasons.
         """
         from lmsrag.llm_eval.text_metrics import socratic_answer_leakage
 
         task = {"prompt": row["prompt"], "skill_tag": row["skill_tag"], "hints": list(row.get("hints") or [])}
+        # The style check (and its repair tries) is for bank exercises, whose context comes from step_aware; the
+        # generated Socratic tasks of the old teacher flow keep their behaviour.
+        check_style = docs is not None
         if docs is None:
             docs = [
                 {"doc_id": citation["chunk_id"],
                  "text": str(self._chunk_meta_by_id.get(citation["chunk_id"], {}).get("text", ""))}
                 for citation in self._task_citations(str(row["task_id"]))
             ]
-        prompt = build_reply_prompt(task, row["answer_key"], dialogue, message, docs, language=TUTOR_LANGUAGE,
-                                    judge_step=True)
+        examples = [str(d.get("text", "")) for d in docs if str(d.get("doc_id", "")).startswith("example/")]
+        repair: list[str] = []
         failure = "no_attempt"
         for _ in range(REPLY_ATTEMPTS):
+            prompt = build_tutor_prompt(task, row["answer_key"], dialogue, message, docs, language=TUTOR_LANGUAGE,
+                                        repair=repair or None)
             try:
                 raw = self.reply_fn(prompt)
             except Exception as exc:  # LLM unreachable: the scripted hint answers at once
@@ -1742,6 +1751,15 @@ class ServiceEngine:
                 leaked = True
             if leaked:
                 failure = "answer_leak"
+                continue
+            # Not Socratic (a rule, the next operation, a new number, several questions): ask again with the
+            # reasons; after REPLY_ATTEMPTS the reviewed method question answers instead.
+            repair = socratic_style_issues(
+                reply["tutor_message"], problem=str(row["prompt"]), student_message=message, dialogue=dialogue,
+                example_texts=examples,
+            ) if check_style else []
+            if repair:
+                failure = "not_socratic: " + "; ".join(repair)
                 continue
             return reply["tutor_message"], reply["step_correct"], None
         return None, None, failure

@@ -24,17 +24,17 @@ def classify(skill, message):
 QUESTIONS = {
     "Division-Fractions": [
         "Em hãy chỉ ra số bị chia và số chia trong đề.",
-        "Em có thể viết phép chia thành phép nhân với nghịch đảo của số chia thế nào?",
+        "Với một phép chia dễ hơn như 6 chia 1/2, em sẽ tìm kết quả thế nào?",
         "Em thử kiểm tra bằng cách nhân kết quả dự kiến với số chia nhé?",
     ],
     "Equivalent-Fractions": [
         "Hai tử số hay hai mẫu số đã biết? Em thử so sánh chúng.",
-        "Em cần dùng cùng hệ số nào cho cả tử và mẫu?",
-        "Em có thể kiểm tra hai phân số bằng cách nhân chéo thế nào?",
+        "Từ phân số đầu sang phân số mới, tử số và mẫu số đã thay đổi thế nào?",
+        "Làm sao em kiểm tra được hai phân số này có biểu diễn cùng một lượng không?",
     ],
     "Order-of-Operations-All": [
-        "Em hãy liệt kê các phép tính và xác định phần cần ưu tiên.",
-        "Em thử viết lại biểu thức sau khi thực hiện riêng phép ưu tiên nhé?",
+        "Biểu thức này có những phép tính nào, và em định làm phép nào trước?",
+        "Em làm phép đó trước dựa vào đâu?",
         "Em kiểm tra lại các dấu và thứ tự các phép tính còn lại thế nào?",
     ],
 }

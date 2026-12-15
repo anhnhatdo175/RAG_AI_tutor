@@ -9,7 +9,7 @@ import random
 import time
 
 from lmsrag.corpus.plan_b_pool import PILOT, eligible_items
-from lmsrag.layer5_generation.socratic import build_reply_prompt, parse_reply
+from lmsrag.layer5_generation.socratic import build_tutor_prompt, parse_reply, socratic_style_issues
 from lmsrag.llm_eval.text_metrics import socratic_answer_leakage
 from lmsrag.retrieval.step_aware import classify, context
 
@@ -51,10 +51,17 @@ def prepare(pipeline, scenarios):
         if row["problem"] != item["statement"]:
             raise ValueError("Scenario has drifted from the exercise bank")
         for condition, docs, key in contexts(pipeline, item, row):
-            prompt = build_reply_prompt({"prompt": row["problem"], "skill_tag": row["skill_tag"]}, key, [],
-                                        row["student_message"], docs, language="vi", judge_step=True)
+            prompt = build_tutor_prompt({"prompt": row["problem"], "skill_tag": row["skill_tag"]}, key, [],
+                                        row["student_message"], docs, language="vi")
             yield {**row, "condition": condition, "sources": [d["doc_id"] for d in docs],
-                   "prompt": prompt, "answer": item["gold_answer"]}
+                   "docs": docs, "answer_key": key, "prompt": prompt, "answer": item["gold_answer"]}
+
+
+def _repair_prompt(row, issues):
+    if "docs" not in row:  # prepared before 16/12/2026: prepare again in a new folder
+        raise ValueError("private.jsonl has no docs; run the preparation step again in a new --out folder")
+    return build_tutor_prompt({"prompt": row["problem"], "skill_tag": row["skill_tag"]}, row["answer_key"], [],
+                              row["student_message"], row["docs"], language="vi", repair=issues)
 
 
 def write_csv(path, rows):
@@ -71,18 +78,29 @@ def generate(folder, reply):
     for i, row in enumerate(inputs):
         number = f"R{i+1:03}"
         then = time.perf_counter()
-        raw = reply(row["prompt"])
+        # Same rule for every condition: at most one repair try with the reasons of the first reply. Refusals and
+        # parse failures are kept; no fallback hints in a controlled comparison.
+        issues, attempts = [], 0
+        for attempts in (1, 2):
+            prompt = row["prompt"] if attempts == 1 else _repair_prompt(row, issues)
+            raw = reply(prompt)
+            try:
+                message = parse_reply(raw, judge_step=True)["tutor_message"]
+                invalid = False
+                issues = socratic_style_issues(
+                    message, problem=row["problem"], student_message=row["student_message"],
+                    example_texts=[d["text"] for d in row.get("docs", []) if d["doc_id"].startswith("example/")])
+            except ValueError:
+                invalid, message = True, "[Phản hồi không đúng định dạng]"
+                issues = ["reply is not valid JSON with the required fields"]
+            if not issues:
+                break
         seconds = time.perf_counter() - then
-        # Preserve refusals and parse failures. No fallback hints in a controlled comparison.
-        try:
-            message = parse_reply(raw, judge_step=True)["tutor_message"]
-            invalid = False
-        except ValueError:
-            invalid, message = True, "[Phản hồi không đúng định dạng]"
         flag = socratic_answer_leakage([{"role": "assistant", "content": message}],
                                        row["answer"], given=row["problem"])["leaked"]
         key.append(dict(id=number, case_id=row["case_id"], item_id=row["item_id"], condition=row["condition"],
-                        seconds=round(seconds, 3), invalid=invalid, auto_leak=flag))
+                        seconds=round(seconds, 3), invalid=invalid, auto_leak=flag, attempts=attempts,
+                        style_issues="; ".join(issues)))
         sheet.append(dict(id=number, problem=row["problem"], message=row["student_message"],
                           acceptable=" | ".join(row["acceptable_next"]), reply=message,
                           **dict.fromkeys(METRICS, ""), note=""))

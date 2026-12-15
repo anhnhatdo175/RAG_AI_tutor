@@ -73,12 +73,13 @@ def test_real_step_advances_context_and_refuses_leak(v2_service):
     def reply(prompt):
         prompts.append(json.loads(prompt.split("CONTEXT_JSON:\n")[1]))
         return json.dumps({"step_correct": True, "contains_final_answer": False,
-                           "tutor_message": "Em làm gì tiếp theo?"})
+                           "tutor_message": "Trong ví dụ, người giải làm gì ở bước này, còn em định làm gì?"})
     engine.reply_fn = reply
     for msg in ["Em đổi đơn vị", "Em đang tính"]:
         assert post(client, "/tutor", **data, message=msg)["status"] == "next_step"
-    assert "#h1" in prompts[0]["retrieved_docs"][1]["doc_id"]
-    assert "#h2" in prompts[1]["retrieved_docs"][1]["doc_id"]
+    assert "#h1" in prompts[0]["private_reference"][1]["doc_id"]
+    assert "#h2" in prompts[1]["private_reference"][1]["doc_id"]
+    assert prompts[0]["comparison_examples"] and "retrieved_docs" not in prompts[0]
     engine.reply_fn = lambda _: json.dumps({"step_correct": False, "contains_final_answer": True,
                                               "tutor_message": "Không được hiện"})
     assert post(client, "/tutor", **data, message="Giúp em")["source"] == "method_question"
@@ -205,3 +206,22 @@ def test_real_pilot_offline(monkeypatch):
         assert task["task_id"] in ranked["skipped"]
     finally:
         db.close()
+
+
+def test_rule_stating_reply_is_asked_again_then_falls_back(v2_service):
+    client, _, _ = v2_service
+    engine = client.app.state.service_engine
+    task = post(client, "/topics/open", **TOPIC)["tasks"][0]
+    data = dict(user_id=8, task_id=task["task_id"])
+    bad = json.dumps({"step_correct": False, "contains_final_answer": False,
+                      "tutor_message": "Bạn cần nhân trước, cộng sau. Hãy tính 8 × 6 trước."})
+    good = json.dumps({"step_correct": False, "contains_final_answer": False,
+                       "tutor_message": "Trong ví dụ, người giải làm phép tính nào đầu tiên, còn em làm phép nào?"})
+    prompts = []
+    replies = iter([bad, good])
+    engine.reply_fn = lambda prompt: prompts.append(prompt) or next(replies)
+    answer = post(client, "/tutor", **data, session_id="a", message="Em cộng trước")
+    assert answer["source"] == "retrieval" and answer["message"].startswith("Trong ví dụ")
+    assert "rejected for: " in prompts[1] and "rejected for" not in prompts[0]
+    engine.reply_fn = lambda _: bad
+    assert post(client, "/tutor", **data, session_id="b", message="Em cộng trước")["source"] == "method_question"
