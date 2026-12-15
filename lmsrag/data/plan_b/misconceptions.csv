@@ -1,0 +1,10 @@
+﻿skill_tag,code,pattern,query,question
+Division-Fractions,invert_first,đảo (ngược )?(số bị chia|phân số (thứ )?(nhất|đầu)|số đầu),division reciprocal of divisor,Em đang chia cho số nào và cần tìm nghịch đảo của số nào?
+Division-Fractions,multiply_direct,nhân (thẳng|luôn|trực tiếp)|không (cần )?đảo,divide multiply reciprocal,Muốn thay phép chia bằng phép nhân thì em phải thay đổi số chia thế nào?
+Division-Fractions,word_units,chia ngược|đổi chỗ|đổi vị trí,units per group,Em có tổng lượng bao nhiêu và mỗi phần cần bao nhiêu?
+Equivalent-Fractions,one_side,chỉ (nhân|chia|đổi|thay|tăng|giảm) (tử|mẫu),same factor numerator denominator,Muốn giữ giá trị phân số thì khi thay đổi tử em cần làm gì với mẫu?
+Equivalent-Fractions,additive,cộng (thêm|cùng|vào)|cùng cộng|trừ cùng,equivalent fractions scaling,Em thử so sánh tỉ số giữa hai tử hoặc hai mẫu đã biết được không?
+Equivalent-Fractions,factor_direction,nhân ngược|chia ngược|đảo (hệ số|tỉ lệ),factor scaling direction,Từ phân số ban đầu đến phân số mới thì các số đã biết tăng hay giảm?
+Order-of-Operations-All,left_first,trái (sang|qua) phải|cộng trước|trừ trước,order multiplication before addition,Trong biểu thức này phép nào có mức ưu tiên cao hơn?
+Order-of-Operations-All,ignore_group,bỏ (qua )?(dấu )?ngoặc|ngoặc sau,parentheses grouping,Em thử khoanh phần nằm trong ngoặc rồi xác định phép cần làm đầu tiên nhé?
+Order-of-Operations-All,power,lũy thừa|luỹ thừa|mũ hai|bình phương,exponent repeated multiplication,Em thử viết phần lũy thừa dưới dạng tích các thừa số giống nhau được không?

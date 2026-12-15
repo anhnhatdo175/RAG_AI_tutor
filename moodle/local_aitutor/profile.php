@@ -250,7 +250,8 @@ if ($attempts) {
         $skill = $DB->get_field('local_aitutor_task', 'skilltag', ['taskid' => $attempt->taskid]);
         $table->data[] = [userdate($attempt->timecreated, get_string('strftimedatetimeshort')),
             s((string)$skill), html_writer::span(s(shorten_text((string)$attempt->answer, 60)), 'aitutor-answer-value'),
-            store::result_badge($attempt)];
+            store::result_badge($attempt) . (isset($attempt->assisted) && $attempt->status === 'graded'
+                ? ui::chip(get_string($attempt->assisted ? 'assisted' : 'independent', 'local_aitutor'), 'neutral') : '')];
     }
     echo ui::card(ui::head(get_string('history', 'local_aitutor'), '', 'i/calendar') .
         html_writer::div(html_writer::table($table), 'aitutor-table-wrap'));

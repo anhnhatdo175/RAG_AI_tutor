@@ -39,8 +39,29 @@ $listurl = new moodle_url('/local/aitutor/teacher.php', ['courseid' => $course->
     ($taskpage === 0 ? [] : ['taskpage' => $taskpage]));
 $client = local_aitutor_client_or_notify();
 
+$enablegeneration = (bool)get_config('local_aitutor', 'enablegeneration');
+if (in_array($action, ['opentopic', 'closetopic'], true) && $client && data_submitted()) {
+    require_sesskey();
+    $skill = required_param('topic', PARAM_TEXT);
+    try {
+        $response = $client->topic((int)$USER->id, (int)$course->id, $skill, $action === 'opentopic');
+        $transaction = $DB->start_delegated_transaction();
+        foreach ($response['tasks'] as $item) {
+            store::save_task($course->id, $item, $USER->id);
+        }
+        foreach ($response['closed_ids'] as $id) {
+            $DB->set_field('local_aitutor_task', 'status', 'closed',
+                ['courseid' => $course->id, 'taskid' => $id, 'skilltag' => $skill]);
+        }
+        $transaction->allow_commit();
+        redirect($listurl, get_string('topicsaved', 'local_aitutor'), null, \core\output\notification::NOTIFY_SUCCESS);
+    } catch (client_exception $e) {
+        \core\notification::error($e->getMessage());
+    }
+}
+
 // Approve or reject a task.
-if (in_array($action, ['approve', 'reject'], true) && $taskid !== '' && $client) {
+if ($enablegeneration && in_array($action, ['approve', 'reject'], true) && $taskid !== '' && $client) {
     require_sesskey();
     $task = $DB->get_record('local_aitutor_task', ['courseid' => $course->id, 'taskid' => $taskid], '*', MUST_EXIST);
     // A task whose generation failed has no prompt; learners would get an empty task.
@@ -74,7 +95,7 @@ if (in_array($action, ['approve', 'reject'], true) && $taskid !== '' && $client)
 }
 
 // Edit a task (review action "edit": it goes back to draft and must be approved again).
-if ($action === 'edit' && $taskid !== '') {
+if ($enablegeneration && $action === 'edit' && $taskid !== '') {
     $task = $DB->get_record('local_aitutor_task', ['courseid' => $course->id, 'taskid' => $taskid], '*', MUST_EXIST);
     if (!$client) {
         redirect($listurl);
@@ -139,10 +160,12 @@ if ($action === 'edit' && $taskid !== '') {
 // Generate tasks: one way, the generation round (vòng sinh). The skills come from the service's corpus only:
 // without the catalog nothing can be generated, so the form is not shown.
 $skills = [];
+$topics = [];
 if ($client) {
     try {
-        $skills = $client->skills();
-        if (!$skills) {
+        $topics = $client->topics();
+        $skills = $enablegeneration ? $client->skills() : [];
+        if (!$topics && !$skills) {
             \core\notification::warning(get_string('skill_catalog_empty', 'local_aitutor'));
         }
     } catch (client_exception $e) {
@@ -151,7 +174,7 @@ if ($client) {
 }
 $generateform = new generate_form(new moodle_url('/local/aitutor/teacher.php'), ['skills' => $skills]);
 $generateform->set_data(['courseid' => $course->id, 'filter' => $filter, 'taskpage' => $taskpage] + $query);
-if (($data = $generateform->get_data()) && $client) {
+if ($enablegeneration && ($data = $generateform->get_data()) && $client) {
     core_php_time_limit::raise(900);
     try {
         // The service plans from the class's data which learners lack tasks, groups them and generates only
@@ -188,22 +211,48 @@ if (($data = $generateform->get_data()) && $client) {
 
 echo $OUTPUT->header();
 echo ui::page_header($course, $context, 'teacher', get_string('subtitle_teacher', 'local_aitutor'));
-// The flow in three steps, then the form.
-$steps = '';
-foreach ([1, 2, 3] as $n) {
-    $steps .= html_writer::tag('li', html_writer::span($n, 'aitutor-steps__n') .
-        html_writer::span(get_string('step' . $n, 'local_aitutor')));
+$opened = $DB->get_fieldset_sql("SELECT DISTINCT skilltag FROM {local_aitutor_task}
+    WHERE courseid = :course AND status = 'approved' AND " . $DB->sql_like('taskid', ':bank'),
+    ['course' => $course->id, 'bank' => store::BANK_PREFIX . '%']);
+if ($client && ($topics || $opened)) {
+    echo html_writer::start_div('aitutor-card mb-3');
+    echo ui::head(get_string('topics', 'local_aitutor'), get_string('topics_help', 'local_aitutor'), 'i/competencies');
+    foreach (['opentopic' => array_diff($topics, $opened), 'closetopic' => $opened] as $operation => $choices) {
+        if (!$choices) {
+            continue;
+        }
+        echo html_writer::start_tag('form', ['method' => 'post', 'action' => (new moodle_url('/local/aitutor/teacher.php'))->out(false),
+            'class' => 'd-flex flex-wrap align-items-center mb-2']);
+        foreach (['courseid' => $course->id, 'action' => $operation, 'sesskey' => sesskey()] as $name => $value) {
+            echo html_writer::empty_tag('input', ['type' => 'hidden', 'name' => $name, 'value' => $value]);
+        }
+        $label = get_string($operation, 'local_aitutor');
+        echo html_writer::select(array_combine($choices, $choices), 'topic', '', false,
+            ['id' => 'select-' . $operation, 'aria-label' => $label, 'class' => 'form-select w-auto']);
+        echo html_writer::tag('button', $label, ['type' => 'submit',
+            'class' => $operation === 'opentopic' ? 'btn btn-primary' : 'btn btn-outline-secondary']);
+        echo html_writer::end_tag('form');
+    }
+    echo html_writer::end_div();
 }
-echo html_writer::start_div('aitutor-card aitutor-generate');
-echo ui::head(get_string('generateheader', 'local_aitutor'), '', 'i/grading');
-echo html_writer::tag('ol', $steps, ['class' => 'aitutor-steps']);
-if ($skills) {
-    $generateform->display();
-} else {
-    echo html_writer::div(ui::icon('i/warning') . html_writer::span(get_string('generate_unavailable',
-        'local_aitutor')), 'aitutor-note aitutor-note--warning');
+if ($enablegeneration) {
+    // The flow in three steps, then the form.
+    $steps = '';
+    foreach ([1, 2, 3] as $n) {
+        $steps .= html_writer::tag('li', html_writer::span($n, 'aitutor-steps__n') .
+            html_writer::span(get_string('step' . $n, 'local_aitutor')));
+    }
+    echo html_writer::start_div('aitutor-card aitutor-generate');
+    echo ui::head(get_string('generateheader', 'local_aitutor'), '', 'i/grading');
+    echo html_writer::tag('ol', $steps, ['class' => 'aitutor-steps']);
+    if ($skills) {
+        $generateform->display();
+    } else {
+        echo html_writer::div(ui::icon('i/warning') . html_writer::span(get_string('generate_unavailable',
+            'local_aitutor')), 'aitutor-note aitutor-note--warning');
+    }
+    echo html_writer::end_div();
 }
-echo html_writer::end_div();
 
 // Generate, approve and reject change the page in place: no reload, the form keeps its values and the
 // list keeps its scroll position. /rounds blocks until every task of the round is generated (30-60 s each),
@@ -331,6 +380,10 @@ window.addEventListener('submit', function(e) {
 JS
 );
 
+if (!$enablegeneration) {
+    echo $OUTPUT->footer();
+    exit;
+}
 // Task list. The JS above swaps #aitutor-tasks after generate and #aitutor-tasklist after approve and reject;
 // the status chips, the paging, the search and the filters swap #aitutor-tasklist too (soft.list).
 echo html_writer::start_tag('section', ['class' => 'aitutor-section', 'id' => 'aitutor-tasks']);
@@ -346,7 +399,7 @@ $statuscounts = $DB->get_records_sql(
     ['courseid' => $course->id] + $notbankparams + $queryparams
 );
 $allcount = array_sum(array_map(static fn($record) => (int)$record->taskcount, $statuscounts));
-$bankcount = $DB->count_records_select('local_aitutor_task', 'courseid = :courseid AND ' .
+$bankcount = $DB->count_records_select('local_aitutor_task', "courseid = :courseid AND status = 'approved' AND " .
     $DB->sql_like('taskid', ':bankprefix'), ['courseid' => $course->id, 'bankprefix' => store::BANK_PREFIX . '%']);
 echo ui::head(get_string('tasklist', 'local_aitutor'), '', 'i/competencies');
 if ($bankcount) {

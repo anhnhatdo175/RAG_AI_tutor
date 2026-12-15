@@ -45,6 +45,10 @@ class SocraticTutor:
             max_steps=max_steps,
         )
 
+    def start_bank(self, task: dict[str, Any], hints: list[str]) -> SocraticSession:
+        return SocraticSession(task={**task, "hints": hints},
+                               question="Em đã làm đến bước nào rồi? Em đang vướng ở đâu?")
+
     def submit(self, session: SocraticSession, score: float) -> dict[str, Any]:
         if session.complete:
             raise ValueError("Socratic session is already complete")

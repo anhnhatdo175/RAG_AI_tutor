@@ -15,6 +15,11 @@ if ($hassiteconfig) {
     $ADMIN->add('localplugins', $settings);
 
     if ($ADMIN->fulltree) {
+        $settings->add(new admin_setting_configcheckbox(
+            'local_aitutor/enablegeneration',
+            get_string('enablegeneration', 'local_aitutor'),
+            get_string('enablegeneration_desc', 'local_aitutor'), 0
+        ));
         $settings->add(new admin_setting_configtext(
             'local_aitutor/serviceurl',
             get_string('serviceurl', 'local_aitutor'),

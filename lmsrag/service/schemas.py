@@ -92,7 +92,7 @@ class TaskPublic(APIModel):
     personalization_reason: str
     supporting_doc_ids: list[str]
     tutor_turn: dict[str, Any] | None = None
-    status: Literal["draft", "needs_review", "approved", "rejected"]
+    status: Literal["draft", "needs_review", "approved", "rejected", "closed"]
     mode: Literal["practice", "socratic"] = "practice"
     citations: list[TaskCitation] = Field(default_factory=list)
 
@@ -101,9 +101,18 @@ class TaskResponse(APIModel):
     task: TaskPublic
 
 
+class RecommendationSelection(APIModel):
+    user_id: ExternalId
+    course_id: ExternalId
+    view_id: str = Field(min_length=16, max_length=64)
+    task_id: str = Field(min_length=1, max_length=64)
+
+
 class RankTasksRequest(APIModel):
     """Rank tasks of a course (approved, assigned) for one learner with the Layer 4 hybrid score."""
     user_id: ExternalId
+    course_id: ExternalId | None = None
+    view_id: str | None = Field(default=None, min_length=16, max_length=64)
     task_ids: list[Annotated[str, StringConstraints(min_length=1, max_length=64)]] = Field(
         min_length=1, max_length=2000,
     )
@@ -155,6 +164,17 @@ class LearnerSummary(APIModel):
 
 class ProfilesResponse(APIModel):
     profiles: list[LearnerSummary]
+
+
+class TopicRequest(APIModel):
+    teacher_id: ExternalId
+    course_id: ExternalId
+    skill_tag: str = Field(min_length=1, max_length=200)
+
+
+class TopicResponse(APIModel):
+    tasks: list[TaskPublic]
+    closed_ids: list[str]
 
 
 class RoundPlanRequest(APIModel):
@@ -255,6 +275,9 @@ class SubmitRequest(APIModel):
 
 
 class SubmitResponse(APIModel):
+    assisted: bool | None = None
+    help_turns: int | None = None
+    hint_level_max: int | None = None
     status: Literal["graded", "needs_review", "processing"]
     correct: bool | None
     score: float | None
@@ -282,6 +305,7 @@ class TutorRequest(APIModel):
 
 
 class TutorResponse(APIModel):
+    source: str | None = None
     session_id: str
     status: str
     complete: bool
@@ -304,6 +328,9 @@ class SyncRequest(APIModel):
 
 
 class SyncResult(APIModel):
+    assisted: bool | None = None
+    help_turns: int | None = None
+    hint_level_max: int | None = None
     idempotency_key: str
     status: Literal["graded", "needs_review", "processing", "rejected"]
     correct: bool | None

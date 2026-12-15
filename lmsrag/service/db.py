@@ -7,6 +7,9 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
+    Boolean,
+    inspect,
+    text,
     Column,
     DateTime,
     Float,
@@ -110,6 +113,9 @@ submissions = Table(
     Column("feedback", Text),
     Column("mastery_before", JSON),
     Column("mastery_after", JSON),
+    Column("assisted", Boolean),
+    Column("help_turns", Integer),
+    Column("hint_level_max", Integer),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
     UniqueConstraint("learner_hash", "idempotency_key", name="uq_submissions_learner_idempotency"),
@@ -148,6 +154,18 @@ tutor_turns = Table(
     Column("score", Float),
     Column("response", JSON),
     Column("created_at", DateTime(timezone=True), nullable=False),
+)
+
+recommendation_impressions = Table(
+    "recommendation_impressions", metadata,
+    Column("view_id", String(64), primary_key=True),
+    Column("learner_hash", String(64), ForeignKey("learners.learner_hash"), nullable=False),
+    Column("course_hash", String(64), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("ranker", String(80), nullable=False),
+    Column("positions", JSON, nullable=False),
+    Column("chosen_task", String(64)),
+    Column("chosen_at", DateTime(timezone=True)),
 )
 
 decision_log = Table(
@@ -203,6 +221,13 @@ class ServiceDatabase:
 
     def create_schema(self) -> None:
         metadata.create_all(self.engine)
+        # Nullable for pre-migration attempts: missing history must not mean independent work.
+        with self.engine.begin() as connection:
+            existing = {c["name"] for c in inspect(connection).get_columns("submissions")}
+            for name, kind in (("assisted", "BOOLEAN"), ("help_turns", "INTEGER"), ("hint_level_max", "INTEGER")):
+                if name not in existing:
+                    guard = "IF NOT EXISTS " if connection.dialect.name == "postgresql" else ""
+                    connection.execute(text(f"ALTER TABLE submissions ADD COLUMN {guard}{name} {kind}"))
 
     def health(self) -> bool:
         from sqlalchemy import text

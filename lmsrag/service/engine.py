@@ -30,12 +30,14 @@ from lmsrag.service.db import (
     insert_ignore,
     insert_ignore_many,
     submissions,
+    recommendation_impressions,
     task_citations,
     task_difficulty,
     tasks,
     tutor_turns,
 )
 from lmsrag.service import flow
+from lmsrag.retrieval import step_aware
 from lmsrag.service.models_v2 import DIFFICULTY_WINDOW, calibrated_p_hat, expected_correct
 
 
@@ -108,6 +110,10 @@ class ServiceEngine:
         self._bank_by_item: dict[str, dict[str, Any]] = {}
         for item in self.pipeline.recommender.exercise_bank:
             self._bank_by_item.setdefault(str(item["item_id"]), item)
+        self.pilot_items = None
+        if os.getenv("PLAN_B_PILOT_ONLY") == "1":
+            from lmsrag.corpus.plan_b_pool import eligible_items
+            self.pilot_items = eligible_items()
         self.curve: flow.GeneratorCurve | None = None
         if self.flow_ready:
             if curve == "auto":
@@ -303,7 +309,14 @@ class ServiceEngine:
         return result
 
     def get_task(self, task_id: str) -> dict[str, Any]:
-        return self._public_task(self._task_row(task_id))
+        task = self._public_task(self._task_row(task_id))
+        if task["source"] == "bank":
+            with self.database.engine.connect() as con:
+                active = con.execute(select(assignments.c.id).where(
+                    assignments.c.task_id == task_id, assignments.c.status == "active")).first()
+            if not active:
+                task["status"] = "closed"
+        return task
 
     def review_answer_key(self, task_id: str) -> str | None:
         row = self._task_row(task_id)
@@ -429,6 +442,8 @@ class ServiceEngine:
         user_id: str | int,
         task_ids: list[str],
         k: int,
+        course_id: str | int | None = None,
+        view_id: str | None = None,
     ) -> dict[str, Any]:
         """Order a course's approved tasks for one learner with the Layer 4 hybrid score.
 
@@ -439,6 +454,9 @@ class ServiceEngine:
         started = time.perf_counter()
         learner_hash, runtime_id = self.learner_identity(user_id)
         state = self.state_store.get(runtime_id) or LearnerState(runtime_id)
+        if view_id and course_id is None:
+            raise ValueError("A course is required for a recommendation view")
+        course = self.hash_external_id("course", course_id) if course_id is not None else None
         wanted = list(dict.fromkeys(str(task_id) for task_id in task_ids))
         with self.database.engine.connect() as connection:
             rows = [
@@ -449,6 +467,7 @@ class ServiceEngine:
             active = set(connection.execute(
                 select(assignments.c.task_id).where(
                     assignments.c.task_id.in_(wanted),
+                    assignments.c.course_hash == course if course else True,
                     assignments.c.status == "active",
                 )
             ).scalars())
@@ -504,6 +523,20 @@ class ServiceEngine:
             ranking_ms += (time.perf_counter() - stage_started) * 1000
         scored.sort(key=lambda item: (-float(item["ranking_score"]), item["task_id"]))
 
+        # Exploration is opt-in: keep the published v2 baseline reproducible by default.
+        shuffle_seed = None
+        if self.flow_ready and os.getenv("PLAN_B_EXPLORE") == "1":
+            day = self._now().date().isoformat()
+            shuffle_seed = hashlib.sha256(f"{learner_hash}/{day}".encode()).hexdigest()[:16]
+            target = self.pipeline.params.target
+            def priority(item):
+                gap = float(item["cf_predicted_success"]) - target
+                if abs(gap) <= 0.05 + 1e-12:
+                    tie = hashlib.sha256(f"{shuffle_seed}/{item['task_id']}".encode()).digest()
+                    return (0, int(state.n < 3 and gap < 0), tie)
+                return (1, abs(gap), item["task_id"])
+            scored.sort(key=priority)
+
         ranked = [{
             "task_id": item["task_id"],
             "skill_tag": item["skill_tag"],
@@ -534,6 +567,7 @@ class ServiceEngine:
             scores={item["task_id"]: item["score"] for item in ranked},
             reasons={
                 "models": self.models_version,
+                "shuffle_seed": shuffle_seed,
                 "candidates": len(wanted),
                 "skipped": len(skipped),
                 **{item["task_id"]: item["reason"] for item in ranked},
@@ -542,7 +576,27 @@ class ServiceEngine:
             stage_latency_ms={"query_embedding": query_ms, "ranking": ranking_ms},
             latency_ms=(time.perf_counter() - started) * 1000,
         )
+        if view_id and ranked:
+            with self.database.engine.begin() as con:
+                insert_ignore(con, recommendation_impressions, {
+                    "view_id": self.hash_external_id("view", view_id), "learner_hash": learner_hash,
+                    "course_hash": course, "created_at": self._now(), "ranker": self.models_version + ("-explore" if shuffle_seed else ""),
+                    "positions": {item["task_id"]: i for i, item in enumerate(ranked, 1)},
+                }, ["view_id"])
         return {"ranked": ranked, "skipped": skipped}
+
+    def select_recommendation(self, user_id, course_id, view_id, task_id) -> bool:
+        learner, _ = self.learner_identity(user_id)
+        table = recommendation_impressions
+        match = (table.c.view_id == self.hash_external_id("view", view_id),
+                 table.c.course_hash == self.hash_external_id("course", course_id),
+                 table.c.learner_hash == learner, table.c.chosen_task.is_(None))
+        with self.database.engine.begin() as con:
+            positions = con.execute(select(table.c.positions).where(*match)).scalar_one_or_none()
+            if not positions or task_id not in positions:
+                return False
+            return con.execute(update(table).where(*match).values(chosen_task=task_id,
+                                                                 chosen_at=self._now())).rowcount == 1
 
     def _resolve_grade(
         self,
@@ -764,7 +818,7 @@ class ServiceEngine:
     # ------------------------------------------------------------ the class flow (lmsrag.service.flow)
     def _require_flow(self) -> None:
         if not self.flow_ready:
-            raise ValueError("generation rounds need the v2 learner model (SERVICE_MODELS=v2)")
+            raise ValueError("Class topics and generation rounds need the v2 learner model (SERVICE_MODELS=v2)")
 
     def _bank_candidates(self, skill_tag: str) -> list[dict[str, Any]]:
         """Bank exercises of the skill the service grades on its own: a numeric answer key. The others (choices,
@@ -917,11 +971,46 @@ class ServiceEngine:
         )
         return plan
 
-    def _ensure_bank_pool(self, teacher_hash: str, course_hash: str, skill_tag: str) -> list[dict[str, Any]]:
+    def _topic_items(self, skill_tag: str) -> list[dict[str, Any]]:
+        return [item for item in self._bank_candidates(skill_tag)
+                if self.pilot_items is None or (skill_tag, item["item_id"]) in self.pilot_items]
+
+    def topic_skills(self) -> list[str]:
+        return [skill for skill in self.available_skills() if self._topic_items(skill)] if self.flow_ready else []
+
+    def open_topic(self, teacher_id, course_id, skill_tag: str) -> dict[str, Any]:
+        self._require_flow()
+        candidates = self._topic_items(skill_tag)
+        if not candidates:
+            raise ServiceNotFoundError("No eligible bank exercises for this topic")
+        teacher = self.hash_external_id("teacher", teacher_id)
+        course = self.hash_external_id("course", course_id)
+        pool = self._ensure_bank_pool(teacher, course, skill_tag, candidates=candidates)
+        return {"tasks": pool, "closed_ids": []}
+
+    def close_topic(self, teacher_id, course_id, skill_tag: str) -> dict[str, Any]:
+        # Ownership and enrolment are checked by Moodle. Do not close AI drafts or other courses.
+        course = self.hash_external_id("course", course_id)
+        with self.database.engine.begin() as con:
+            ids = list(con.execute(
+                select(assignments.c.task_id).select_from(
+                    assignments.join(tasks).join(task_difficulty, task_difficulty.c.task_id == tasks.c.task_id))
+                .where(assignments.c.course_hash == course, tasks.c.skill_tag == skill_tag,
+                       task_difficulty.c.source == "bank")
+            ).scalars())
+            if ids:
+                con.execute(update(assignments).where(
+                    assignments.c.course_hash == course, assignments.c.task_id.in_(ids)
+                ).values(status="closed"))
+        return {"tasks": [], "closed_ids": ids}
+
+    def _ensure_bank_pool(self, teacher_hash: str, course_hash: str, skill_tag: str, *,
+                          candidates: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
         """Put the skill's gradable bank exercises in the course pool (once; approved, as checked exercises with a
         key) and return every bank task of the pool for the skill."""
         now = self._now()
-        candidates = self._bank_candidates(skill_tag)
+        reopen = candidates is not None
+        candidates = self._topic_items(skill_tag) if candidates is None else candidates
         task_rows, assignment_rows, difficulty_rows = [], [], []
         for item in candidates:
             task_id = self._bank_task_id(course_hash, skill_tag, str(item["item_id"]))
@@ -959,9 +1048,13 @@ class ServiceEngine:
             insert_ignore_many(connection, assignments, assignment_rows,
                                [assignments.c.task_id, assignments.c.course_hash])
             insert_ignore_many(connection, task_difficulty, difficulty_rows, [task_difficulty.c.task_id])
+            scope = (assignments.c.course_hash == course_hash,
+                     assignments.c.task_id.in_([row["task_id"] for row in task_rows]))
+            if reopen:
+                connection.execute(update(assignments).where(*scope).values(status="active"))
             rows = [
                 self._row_dict(row) for row in connection.execute(
-                    select(tasks).where(tasks.c.task_id.in_([row["task_id"] for row in task_rows]))
+                    select(tasks).select_from(tasks.join(assignments)).where(*scope, assignments.c.status == "active")
                     .order_by(tasks.c.task_id)
                 ).fetchall()
             ] if task_rows else []
@@ -1110,6 +1203,7 @@ class ServiceEngine:
             "feedback": row["feedback"] or "",
             "mastery_before": row["mastery_before"],
             "mastery_after": row["mastery_after"],
+            **{k: row[k] for k in ("assisted", "help_turns", "hint_level_max")},
         }
 
     def submit(
@@ -1278,6 +1372,15 @@ class ServiceEngine:
         item_update = None
         task_lock = self._task_locks[zlib.crc32(task_id.encode("utf-8")) % len(self._task_locks)]
         with task_lock, self.database.engine.begin() as connection:
+            # The service accepts one graded submission per learner/task. Count across restarts.
+            replies = connection.execute(select(tutor_turns.c.response).where(
+                tutor_turns.c.task_id == task_id, tutor_turns.c.learner_hash == learner_hash,
+                tutor_turns.c.role == "assistant", tutor_turns.c.created_at <= submission["created_at"],
+            )).scalars()
+            help_events = [event for event in replies if event and event.get("status") in {"hint", "next_step"}]
+            assistance = {"assisted": bool(help_events), "help_turns": len(help_events),
+                          "hint_level_max": max((int(e.get("hint_level", 0)) for e in help_events), default=0)}
+            response.update(assistance)
             connection.execute(
                 update(submissions)
                 .where(
@@ -1290,6 +1393,7 @@ class ServiceEngine:
                     feedback=response["feedback"],
                     mastery_before=response["mastery_before"],
                     mastery_after=response["mastery_after"],
+                    **assistance,
                     updated_at=self._now(),
                 )
             )
@@ -1408,12 +1512,21 @@ class ServiceEngine:
         learner_hash, runtime_id = self.learner_identity(user_id)
         session_hash = self.hash_external_id("session", session_id)
         row = self._task_row(task_id)
-        if row["status"] != "approved" or row["mode"] != "socratic":
+        bank = self._task_source(row, None) == "bank"
+        if row["status"] != "approved" or (not bank and row["mode"] != "socratic"):
             raise ServiceConflictError("Task is not an approved Socratic activity")
         generation = row["generation"]
         if not isinstance(generation, dict):
             raise ServiceConflictError("Socratic generation data is unavailable")
         with self.database.engine.connect() as connection:
+            if bank:
+                active = connection.execute(select(assignments.c.id).where(
+                    assignments.c.task_id == task_id, assignments.c.status == "active")).first()
+                done = connection.execute(select(submissions.c.id).where(
+                    submissions.c.task_id == task_id, submissions.c.learner_hash == learner_hash,
+                    submissions.c.status.in_(["graded", "processing"]))).first()
+                if not active or done:
+                    raise ServiceConflictError("This exercise is closed or already submitted")
             events = connection.execute(
                 select(tutor_turns)
                 .where(
@@ -1426,7 +1539,9 @@ class ServiceEngine:
         # Replay the session: the state machine keeps the misses, the turn limit and the hint ladder (the fallback
         # reply); a message the tutor took as a right step (status next_step) is not a miss. ``dialogue`` is the
         # conversation as the learner saw it, for the LLM reply prompt.
-        session = self.socratic_tutor.start(generation)
+        skill = str(row["skill_tag"])
+        session = (self.socratic_tutor.start_bank(generation["task"], step_aware.safe_questions(skill))
+                   if bank else self.socratic_tutor.start(generation))
         dialogue: list[dict[str, str]] = [{"role": "assistant", "content": session.question}]
         rows = [self._row_dict(event) for event in events]
         messages = 0
@@ -1466,6 +1581,9 @@ class ServiceEngine:
         reply_failure: str | None = None
         step_correct: bool | None = None
         reply_ms = 0.0
+        trace = {}
+        docs = None
+        cue = None
         last_message = messages + 1 >= TUTOR_MAX_MESSAGES
         if score >= 1.0:
             # The message is the final answer: the dialogue ends, whatever step it had reached.
@@ -1480,7 +1598,19 @@ class ServiceEngine:
             # step judged first). A right step moves on without counting as a miss; a wrong one goes through the
             # state machine, whose scripted hint is the fallback when the LLM is down or its reply is refused.
             reply_started = time.perf_counter()
-            reply, step_correct, reply_failure = self._socratic_reply(row, dialogue, message)
+            if bank:
+                history = [e["response"] for e in rows if e["role"] == "assistant" and e.get("response")]
+                previous = history[-1] if history else {}
+                step = 1 + sum(e["status"] == "next_step" for e in history)
+                cue = step_aware.classify(skill, message)
+                item = self._bank_by_item.get(str(row["item_id"]))
+                docs = []
+                if item and self.flow_ready:
+                    state = self.state_store.get(runtime_id) or LearnerState(runtime_id)
+                    mastery = self.pipeline.recommender.mastery(state, skill)[0]
+                    docs, trace = step_aware.context(self.pipeline, {**item, "skill_tag": skill},
+                                                     mastery, step, cue, previous)
+            reply, step_correct, reply_failure = self._socratic_reply(row, dialogue, message, docs)
             reply_ms = (time.perf_counter() - reply_started) * 1000
             if reply is not None and step_correct and not last_message:
                 reply_source = "llm"
@@ -1500,6 +1630,14 @@ class ServiceEngine:
                         "message": reply,
                         "turn_index": outcome["turn_index"],
                     }
+        if outcome["status"] == "hint" and bank and reply_source != "llm":
+            outcome.pop("question", None)
+            reply_source = "method_question"
+            if cue and (not previous or previous.get("error_code") != cue["code"]):
+                outcome["hint"] = cue["question"]
+        source = reply_source
+        if bank and reply_source == "llm":
+            source = "retrieval" if trace.get("examples") else "llm"
         now = self._now()
         assistant_text = (
             outcome.get("hint")
@@ -1527,7 +1665,8 @@ class ServiceEngine:
                 role="assistant",
                 content=assistant_text,
                 score=None,
-                response=outcome,
+                response={**outcome, **trace, "source": source, "hint_level": session.hint_level,
+                          "reply_ms": reply_ms},
                 created_at=self._now(),
             ))
         self.database.add_decision(
@@ -1535,7 +1674,7 @@ class ServiceEngine:
             learner_hash=learner_hash,
             endpoint="tutor",
             query=None,
-            retrieved_chunks=[],
+            retrieved_chunks=trace.get("chunk_ids", []),
             scores={"score": score},
             reasons={
                 "task_id": task_id,
@@ -1550,6 +1689,7 @@ class ServiceEngine:
         )
         return {
             "session_id": session_id,
+            "source": source,
             "turn_index": session.turn_index,
             **outcome,
         }
@@ -1559,6 +1699,7 @@ class ServiceEngine:
         row: dict[str, Any],
         dialogue: list[dict[str, str]],
         message: str,
+        docs: list[dict[str, Any]] | None = None,
     ) -> tuple[str | None, bool | None, str | None]:
         """One LLM reply to a learner message and whether the message is a right step, or ``(None, None, reason)``
         to fall back to the scripted hint.
@@ -1570,11 +1711,12 @@ class ServiceEngine:
         from lmsrag.llm_eval.text_metrics import socratic_answer_leakage
 
         task = {"prompt": row["prompt"], "skill_tag": row["skill_tag"], "hints": list(row.get("hints") or [])}
-        docs = [
-            {"doc_id": citation["chunk_id"],
-             "text": str(self._chunk_meta_by_id.get(citation["chunk_id"], {}).get("text", ""))}
-            for citation in self._task_citations(str(row["task_id"]))
-        ]
+        if docs is None:
+            docs = [
+                {"doc_id": citation["chunk_id"],
+                 "text": str(self._chunk_meta_by_id.get(citation["chunk_id"], {}).get("text", ""))}
+                for citation in self._task_citations(str(row["task_id"]))
+            ]
         prompt = build_reply_prompt(task, row["answer_key"], dialogue, message, docs, language=TUTOR_LANGUAGE,
                                     judge_step=True)
         failure = "no_attempt"

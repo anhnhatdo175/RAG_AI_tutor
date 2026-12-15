@@ -121,7 +121,8 @@ if ($taskid === '') {
 
     // Recommended next tasks: the open tasks ranked by the service for this learner (Layer 4). The first one is
     // the next step; the others are alternatives.
-    $recommended = store::recommended_tasks((int)$course->id, (int)$USER->id, 3);
+    $viewid = random_string(32);
+    $recommended = store::recommended_tasks((int)$course->id, (int)$USER->id, 3, '', $viewid);
     if ($recommended === null) {
         echo html_writer::div(ui::icon('i/info') . html_writer::span(get_string('norecommendation', 'local_aitutor')),
             'aitutor-note mb-4');
@@ -129,7 +130,7 @@ if ($taskid === '') {
         $cards = '';
         foreach (array_values($recommended) as $i => [$rtask, $ranked]) {
             $start = ui::button(new moodle_url('/local/aitutor/practice.php',
-                ['courseid' => $course->id, 'taskid' => $rtask->taskid] + $query +
+                ['courseid' => $course->id, 'taskid' => $rtask->taskid, 'recview' => $viewid] + $query +
                 ($taskpage === 0 ? [] : ['taskpage' => $taskpage])),
                 get_string('start', 'local_aitutor'), $i === 0 ? 'filled' : 'tonal', $i === 0 ? 't/right' : '');
             $cards .= ui::card(
@@ -144,6 +145,21 @@ if ($taskid === '') {
         echo html_writer::tag('section',
             ui::head(get_string('recommended', 'local_aitutor'), get_string('recommended_help', 'local_aitutor'), 'i/star') .
             html_writer::div($cards, 'aitutor-recs'), ['class' => 'aitutor-section']);
+    } else {
+        // Review never creates a new graded attempt for an already counted task.
+        $wrong = $DB->get_records_sql("SELECT a.id, a.taskid, t.prompt
+            FROM {local_aitutor_attempt} a JOIN {local_aitutor_task} t
+              ON t.taskid = a.taskid AND t.courseid = a.courseid
+            WHERE a.courseid = :course AND a.userid = :learner AND t.status = 'approved'
+              AND a.status = 'graded' AND a.correct = 0 ORDER BY a.timecreated, a.id",
+            ['course' => $course->id, 'learner' => $USER->id], 0, 1);
+        if ($wrong) {
+            $old = reset($wrong);
+            echo ui::card(ui::preview((string)$old->prompt, 140) . ui::button(
+                new moodle_url('/local/aitutor/practice.php', ['courseid' => $course->id,
+                    'taskid' => $old->taskid, 'attempt' => $old->id]),
+                get_string('reviewwrong', 'local_aitutor'), 'tonal'));
+        }
     }
 
     // All tasks, with search and filters. The search, the filters and the paging swap #aitutor-practicelist
@@ -175,6 +191,14 @@ if ($taskid === '') {
 
 $task = $DB->get_record('local_aitutor_task',
     ['courseid' => $course->id, 'taskid' => $taskid, 'status' => 'approved'], '*', MUST_EXIST);
+$viewid = optional_param('recview', '', PARAM_ALPHANUM);
+if (strlen($viewid) === 32) {
+    try {
+        (new \local_aitutor\client())->record_choice((int)$USER->id, (int)$course->id, $viewid, $task->taskid);
+    } catch (client_exception $e) {
+        debugging('Could not record recommendation choice', DEBUG_DEVELOPER);
+    }
+}
 $taskurl = new moodle_url('/local/aitutor/practice.php',
     ['courseid' => $course->id, 'taskid' => $task->taskid] + $query +
     ($taskpage === 0 ? [] : ['taskpage' => $taskpage]));
@@ -208,7 +232,8 @@ if ($data = $form->get_data()) {
 // message and answers with the next question or a hint; it never gives the answer. A finished dialogue
 // can be started again with a new session id.
 $tutorform = null;
-if (($task->mode ?? '') === 'socratic') {
+$isbank = store::is_bank($task->taskid);
+if ($isbank || ($task->mode ?? '') === 'socratic') {
     [$sessionid, $turns, $complete] = store::tutor_session((int)$USER->id, $task->taskid);
     $tutorform = new tutor_form($taskurl, ['restart' => $complete]);
     if ($tutordata = $tutorform->get_data()) {
@@ -225,7 +250,8 @@ if (($task->mode ?? '') === 'socratic') {
                 store::add_turn($course->id, (int)$USER->id, $task->taskid, $sessionid, 'learner', $message,
                     null, false, $clientkey);
                 store::add_turn($course->id, (int)$USER->id, $task->taskid, $sessionid, 'tutor',
-                    store::tutor_reply_text($reply), (string)($reply['status'] ?? ''), !empty($reply['complete']));
+                    ($isbank && in_array($reply['source'] ?? '', ['method_question', 'retrieval'], true)
+                        ? get_string('via_' . $reply['source'], 'local_aitutor') . ' ' : '') . store::tutor_reply_text($reply), (string)($reply['status'] ?? ''), !empty($reply['complete']));
             } catch (client_exception $e) {
                 \core\notification::error(get_string('tutorfailed', 'local_aitutor', $e->getMessage()));
             }
@@ -261,7 +287,7 @@ if (!$attempt && $counted) {
 $content = store::task_chips($task) . html_writer::div(ui::rich((string)$task->prompt), 'aitutor-prompt');
 // In a Socratic task the tutor gives the hints one at a time; listing them all here would give the steps away.
 // The other tasks show their hints one by one too (see the script below); without JS the list shows them all.
-$hints = ($task->mode ?? '') === 'socratic' ? [] : store::decode($task->hints);
+$hints = $tutorform ? [] : store::decode($task->hints);
 if ($hints) {
     $items = '';
     foreach ($hints as $hint) {
@@ -349,6 +375,9 @@ if ($tutorform) {
             'aitutor-msg' . ($mine ? ' aitutor-msg--mine' : ''));
     };
     $dialogue = '';
+    if ($isbank) {
+        $dialogue .= $bubble(get_string('tutorname', 'local_aitutor'), get_string('bankquestion', 'local_aitutor'), false);
+    }
     if ((string)($task->question ?? '') !== '') {
         $dialogue .= $bubble(get_string('tutorname', 'local_aitutor'), (string)$task->question, false);
     }
@@ -366,6 +395,10 @@ if ($tutorform) {
             ui::chip($label, $colours[$status] ?? 'neutral', $icons[$status] ?? ''));
     }
     $answered = store::counted_attempt((int)$USER->id, $task->taskid);
+    if ($isbank) {
+        echo html_writer::start_tag('details', $turns ? ['open' => 'open'] : []);
+        echo html_writer::tag('summary', get_string('askhelp', 'local_aitutor'), ['class' => 'btn btn-outline-primary mb-2']);
+    }
     echo html_writer::start_div('aitutor-card aitutor-tutor', ['id' => 'aitutor-tutor']);
     echo ui::head(get_string('tutorpanel', 'local_aitutor'), get_string('tutorpanel_help', 'local_aitutor'), 't/message');
     echo html_writer::div($dialogue, 'aitutor-chat', ['role' => 'log', 'aria-live' => 'polite',
@@ -384,6 +417,9 @@ if ($tutorform) {
     }
     echo html_writer::end_div();
 
+    if ($isbank) {
+        echo html_writer::end_tag('details');
+    }
     // Send a message in place: the learner's message shows at once with a typing indicator, and the dialogue
     // panel is swapped without a reload. Enter sends, Shift+Enter starts a new line. On any failure the form is
     // posted normally; its client key makes the service call happen once.
@@ -480,7 +516,7 @@ if (!$attempt) {
         'starttime' => time(),
     ]);
     echo html_writer::start_div('aitutor-card aitutor-answer');
-    if (($task->mode ?? '') === 'socratic') {
+    if ($tutorform) {
         // Two answer boxes on one page: say which one is graded.
         echo ui::head(get_string('finalanswer', 'local_aitutor'), get_string('finalanswer_help', 'local_aitutor'),
             'i/grades');

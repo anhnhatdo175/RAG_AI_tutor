@@ -106,3 +106,10 @@ Tách lỗi trên 1.500 bản ghi `eval` mỗi điều kiện (`d_llm_records.cs
 > giữ C3 vì đề tài là gia sư RAG cá nhân hóa, và nhóm nói rõ cái giá: theo người chấm, C3 đúng 94 % so với 100 % của
 > C1, không có ý nghĩa thống kê. Để bù, hệ thống chỉ đưa bài khi bộ kiểm đáp án xác nhận. Đây là quyết định sau khi
 > xem kết quả, nên nhóm tách nó khỏi phần kiểm định giả thuyết."
+
+
+## Phương án B, đối chiếu ngày 16/12/2026
+
+Bản thử kỹ thuật riêng, chưa thay các kết quả đã khóa. Học viên luyện bài có sẵn, dùng trợ giảng Socratic khi cần. Đường gợi ý trên Moodle dùng xác suất đúng gần 0,70. Hybrid LTR vẫn chỉ có bằng chứng trên Junyi. Giao diện sinh đề cũ có thể bật lại. H7 và C6/C6b giữ làm kết quả đối chiếu của luồng cũ.
+
+Xem [phân tích và giới hạn](PHAN_BIEN_PHUONG_AN_B.md) cùng [quy trình thử](../docs/plan_b/README.md). Chưa suy ra hiệu quả từ S0–S3 khi chưa có phiếu chấm độc lập.

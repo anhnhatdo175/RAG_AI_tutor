@@ -268,6 +268,10 @@ class V2Content:
         for index, chunk in enumerate(self.meta):
             self.chunk_ids_by_doc.setdefault(chunk["doc_id"], []).append(index)
             self.chunk_ids_by_doc[chunk["chunk_id"]] = [index]
+        self.family_docs: dict[str, set[str]] = {}
+        for row in self.meta:
+            if row.get("khan_slug"):
+                self.family_docs.setdefault(row["khan_slug"], set()).add(row["doc_id"])
         self.meta_by_chunk = {chunk["chunk_id"]: chunk for chunk in self.meta}
         # One bank entry per (exercise, skill tag), like Corpus.bank_of in the LLM evaluation, without the (exercise,
         # skill) pairs the bank review drops.
@@ -349,19 +353,28 @@ class AdaptiveOldRetriever:
         return min(max((int(level) - 1) / 5.0, E_CLIP[0]), E_CLIP[1])
 
     def retrieve(self, skill_tag: str, mastery: float, level: int, *, exclude_doc_ids: Iterable[str] = (),
-                 k: int = DOCUMENTS) -> list[tuple[str, float]]:
+                 k: int = DOCUMENTS, support_query: str = "", problem: str = "",
+                 adaptive: bool = True) -> list[tuple[str, float]]:
         """``(chunk_id, score)`` of the ``k`` best worked examples, excluded documents dropped after ranking."""
         idx = self.candidates(skill_tag)
         if not len(idx):
             return []
         text = self.rewriter.rewrite(self.query(skill_tag, mastery, level))
+        if problem:
+            # Only the bank tutor changes the query and filters before dense retrieval.
+            excluded = set(exclude_doc_ids)
+            idx = np.asarray([i for i in idx if self._docs[i] not in excluded], dtype=int)
+            if not len(idx):
+                return []
+            text = f"{text} {support_query} {problem}" if adaptive else f"{skill_tag} {problem}"
         qvec = np.asarray(self.encoder.encode_queries([text]), dtype="float32")[0]
         sim = self.vectors[idx] @ qvec
         keep = idx[sorted(range(len(idx)), key=lambda j: (-float(sim[j]), self._ids[idx[j]]))[:self.candidate_k]]
         ce = np.asarray(self.reranker.score(text, [self._texts[i] for i in keep]), dtype="float64")
         if ce.shape != (len(keep),) or not np.isfinite(ce).all():
             raise ValueError("the reranker must return one finite score per candidate")
-        scores = self._score(ce, self.vectors[keep] @ self._profiles[skill_tag], self._diff[keep], float(mastery))
+        scores = (self._score(ce, self.vectors[keep] @ self._profiles[skill_tag], self._diff[keep], float(mastery))
+                  if adaptive else ce)
         order = sorted(range(len(keep)), key=lambda j: (-float(scores[j]), self._ids[keep[j]]))
         excluded = {str(doc) for doc in exclude_doc_ids}
         hits = []

@@ -221,6 +221,9 @@ class store {
         global $DB;
         $attempt->status = (string)($result['status'] ?? 'graded');
         $attempt->correct = isset($result['correct']) ? (int)(bool)$result['correct'] : null;
+        foreach (['assisted' => 'assisted', 'helpturns' => 'help_turns', 'hintlevelmax' => 'hint_level_max'] as $field => $key) {
+            $attempt->$field = isset($result[$key]) ? (int)$result[$key] : null;
+        }
         $attempt->score = isset($result['score']) ? (float)$result['score'] : null;
         $attempt->feedback = (string)($result['feedback'] ?? '');
         $attempt->masterybefore = isset($result['mastery_before']) ? json_encode($result['mastery_before']) : null;
@@ -451,7 +454,8 @@ class store {
             'mastery' => format_float((float)($reason['mastery'] ?? 0.5), 2),
             'difficulty' => format_float((float)($ranked['difficulty'] ?? 0), 2),
         ]);
-        return \html_writer::div(self::band_chip($reason) .
+        return \html_writer::div((!empty($reason['cold_start']) ?
+            ui::chip(get_string('coldstart', 'local_aitutor'), 'neutral') : '') . self::band_chip($reason) .
             \html_writer::span($chance, 'aitutor-chance') . \html_writer::span($detail, 'aitutor-muted'),
             'aitutor-chips aitutor-reason');
     }
@@ -561,14 +565,15 @@ class store {
      * @param string $exclude a task id to leave out
      * @return array|null list of [task record, ranked row]; null when the service could not rank
      */
-    public static function recommended_tasks(int $courseid, int $userid, int $k, string $exclude = ''): ?array {
+    public static function recommended_tasks(int $courseid, int $userid, int $k, string $exclude = '',
+            ?string $viewid = null): ?array {
         $open = self::open_tasks($courseid, $userid, $exclude);
         if (!$open) {
             return [];
         }
         try {
             $client = new client();
-            $ranked = $client->rank_tasks($userid, array_keys($open), $k);
+            $ranked = $client->rank_tasks($userid, array_keys($open), $k, $courseid, $viewid);
         } catch (client_exception $e) {
             debugging('local_aitutor: /tasks/rank failed: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return null;

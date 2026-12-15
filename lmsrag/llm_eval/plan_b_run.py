@@ -1,0 +1,116 @@
+﻿"""Build the blinded pilot; no model for dialogue is invoked without --generate."""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+from pathlib import Path
+import random
+import time
+
+from lmsrag.corpus.plan_b_pool import PILOT, eligible_items
+from lmsrag.layer5_generation.socratic import build_reply_prompt, parse_reply
+from lmsrag.llm_eval.text_metrics import socratic_answer_leakage
+from lmsrag.retrieval.step_aware import classify, context
+
+METRICS = ("step_ok", "math_ok", "helpful", "leak", "overshoot")
+
+
+def cases():
+    allowed = eligible_items()
+    rows = [json.loads(line) for line in PILOT.with_name("scenarios.jsonl").read_text(encoding="utf-8-sig").splitlines()]
+    if len({r["case_id"] for r in rows}) != len(rows):
+        raise ValueError("Duplicate case id")
+    if any((r["skill_tag"], r["item_id"]) not in allowed for r in rows):
+        raise ValueError("Scenario outside the eligible pilot")
+    return rows
+
+
+def contexts(pipeline, item, row):
+    # S2 and S3 differ only by how OTHER examples are selected. Keep private step hints
+    # out of both so that the experiment isolates the effect of the adaptive retrieval.
+    cue = classify(row["skill_tag"], row["student_message"])
+    for adaptive in (False, True):
+        docs, trace = context(pipeline, item, row["mastery"], row["step_index"], cue, adaptive=adaptive)
+        if trace["retrieval"] == "unavailable":
+            raise RuntimeError("Retriever unavailable; cannot label the result as a retrieval experiment")
+        solution = [d for d in docs if d["doc_id"].startswith("private_solution/")]
+        if not solution:
+            raise ValueError("No reference solution")
+        if not adaptive:
+            yield "S0", [], None
+            yield "S1", solution, item["gold_answer"]
+        examples = [d for d in docs if d["doc_id"].startswith("example/")]
+        yield "S3" if adaptive else "S2", solution + examples, item["gold_answer"]
+
+
+def prepare(pipeline, scenarios):
+    bank = {(i["skill_tag"], i["item_id"]): i for i in pipeline.content.bank}
+    for row in scenarios:
+        item = bank[row["skill_tag"], row["item_id"]]
+        if row["problem"] != item["statement"]:
+            raise ValueError("Scenario has drifted from the exercise bank")
+        for condition, docs, key in contexts(pipeline, item, row):
+            prompt = build_reply_prompt({"prompt": row["problem"], "skill_tag": row["skill_tag"]}, key, [],
+                                        row["student_message"], docs, language="vi", judge_step=True)
+            yield {**row, "condition": condition, "sources": [d["doc_id"] for d in docs],
+                   "prompt": prompt, "answer": item["gold_answer"]}
+
+
+def write_csv(path, rows):
+    with path.open("x", encoding="utf-8-sig", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def generate(folder, reply):
+    inputs = [json.loads(x) for x in (folder / "private.jsonl").read_text(encoding="utf8").splitlines()]
+    random.Random(20261216).shuffle(inputs)
+    sheet, key = [], []
+    for i, row in enumerate(inputs):
+        number = f"R{i+1:03}"
+        then = time.perf_counter()
+        raw = reply(row["prompt"])
+        seconds = time.perf_counter() - then
+        # Preserve refusals and parse failures. No fallback hints in a controlled comparison.
+        try:
+            message = parse_reply(raw, judge_step=True)["tutor_message"]
+            invalid = False
+        except ValueError:
+            invalid, message = True, "[Phản hồi không đúng định dạng]"
+        flag = socratic_answer_leakage([{"role": "assistant", "content": message}],
+                                       row["answer"], given=row["problem"])["leaked"]
+        key.append(dict(id=number, case_id=row["case_id"], item_id=row["item_id"], condition=row["condition"],
+                        seconds=round(seconds, 3), invalid=invalid, auto_leak=flag))
+        sheet.append(dict(id=number, problem=row["problem"], message=row["student_message"],
+                          acceptable=" | ".join(row["acceptable_next"]), reply=message,
+                          **dict.fromkeys(METRICS, ""), note=""))
+    write_csv(folder / "private_key.csv", key)
+    for name in ("rater_a", "rater_b"):
+        write_csv(folder / (name + ".csv"), sheet)
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--generate", action="store_true", help="Run the configured service LLM on prepared prompts")
+    args = p.parse_args()
+    if args.generate:
+        from lmsrag.service.engine import ollama_reply
+        if (args.out / "private_key.csv").exists():
+            p.error("Choose a fresh output directory")
+        generate(args.out, ollama_reply)
+        return
+    from lmsrag.service.models_v2 import V2Pipeline
+    pipeline = V2Pipeline.from_artifacts(state_store=None)
+    args.out.mkdir(exist_ok=True, parents=True)
+    rows = list(prepare(pipeline, cases()))
+    with (args.out / "private.jsonl").open("x", encoding="utf8") as out:
+        for row in rows:
+            out.write(json.dumps(row, ensure_ascii=False) + "\n")
+    print(len(rows), "contexts prepared. No tutor responses generated.")
+
+
+if __name__ == "__main__":
+    main()

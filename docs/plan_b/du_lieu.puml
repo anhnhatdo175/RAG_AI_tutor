@@ -1,0 +1,48 @@
+﻿@startuml
+title Phương án B • Phần dữ liệu phục vụ học viên
+hide empty members
+entity learners
+entity tasks
+entity assignments {
+  course_hash
+  status
+}
+entity submissions {
+  idempotency_key
+  assisted
+  help_turns
+  hint_level_max
+}
+entity recommendation_impressions {
+  view_id
+  course_hash
+  learner_hash
+  positions
+  ranker
+  chosen_task
+  chosen_at
+}
+entity tutor_turns {
+  session_id
+  role
+  content
+  response
+}
+entity mastery_state
+entity applied_feedback_events
+entity task_difficulty
+learners ||--o{ recommendation_impressions
+learners ||--o{ tutor_turns
+learners ||--o{ submissions
+learners ||--o| mastery_state
+learners ||--o{ applied_feedback_events
+tasks ||--o{ assignments
+tasks ||--o{ submissions
+tasks ||--o{ tutor_turns
+tasks ||--o| task_difficulty
+note bottom of tutor_turns
+  response lưu dấu vết truy xuất.
+  API trả câu hỏi và loại nguồn,
+  không gửi lời giải riêng.
+end note
+@enduml
