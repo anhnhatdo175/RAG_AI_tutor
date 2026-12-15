@@ -73,7 +73,7 @@ def test_real_step_advances_context_and_refuses_leak(v2_service):
     def reply(prompt):
         prompts.append(json.loads(prompt.split("CONTEXT_JSON:\n")[1]))
         return json.dumps({"step_correct": True, "contains_final_answer": False,
-                           "tutor_message": "Trong ví dụ, người giải làm gì ở bước này, còn em định làm gì?"})
+                           "tutor_message": "Đúng rồi, em sẽ làm gì tiếp với kết quả đó?"})
     engine.reply_fn = reply
     for msg in ["Em đổi đơn vị", "Em đang tính"]:
         assert post(client, "/tutor", **data, message=msg)["status"] == "next_step"
@@ -104,7 +104,8 @@ def test_controlled_contexts(v2_service):
     from lmsrag.llm_eval.plan_b_run import prepare, cases
     from lmsrag.retrieval.step_aware import classify
     _, pipeline, _ = v2_service
-    assert len(cases()) == 24
+    assert len(cases()) == 44 and len(cases("P")) == 24 and len(cases("H")) == 20
+    assert {r["student_state"] for r in cases()} == {"correct", "error"}
     assert classify("Division-Fractions", "Em đảo số bị chia")["code"] == "invert_first"
     assert classify("Division-Fractions", "Em chưa làm được") is None
     item = pipeline.content.bank[0]
@@ -112,6 +113,8 @@ def test_controlled_contexts(v2_service):
                     problem=item["statement"], step_index=1, student_message="Em thử nhân")
     contexts = list(prepare(pipeline, [scenario]))
     assert [r["condition"] for r in contexts] == ["S0", "S1", "S2", "S3"]
+    scenario.pop("problem")  # scenarios of round 2 take the statement from the bank
+    assert {r["problem"] for r in prepare(pipeline, [scenario])} == {item["statement"]}
     assert not contexts[0]["sources"]
     assert json.loads(contexts[0]["prompt"].split("CONTEXT_JSON:\n")[1])["private_answer_key"] is None
     assert len(contexts[1]["sources"]) == 1

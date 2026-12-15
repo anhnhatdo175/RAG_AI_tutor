@@ -1,4 +1,4 @@
-# Phương án B • Trợ giảng trên bài có sẵn
+﻿# Phương án B • Trợ giảng trên bài có sẵn
 
 Bản triển khai thử ngày 16/12/2026. Mục tiêu là giúp học viên chọn một bài vừa sức, tự làm và xin gợi ý đúng lúc. Giáo viên kiểm soát chủ đề của lớp. [Sơ đồ phiên học](luong_hoc.svg) và [sơ đồ dữ liệu](du_lieu.svg) mô tả đường đi của một lượt học.
 
@@ -33,6 +33,18 @@ python -m lmsrag.llm_eval.plan_b_run --out output/plan_b/pilot
 python -m lmsrag.llm_eval.plan_b_run --out output/plan_b/pilot --generate
 python -m lmsrag.llm_eval.plan_b_score output/plan_b/pilot
 ```
+
+Vòng 2 (16/12/2026): 44 tình huống, gồm 24 tình huống cũ (mã P) và 20 tình huống khó hơn (mã H: nhiều bước, lỗi kép, lỗi khái niệm nền, 11 câu học viên đã làm đúng). `--cases H` chỉ chạy nhóm mới. Mỗi điều kiện được sinh lại tối đa 2 lần khi bộ kiểm tra hậu kỳ thấy vi phạm; `private_key.csv` ghi `attempts`, `style_issues`, `model_step_correct` và `student_state` (nhãn của người soạn, người chấm không thấy).
+
+Chấm bằng LLM để đối chiếu, không thay hai người chấm:
+
+```powershell
+python -m lmsrag.llm_eval.plan_b_judge output/plan_b/pilot --model openai/gpt-4.1-mini    # tạo rater_llm.csv
+python -m lmsrag.llm_eval.plan_b_agree output/plan_b/pilot --pair rater_llm.csv rater_human.csv
+python -m lmsrag.llm_eval.plan_b_agree output/plan_b/pilot --effects rater_llm.csv
+```
+
+`rater_human.csv` có cùng cột với rater_a.csv; chỉ cần chấm một phần (ví dụ 20 dòng), các dòng để trống bị bỏ qua khi tính κ. `--effects` tính trung bình theo điều kiện và chênh lệch S3−S2, S2−S1, S1−S0, S3−S1 có khoảng bootstrap theo bài, tách riêng câu học viên đúng và sai.
 
 Tệp private.jsonl và private_key.csv chứa dữ liệu riêng cho điều phối viên. Chỉ giao hai tệp rater cho hai người chấm sau khi chốt tiêu chí. Xem [phiếu chấm và cách phân xử](rubric_socratic_v2.md). Tập 24 tình huống được viết để thử quy trình. Đây là câu đầu tiên học viên gửi cho trợ giảng, có thể mô tả một phép biến đổi đã làm trước khi mở chat.
 

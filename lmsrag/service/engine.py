@@ -1756,7 +1756,7 @@ class ServiceEngine:
             # reasons; after REPLY_ATTEMPTS the reviewed method question answers instead.
             repair = socratic_style_issues(
                 reply["tutor_message"], problem=str(row["prompt"]), student_message=message, dialogue=dialogue,
-                example_texts=examples,
+                example_texts=examples, step_correct=reply["step_correct"],
             ) if check_style else []
             if repair:
                 failure = "not_socratic: " + "; ".join(repair)

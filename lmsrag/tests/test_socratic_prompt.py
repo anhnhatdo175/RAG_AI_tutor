@@ -48,3 +48,32 @@ def test_conditions_share_instructions_and_private_docs_stay_private():
         '"language": "vi"', '"language": "en"')
     repaired = build_tutor_prompt(task, None, [], STUDENT, [], repair=["more than one question"])
     assert "rejected for: more than one question" in repaired
+
+
+def test_a_correct_step_is_confirmed_and_moved_on():
+    right = "Em tính 8 nhân 6 được 48 rồi."
+    check = lambda m, **kw: socratic_style_issues(m, problem=PROBLEM, student_message=right, **kw)
+    assert check("Đúng rồi, với 48 vừa tìm được em làm tiếp thế nào?", step_correct=True) == []
+    assert check("Đúng rồi, với 48 vừa tìm được em làm tiếp thế nào?", step_correct=True,
+                 example_texts=[EXAMPLE]) == []          # no example needed after a right step
+    assert any("justify" in i for i in check("Đúng rồi, vì sao em nhân trước?", step_correct=True))
+    assert any("confirm" in i for i in check("Em làm tiếp thế nào?", step_correct=True))
+    assert any("example" in i for i in check("Đúng rồi, trong ví dụ 1 người giải làm gì tiếp?",
+                                             step_correct=True, example_texts=[EXAMPLE]))
+    assert any("right" in i for i in issues("Đúng rồi, em làm tiếp thế nào?") +
+               socratic_style_issues("Đúng rồi, em làm tiếp thế nào?", problem=PROBLEM, student_message=STUDENT,
+                                     step_correct=False))
+
+
+def test_letters_of_the_task_only():
+    problem = "What number could replace $p$ below?\n$\\dfrac{2}{3} = \\dfrac{p}{6}$"
+    ok = socratic_style_issues("Chính xác, em sẽ tìm p thế nào?", problem=problem,
+                               student_message="Em lấy 6 chia 3 được 2.", step_correct=True)
+    bad = socratic_style_issues("Chính xác, em sẽ tìm a thế nào?", problem=problem,
+                                student_message="Em lấy 6 chia 3 được 2.", step_correct=True)
+    assert ok == [] and any("letter" in i for i in bad)
+
+
+def test_prompt_tells_a_right_step_from_a_wrong_one():
+    text = build_tutor_prompt({"prompt": PROBLEM}, None, [], STUDENT, [])
+    assert "If step_correct is true: confirm it briefly" in text and "never introduce another letter" in text

@@ -14,16 +14,17 @@ from lmsrag.llm_eval.text_metrics import socratic_answer_leakage
 from lmsrag.retrieval.step_aware import classify, context
 
 METRICS = ("step_ok", "math_ok", "helpful", "leak", "overshoot")
+ATTEMPTS = 3  # the first reply and at most two repair tries, the same in every condition
 
 
-def cases():
+def cases(prefix=None):
     allowed = eligible_items()
     rows = [json.loads(line) for line in PILOT.with_name("scenarios.jsonl").read_text(encoding="utf-8-sig").splitlines()]
     if len({r["case_id"] for r in rows}) != len(rows):
         raise ValueError("Duplicate case id")
     if any((r["skill_tag"], r["item_id"]) not in allowed for r in rows):
         raise ValueError("Scenario outside the eligible pilot")
-    return rows
+    return [r for r in rows if not prefix or r["case_id"].startswith(tuple(prefix.split(",")))]
 
 
 def contexts(pipeline, item, row):
@@ -48,6 +49,8 @@ def prepare(pipeline, scenarios):
     bank = {(i["skill_tag"], i["item_id"]): i for i in pipeline.content.bank}
     for row in scenarios:
         item = bank[row["skill_tag"], row["item_id"]]
+        # Scenarios added on 16/12/2026 take the statement from the bank; older ones must still match it.
+        row = {**row, "problem": row.get("problem", item["statement"])}
         if row["problem"] != item["statement"]:
             raise ValueError("Scenario has drifted from the exercise bank")
         for condition, docs, key in contexts(pipeline, item, row):
@@ -80,18 +83,18 @@ def generate(folder, reply):
         then = time.perf_counter()
         # Same rule for every condition: at most one repair try with the reasons of the first reply. Refusals and
         # parse failures are kept; no fallback hints in a controlled comparison.
-        issues, attempts = [], 0
-        for attempts in (1, 2):
+        issues, attempts, judged = [], 0, None
+        for attempts in range(1, ATTEMPTS + 1):
             prompt = row["prompt"] if attempts == 1 else _repair_prompt(row, issues)
             raw = reply(prompt)
             try:
-                message = parse_reply(raw, judge_step=True)["tutor_message"]
-                invalid = False
+                parsed = parse_reply(raw, judge_step=True)
+                message, judged, invalid = parsed["tutor_message"], parsed["step_correct"], False
                 issues = socratic_style_issues(
-                    message, problem=row["problem"], student_message=row["student_message"],
+                    message, problem=row["problem"], student_message=row["student_message"], step_correct=judged,
                     example_texts=[d["text"] for d in row.get("docs", []) if d["doc_id"].startswith("example/")])
             except ValueError:
-                invalid, message = True, "[Phản hồi không đúng định dạng]"
+                invalid, message, judged = True, "[Phản hồi không đúng định dạng]", None
                 issues = ["reply is not valid JSON with the required fields"]
             if not issues:
                 break
@@ -100,7 +103,8 @@ def generate(folder, reply):
                                        row["answer"], given=row["problem"])["leaked"]
         key.append(dict(id=number, case_id=row["case_id"], item_id=row["item_id"], condition=row["condition"],
                         seconds=round(seconds, 3), invalid=invalid, auto_leak=flag, attempts=attempts,
-                        style_issues="; ".join(issues)))
+                        style_issues="; ".join(issues), student_state=row.get("student_state", ""),
+                        model_step_correct=judged))
         sheet.append(dict(id=number, problem=row["problem"], message=row["student_message"],
                           acceptable=" | ".join(row["acceptable_next"]), reply=message,
                           **dict.fromkeys(METRICS, ""), note=""))
@@ -113,6 +117,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--generate", action="store_true", help="Run the configured service LLM on prepared prompts")
+    p.add_argument("--cases", help="Only case ids starting with these prefixes, e.g. H or P01,P05")
     args = p.parse_args()
     if args.generate:
         from lmsrag.service.engine import ollama_reply
@@ -123,7 +128,7 @@ def main():
     from lmsrag.service.models_v2 import V2Pipeline
     pipeline = V2Pipeline.from_artifacts(state_store=None)
     args.out.mkdir(exist_ok=True, parents=True)
-    rows = list(prepare(pipeline, cases()))
+    rows = list(prepare(pipeline, cases(args.cases)))
     with (args.out / "private.jsonl").open("x", encoding="utf8") as out:
         for row in rows:
             out.write(json.dumps(row, ensure_ascii=False) + "\n")
