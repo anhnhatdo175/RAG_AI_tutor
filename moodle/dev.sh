@@ -34,7 +34,7 @@ backend() { local b=${LLM_BACKEND:-$(env_value LLM_BACKEND)}; printf '%s' "${b:-
 # key set in the Windows environment would otherwise win.
 openrouter_key() {
   local f v k=""
-  for f in "$REPO/.env" "$REPO/lmsrag/.env"; do
+  for f in "$REPO/lmsrag/.env" "$REPO/.env"; do
     v=$(grep -hE '^OPENROUTER_API_KEY=' "$f" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\r"')
     [ -n "$v" ] && k=$v
   done
@@ -206,9 +206,12 @@ configure_plugin() {
 
 start_moodle() {
   ensure_moodle_files
+  local running; running=$(web || true)
   ensure_volumes
   log "Starting Moodle containers"
   mdc up -d 2>&1 | quiet
+  # ensure_volumes copied the plugin; a webserver that was already up keeps the old code in opcache (no file checks).
+  if [ -n "$running" ]; then docker restart "$(web)" >/dev/null; fi
   # Selenium and exttests are only for Behat/PHPUnit; stop them to save RAM.
   for s in selenium exttests; do
     id=$(container_of "$s"); [ -n "$id" ] && docker stop "$id" >/dev/null || true
@@ -221,6 +224,8 @@ start_moodle() {
       --adminpass="$ADMIN_PASS" --adminemail=admin@example.com | tail -2
   fi
   mphp admin/cli/upgrade.php --non-interactive | tail -1
+  # Language strings and templates of the copied plugin may be cached from the previous code.
+  mphp admin/cli/purge_caches.php
   configure_plugin
   if [ "$(dbq "select 1 from m_course where shortname='TOAN-DEMO'")" != 1 ]; then
     log "Creating demo course and accounts"

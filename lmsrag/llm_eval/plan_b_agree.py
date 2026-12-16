@@ -21,7 +21,7 @@ import numpy as np
 
 from lmsrag.llm_eval.plan_b_run import METRICS
 
-PAIRS = (("S3", "S2"), ("S2", "S1"), ("S1", "S0"), ("S3", "S1"))
+PAIRS = (("S3", "S2"), ("S2", "S1"), ("S1", "S0"), ("S3", "S1"), ("S3", "S0"))
 
 
 def read(path: Path) -> dict[str, dict[str, str]]:
@@ -64,6 +64,19 @@ def effects(key: dict, sheet: dict, state: str | None = None, draws: int = 2000)
     result = {"items": len(groups), "cases": sum(map(len, groups.values())), "means": {}, "effects": {}}
     for cond in ("S0", "S1", "S2", "S3"):
         result["means"][cond] = {m: round(mean(c[cond][m] for cs in groups.values() for c in cs), 3) for m in METRICS}
+        cond_rows = [
+            row for row in key.values()
+            if row.get("condition") == cond and (not state or row.get("student_state") == state)
+        ]
+        if cond_rows:
+            judged = [
+                (row.get("model_step_correct") == "True") == (row.get("student_state") == "correct")
+                for row in cond_rows
+                if row.get("model_step_correct") in {"True", "False"} and row.get("student_state") in {"correct", "error"}
+            ]
+            if judged:
+                result["means"][cond]["step_judge_acc"] = round(mean(judged), 3)
+            result["means"][cond]["style_clean"] = round(mean(not row.get("style_issues") for row in cond_rows), 3)
     for left, right in PAIRS:
         for m in METRICS:
             diffs = [mean(c[left][m] - c[right][m] for c in cs) for cs in groups.values()]

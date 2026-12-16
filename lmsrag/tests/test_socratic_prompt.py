@@ -20,6 +20,7 @@ def test_first_pilot_reply_is_rejected_for_every_reason():
     assert any("more than one" in i for i in issues("Em làm gì? Vì sao?"))
     assert any("sentence" in i for i in issues("Trong ví dụ, người ta nhân trước. Em thấy sao?", [EXAMPLE]))
     assert any("document id" in i for i in issues("Trong ví dụ example/x, người giải làm gì?", [EXAMPLE]))
+    assert any("few-shot" in i for i in issues("Trong ví dụ 6 ÷ 1/2, người giải làm gì?", [EXAMPLE]))
     assert any("rule" in i for i in issues("Em sẽ biến đổi phép chia thành phép nhân thế nào?"))
 
 

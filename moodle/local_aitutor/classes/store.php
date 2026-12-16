@@ -17,7 +17,8 @@ class store {
     const BANK_PREFIX = 'bank-';
 
     /**
-     * Whether a task is a bank exercise of the class pool (approved by the service, nothing to review).
+     * Whether a task is a bank exercise of the class pool (approved by the service, nothing to review; the teacher
+     * can hide it from the class and show it again).
      *
      * @param string $taskid
      * @return bool
@@ -34,6 +35,30 @@ class store {
     public static function not_bank_sql(): array {
         global $DB;
         return [$DB->sql_like('taskid', ':bankprefix', true, true, true), ['bankprefix' => self::BANK_PREFIX . '%']];
+    }
+
+    /**
+     * SQL condition that keeps only the bank exercises of the class pool (the teacher's bank view).
+     *
+     * @return array [sql, params]
+     */
+    public static function bank_sql(): array {
+        global $DB;
+        return [$DB->sql_like('taskid', ':bankonly', true, true), ['bankonly' => self::BANK_PREFIX . '%']];
+    }
+
+    /**
+     * Whether the teacher may delete a task: a generated task that no learner has answered or talked to the tutor
+     * about. Answers are part of learners' history and mastery, so such a task stays (reject it instead); a bank
+     * exercise is hidden from the class, not deleted.
+     *
+     * @param string $taskid
+     * @return bool
+     */
+    public static function deletable(string $taskid): bool {
+        global $DB;
+        return !self::is_bank($taskid) && !$DB->record_exists('local_aitutor_attempt', ['taskid' => $taskid]) &&
+            !$DB->record_exists('local_aitutor_turn', ['taskid' => $taskid]);
     }
 
     /**
@@ -303,7 +328,7 @@ class store {
             'approved' => ['success', 't/check'], 'graded' => ['success', 't/check'],
             'draft' => ['neutral', 'i/edit'], 'pending' => ['neutral', 'i/duration'],
             'processing' => ['info', 'i/duration'], 'needs_review' => ['warning', 'i/warning'],
-            'rejected' => ['danger', 't/block'],
+            'rejected' => ['danger', 't/block'], 'hidden' => ['neutral', 't/hide'],
         ];
         [$tone, $icon] = $looks[$status] ?? ['neutral', ''];
         $label = get_string_manager()->string_exists('status_' . $status, 'local_aitutor')
@@ -346,7 +371,7 @@ class store {
         return output\ui::chips([
             self::socratic_badge($task->mode ?? 'practice'),
             self::bank_badge((string)$task->taskid),
-            $skill ? output\ui::chip(s($task->skilltag), 'neutral', 'i/competencies') : '',
+            $skill ? skills::chip((string)$task->skilltag) : '',
             output\ui::chip(self::level_label((float)$task->difficulty), 'neutral', 'i/chartbar'),
         ]);
     }
@@ -426,7 +451,7 @@ class store {
         $reason = $ranked['reason'] ?? [];
         $delta = (float)($reason['delta'] ?? 0);
         $text = get_string('rankreason', 'local_aitutor', (object)[
-            'skill' => s((string)($ranked['skill_tag'] ?? '')),
+            'skill' => s(skills::label((string)($ranked['skill_tag'] ?? ''))),
             'mastery' => format_float((float)($reason['mastery'] ?? 0.5), 2),
             'difficulty' => format_float((float)($ranked['difficulty'] ?? 0), 2),
             'delta' => sprintf('%+.2f', $delta),
@@ -450,7 +475,7 @@ class store {
         $reason = $ranked['reason'] ?? [];
         $chance = get_string('chance', 'local_aitutor', round(100 * (float)($reason['p_hat'] ?? 0)) . '%');
         $detail = get_string('rankdetail', 'local_aitutor', (object)[
-            'skill' => s((string)($ranked['skill_tag'] ?? '')),
+            'skill' => s(skills::label((string)($ranked['skill_tag'] ?? ''))),
             'mastery' => format_float((float)($reason['mastery'] ?? 0.5), 2),
             'difficulty' => format_float((float)($ranked['difficulty'] ?? 0), 2),
         ]);
@@ -514,12 +539,12 @@ class store {
                 $chip = output\ui::chip(($delta > 0 ? '+' : '−') . format_float(abs($delta), 3),
                     $delta > 0 ? 'success' : 'danger', $delta > 0 ? 'i/up' : 'i/down');
             }
-            $label = get_string('masterychange', 'local_aitutor', (object)['skill' => $skill,
+            $label = get_string('masterychange', 'local_aitutor', (object)['skill' => skills::label((string)$skill),
                 'before' => format_float($old, 2), 'after' => format_float($new, 2)]);
             [$tone, $band] = output\ui::mastery_band($new);
             $html .= \html_writer::div(
                 \html_writer::div(
-                    \html_writer::div(\html_writer::tag('strong', s($skill)) .
+                    \html_writer::div(\html_writer::tag('strong', s(skills::label((string)$skill)), ['title' => $skill]) .
                         output\ui::chip(get_string($band, 'local_aitutor'), $tone), 'aitutor-chips') .
                     \html_writer::div(\html_writer::span(format_float($old, 2) . ' → ', 'aitutor-muted') .
                         \html_writer::tag('strong', format_float($new, 2)) . $chip, 'aitutor-chips'),
@@ -620,10 +645,12 @@ class store {
      * @param string|null $status reply status from /tutor
      * @param bool $complete the dialogue ended with this turn
      * @param string|null $clientkey key of the message form
+     * @param array|null $examples retrieved reference examples shown with a hint turn
      * @return \stdClass
      */
     public static function add_turn(int $courseid, int $userid, string $taskid, string $sessionid, string $role,
-            string $content, ?string $status = null, bool $complete = false, ?string $clientkey = null): \stdClass {
+            string $content, ?string $status = null, bool $complete = false, ?string $clientkey = null,
+            ?array $examples = null): \stdClass {
         global $DB;
         $record = (object)[
             'courseid' => $courseid,
@@ -633,12 +660,58 @@ class store {
             'clientkey' => $clientkey,
             'role' => $role,
             'content' => $content,
+            'examples' => $examples ? json_encode(array_values($examples), JSON_UNESCAPED_UNICODE) : null,
             'status' => $status,
             'complete' => (int)$complete,
             'timecreated' => time(),
         ];
         $record->id = $DB->insert_record('local_aitutor_turn', $record);
         return $record;
+    }
+
+    /**
+     * Render retrieved comparison examples ("Ví dụ 1", ...) below a Socratic hint bubble.
+     *
+     * @param array $examples list of {name, text, difficulty?, doc_id?}
+     * @return string HTML, empty when there is no valid example
+     */
+    public static function tutor_examples_html(array $examples): string {
+        $cards = '';
+        $index = 0;
+        foreach ($examples as $example) {
+            if (!is_array($example)) {
+                continue;
+            }
+            $text = trim((string)($example['text'] ?? ''));
+            if ($text === '') {
+                continue;
+            }
+            $index++;
+            $rawname = trim((string)($example['name'] ?? ''));
+            $title = $rawname !== ''
+                ? \core_text::strtoupper(\core_text::substr($rawname, 0, 1)) . \core_text::substr($rawname, 1)
+                : get_string('referenceexamples', 'local_aitutor') . ' ' . $index;
+            $level = '';
+            if (isset($example['difficulty']) && is_numeric($example['difficulty'])) {
+                $level = output\ui::chip(self::level_label((float)$example['difficulty']), 'neutral', 'i/chartbar');
+            }
+            $attrs = ['class' => 'aitutor-example-card'];
+            if ($index === 1) {
+                $attrs['open'] = 'open';
+            }
+            $cards .= \html_writer::tag('details',
+                \html_writer::tag('summary',
+                    \html_writer::span(output\ui::icon('i/info') . s($title), 'aitutor-example-card__title') . $level,
+                    ['class' => 'aitutor-example-card__head']) .
+                \html_writer::div(output\ui::rich($text), 'aitutor-example-card__body'),
+                $attrs);
+        }
+        if ($cards === '') {
+            return '';
+        }
+        return \html_writer::div(
+            \html_writer::div(get_string('referenceexamples', 'local_aitutor'), 'aitutor-examples__label') . $cards,
+            'aitutor-examples');
     }
 
     /**

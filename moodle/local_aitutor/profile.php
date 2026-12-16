@@ -13,6 +13,7 @@ require_once(__DIR__ . '/lib.php');
 
 use local_aitutor\client_exception;
 use local_aitutor\output\ui;
+use local_aitutor\skills;
 use local_aitutor\store;
 
 $courseid = required_param('courseid', PARAM_INT);
@@ -56,6 +57,7 @@ if (!$userid) {
     $skills = $DB->get_fieldset_sql(
         "SELECT DISTINCT skilltag FROM {local_aitutor_task} WHERE courseid = :courseid AND status <> 'rejected'
        ORDER BY skilltag", ['courseid' => $course->id]);
+    $skills = array_map('strval', array_keys(skills::options($skills)));   // columns in the order of the names
     $summaries = [];
     if ($skills && ($client = local_aitutor_client_or_notify())) {
         try {
@@ -67,8 +69,9 @@ if (!$userid) {
     $table = new html_table();
     $table->attributes['class'] = 'generaltable aitutor-table aitutor-heatmap';
     $table->head = array_merge([get_string('fullname'), get_string('attempts', 'local_aitutor')],
-        // A long skill tag may break after _ and : (khan:multiplying_and_dividing_rational_expressions_3), never inside a word.
-        $summaries ? array_map(fn(string $skill): string => preg_replace('/[_:]/', '$0<wbr>', s($skill)), $skills) : []);
+        // The topic's name (its tag as tooltip), in the order of the names.
+        $summaries ? array_map(fn(string $skill): string => html_writer::span(s(skills::label($skill)), '',
+            ['title' => $skill]), $skills) : []);
     $sums = array_fill_keys($skills, 0.0);
     foreach ($learners as $learner) {
         // The name opens the learner's profile.
@@ -153,14 +156,14 @@ if ($profile) {
         $pct = (int)round(100 * max(0, min(1, $value)));
         return html_writer::tag('li',
             html_writer::div(
-                html_writer::div(html_writer::tag('strong', s($skill)) .
+                html_writer::div(html_writer::tag('strong', s(skills::label($skill)), ['title' => $skill]) .
                     ($attempts > 0 ? ui::chip(get_string($band, 'local_aitutor'), $tone) : ''), 'aitutor-chips') .
                 html_writer::div(html_writer::tag('strong', $pct . '%') . ' · ' .
                     get_string('attemptscount', 'local_aitutor', $attempts), 'aitutor-muted text-nowrap'),
                 'aitutor-skill__head') .
             ui::progress($value, $attempts > 0 ? $tone : 'neutral',
-                get_string('mastery', 'local_aitutor') . ' ' . s($skill) . ': ' . $pct . '%'),
-            ['class' => 'aitutor-skill', 'data-skill' => core_text::strtolower($skill)]);
+                get_string('mastery', 'local_aitutor') . ' ' . s(skills::label($skill)) . ': ' . $pct . '%'),
+            ['class' => 'aitutor-skill', 'data-skill' => skills::haystack($skill)]);
     };
 
     $groups = '';
@@ -168,8 +171,9 @@ if ($profile) {
         $list = $profile[$key] ?? [];
         if ($list) {
             $groups .= html_writer::div(html_writer::span(get_string($string, 'local_aitutor'), 'aitutor-label') .
-                implode('', array_map(fn($row) => ui::chip(s($row['skill_tag']) . ' · ' .
-                    format_float((float)$row['mastery'], 2), $tone), $list)), 'aitutor-chips mb-2');
+                implode('', array_map(fn($row) => ui::chip(s(skills::label((string)$row['skill_tag'])) . ' · ' .
+                    format_float((float)$row['mastery'], 2), $tone, '', ['title' => (string)$row['skill_tag']]), $list)),
+                'aitutor-chips mb-2');
         }
     }
     $rows = '';
@@ -183,8 +187,8 @@ if ($profile) {
 
     // Every skill of the service, with a search box (the list is long: one row per skill of the corpus).
     $all = '';
-    foreach ($mastery as $skill => $value) {
-        $all .= $skillrow((string)$skill, (float)$value, (int)($counts[$skill] ?? 0));
+    foreach (array_keys(skills::options(array_map('strval', array_keys($mastery)))) as $skill) {
+        $all .= $skillrow((string)$skill, (float)$mastery[$skill], (int)($counts[$skill] ?? 0));
     }
     if ($all !== '') {
         $search = html_writer::div(
@@ -205,9 +209,13 @@ document.addEventListener('input', function(e) {
     if (!e.target.matches('[data-aitutor-skillsearch]')) {
         return;
     }
-    var q = e.target.value.trim().toLowerCase();
+    // By name, tag or area, diacritics ignored (data-skill is skills::haystack, folded the same way).
+    var words = e.target.value.toLowerCase().replace(/đ/g, 'd').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[\s_:-]+/g, ' ').trim().split(' ').filter(Boolean);
     document.querySelectorAll('#aitutor-allskills > li').forEach(function(li) {
-        li.hidden = q !== '' && li.dataset.skill.indexOf(q) === -1;
+        li.hidden = !words.every(function(word) {
+            return li.dataset.skill.indexOf(word) !== -1;
+        });
     });
 });
 JS
@@ -249,7 +257,8 @@ if ($attempts) {
     foreach ($attempts as $attempt) {
         $skill = $DB->get_field('local_aitutor_task', 'skilltag', ['taskid' => $attempt->taskid]);
         $table->data[] = [userdate($attempt->timecreated, get_string('strftimedatetimeshort')),
-            s((string)$skill), html_writer::span(s(shorten_text((string)$attempt->answer, 60)), 'aitutor-answer-value'),
+            html_writer::span(s(skills::label((string)$skill)), '', ['title' => (string)$skill]),
+            html_writer::span(s(shorten_text((string)$attempt->answer, 60)), 'aitutor-answer-value'),
             store::result_badge($attempt) . (isset($attempt->assisted) && $attempt->status === 'graded'
                 ? ui::chip(get_string($attempt->assisted ? 'assisted' : 'independent', 'local_aitutor'), 'neutral') : '')];
     }

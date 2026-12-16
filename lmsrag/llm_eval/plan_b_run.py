@@ -1,4 +1,4 @@
-﻿"""Build the blinded pilot; no model for dialogue is invoked without --generate."""
+"""Build the blinded pilot; no model for dialogue is invoked without --generate."""
 from __future__ import annotations
 
 import argparse
@@ -8,8 +8,9 @@ from pathlib import Path
 import random
 import time
 
-from lmsrag.corpus.plan_b_pool import PILOT, eligible_items
+from lmsrag.corpus.plan_b_pool import PILOT, STANDARD, eligible_items
 from lmsrag.layer5_generation.socratic import build_tutor_prompt, parse_reply, socratic_style_issues
+from lmsrag.layer6_feedback.step_check import inspect_step
 from lmsrag.llm_eval.text_metrics import socratic_answer_leakage
 from lmsrag.retrieval.step_aware import classify, context
 
@@ -17,13 +18,15 @@ METRICS = ("step_ok", "math_ok", "helpful", "leak", "overshoot")
 ATTEMPTS = 3  # the first reply and at most two repair tries, the same in every condition
 
 
-def cases(prefix=None):
-    allowed = eligible_items()
-    rows = [json.loads(line) for line in PILOT.with_name("scenarios.jsonl").read_text(encoding="utf-8-sig").splitlines()]
+def cases(prefix=None, *, scenarios_path: Path | None = None, catalog: str = "pilot"):
+    pool_path = STANDARD if catalog == "standard" else PILOT
+    allowed = eligible_items(pool_path)
+    src = Path(scenarios_path) if scenarios_path is not None else PILOT.with_name("scenarios.jsonl")
+    rows = [json.loads(line) for line in src.read_text(encoding="utf-8-sig").splitlines() if line.strip()]
     if len({r["case_id"] for r in rows}) != len(rows):
         raise ValueError("Duplicate case id")
     if any((r["skill_tag"], r["item_id"]) not in allowed for r in rows):
-        raise ValueError("Scenario outside the eligible pilot")
+        raise ValueError("Scenario outside the eligible pool")
     return [r for r in rows if not prefix or r["case_id"].startswith(tuple(prefix.split(",")))]
 
 
@@ -32,7 +35,15 @@ def contexts(pipeline, item, row):
     # out of both so that the experiment isolates the effect of the adaptive retrieval.
     cue = classify(row["skill_tag"], row["student_message"])
     for adaptive in (False, True):
-        docs, trace = context(pipeline, item, row["mastery"], row["step_index"], cue, adaptive=adaptive)
+        docs, trace = context(
+            pipeline,
+            item,
+            row["mastery"],
+            row["step_index"],
+            cue,
+            adaptive=adaptive,
+            student_message=row.get("student_message", ""),
+        )
         if trace["retrieval"] == "unavailable":
             raise RuntimeError("Retriever unavailable; cannot label the result as a retrieval experiment")
         solution = [d for d in docs if d["doc_id"].startswith("private_solution/")]
@@ -54,17 +65,52 @@ def prepare(pipeline, scenarios):
         if row["problem"] != item["statement"]:
             raise ValueError("Scenario has drifted from the exercise bank")
         for condition, docs, key in contexts(pipeline, item, row):
-            prompt = build_tutor_prompt({"prompt": row["problem"], "skill_tag": row["skill_tag"]}, key, [],
-                                        row["student_message"], docs, language="vi")
-            yield {**row, "condition": condition, "sources": [d["doc_id"] for d in docs],
-                   "docs": docs, "answer_key": key, "prompt": prompt, "answer": item["gold_answer"]}
+            # S1/S2/S3 mirror the real service by running deterministic step_check when the key is known;
+            # S0 (pure LLM) has no answer key so checked_step stays None.
+            inspection = inspect_step(row["student_message"], key, row["problem"]) if key is not None else None
+            checked = inspection.verdict if inspection is not None else None
+            wrong_eq = inspection.wrong if inspection is not None else None
+            right_eqs = list(inspection.right) if inspection is not None else []
+            prompt = build_tutor_prompt(
+                {"prompt": row["problem"], "skill_tag": row["skill_tag"]},
+                key,
+                [],
+                row["student_message"],
+                docs,
+                language="vi",
+                checked_step=checked,
+                wrong_equation=wrong_eq,
+                right_equations=right_eqs,
+            )
+            yield {
+                **row,
+                "condition": condition,
+                "sources": [d["doc_id"] for d in docs],
+                "docs": docs,
+                "answer_key": key,
+                "checked_step": checked,
+                "wrong_equation": wrong_eq,
+                "right_equations": right_eqs,
+                "prompt": prompt,
+                "answer": item["gold_answer"],
+            }
 
 
 def _repair_prompt(row, issues):
     if "docs" not in row:  # prepared before 16/12/2026: prepare again in a new folder
         raise ValueError("private.jsonl has no docs; run the preparation step again in a new --out folder")
-    return build_tutor_prompt({"prompt": row["problem"], "skill_tag": row["skill_tag"]}, row["answer_key"], [],
-                              row["student_message"], row["docs"], language="vi", repair=issues)
+    return build_tutor_prompt(
+        {"prompt": row["problem"], "skill_tag": row["skill_tag"]},
+        row["answer_key"],
+        [],
+        row["student_message"],
+        row["docs"],
+        language="vi",
+        repair=issues,
+        checked_step=row.get("checked_step"),
+        wrong_equation=row.get("wrong_equation"),
+        right_equations=row.get("right_equations") or (),
+    )
 
 
 def write_csv(path, rows):
@@ -90,9 +136,13 @@ def generate(folder, reply):
             try:
                 parsed = parse_reply(raw, judge_step=True)
                 message, judged, invalid = parsed["tutor_message"], parsed["step_correct"], False
-                issues = socratic_style_issues(
+                issues = []
+                checked = row.get("checked_step")
+                if checked is not None and judged != checked:
+                    issues.append("step_correct contradicts checked_step")
+                issues.extend(socratic_style_issues(
                     message, problem=row["problem"], student_message=row["student_message"], step_correct=judged,
-                    example_texts=[d["text"] for d in row.get("docs", []) if d["doc_id"].startswith("example/")])
+                    example_texts=[d["text"] for d in row.get("docs", []) if d["doc_id"].startswith("example/")]))
             except ValueError:
                 invalid, message, judged = True, "[Phản hồi không đúng định dạng]", None
                 issues = ["reply is not valid JSON with the required fields"]
@@ -118,6 +168,8 @@ def main():
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--generate", action="store_true", help="Run the configured service LLM on prepared prompts")
     p.add_argument("--cases", help="Only case ids starting with these prefixes, e.g. H or P01,P05")
+    p.add_argument("--scenarios", type=Path, default=None, help="Path to scenarios JSONL (default: pilot scenarios.jsonl)")
+    p.add_argument("--catalog", choices=("pilot", "standard"), default="pilot")
     args = p.parse_args()
     if args.generate:
         from lmsrag.service.engine import ollama_reply
@@ -128,7 +180,7 @@ def main():
     from lmsrag.service.models_v2 import V2Pipeline
     pipeline = V2Pipeline.from_artifacts(state_store=None)
     args.out.mkdir(exist_ok=True, parents=True)
-    rows = list(prepare(pipeline, cases(args.cases)))
+    rows = list(prepare(pipeline, cases(args.cases, scenarios_path=args.scenarios, catalog=args.catalog)))
     with (args.out / "private.jsonl").open("x", encoding="utf8") as out:
         for row in rows:
             out.write(json.dumps(row, ensure_ascii=False) + "\n")

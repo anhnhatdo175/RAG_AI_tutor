@@ -1047,3 +1047,58 @@ def test_tutor_moves_on_after_a_right_step_without_counting_a_miss(tutor_service
                 for _ in range(engine_module.TUTOR_MAX_MESSAGES)]
     assert statuses == ["next_step"] * (engine_module.TUTOR_MAX_MESSAGES - 1) + ["limit_reached"]
     assert tutor_turn(client, task["task_id"], "bước", session="s-cap").status_code == 409
+
+
+def equation_task(client, teacher: str) -> str:
+    """An approved Socratic task on 2(x + 3) = 4x - 2 (x = 4), whose steps the service checks by substitution."""
+    task = generate_task(client, mode="socratic", teacher=teacher)
+    edited = client.post(f"/tasks/{task['task_id']}/review", headers=headers(), json={
+        "action": "edit", "edit": {"prompt": "Giải phương trình $2(x + 3) = 4x - 2$.", "answer_key": "4"},
+    })
+    assert edited.status_code == 200
+    assert approve(client, task["task_id"]).status_code == 200
+    return task["task_id"]
+
+
+def test_tutor_takes_a_skipped_step_as_right_by_the_check_by_substitution(tutor_service) -> None:
+    """Found 12/12/2026: the LLM called right steps that skip the step it asked about wrong ("4x - 3 = 4" for
+    5x/2 - (3 - 3x/2) = 4, 5 times out of 5). Putting the key into the learner's equation decides instead."""
+    client, database, set_replies = tutor_service
+    task_id = equation_task(client, "teacher-skip")
+
+    # "2x = 8" skips expanding and moving the terms: right. The model contradicts the check once, then agrees.
+    script = set_replies(reply_json("Bạn cần bỏ ngoặc trước.", step_correct=False),
+                         reply_json("Đúng. Giờ bạn tìm x thế nào?", step_correct=True))
+    skipped = tutor_turn(client, task_id, "2x = 8", session="s-skip").json()
+    assert skipped["status"] == "next_step" and skipped["message"] == "Đúng. Giờ bạn tìm x thế nào?"
+    assert len(script.prompts) == 2
+    assert '"checked_step": "correct"' in script.prompts[0]
+    assert "not against the question the tutor asked last" in script.prompts[0]
+
+    # A wrong step the model keeps calling right is a miss, answered by the scripted hint. The prompt says where the
+    # message goes wrong: its first false equation, after the true ones.
+    script = set_replies(*(reply_json("Đúng rồi!", step_correct=True) for _ in range(3)))
+    wrong = tutor_turn(client, task_id, "2x + 6 = 4x - 2 nên 2x = 4", session="s-skip")
+    assert wrong.json()["status"] == "hint" and wrong.json()["hint"] == "Check the arithmetic."
+    assert '"checked_step": "incorrect"' in script.prompts[0] and "Đúng rồi" not in wrong.text
+    assert '"wrong_equation": "2x = 4", "right_equations": ["2x + 6 = 4x - 2"]' in script.prompts[0]
+
+    # With the LLM down, a right step still moves on; the working and the answer in one message end the dialogue.
+    set_replies(RuntimeError("Could not call the LLM"))
+    down = tutor_turn(client, task_id, "8 = 2x", session="s-down").json()
+    assert down["status"] == "next_step" and down["message"] == engine_module.TUTOR_STEP_RIGHT_MESSAGE
+    script = set_replies()
+    assert tutor_turn(client, task_id, "2x = 8 nên x = 4", session="s-down").json()["status"] == "correct"
+    assert script.prompts == []
+
+    # A message without an equation is judged by the LLM, as before.
+    script = set_replies(reply_json("Bạn thử bỏ ngoặc ở vế trái xem.", step_correct=False))
+    stuck = tutor_turn(client, task_id, "em không biết bắt đầu", session="s-stuck").json()
+    assert stuck["status"] == "hint" and stuck["message"] == "Bạn thử bỏ ngoặc ở vế trái xem."
+    assert '"checked_step":' not in script.prompts[0]
+
+    reasons = tutor_reasons(database)
+    assert [reason["step_check"] for reason in reasons] == [True, False, True, None, None]
+    assert [reason["reply"] for reason in reasons] == ["llm", "state_machine", "step_check", "state_machine", "llm"]
+    assert reasons[1]["reply_failure"] == "step_check_mismatch"
+    assert [reason["step_wrong_equation"] for reason in reasons] == [None, "2x = 4", None, None, None]

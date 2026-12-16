@@ -190,7 +190,14 @@ if ($taskid === '') {
 }
 
 $task = $DB->get_record('local_aitutor_task',
-    ['courseid' => $course->id, 'taskid' => $taskid, 'status' => 'approved'], '*', MUST_EXIST);
+    ['courseid' => $course->id, 'taskid' => $taskid, 'status' => 'approved']);
+if (!$task) {
+    // Hidden, rejected or deleted by the teacher since the learner opened it (or never given): back to the list
+    // with a word, not a database error. An answer typed into the page is not sent: the task is no longer given.
+    redirect(new moodle_url('/local/aitutor/practice.php', ['courseid' => $course->id] + $query +
+        ($taskpage === 0 ? [] : ['taskpage' => $taskpage])), get_string('task_gone', 'local_aitutor'), null,
+        \core\output\notification::NOTIFY_WARNING);
+}
 $viewid = optional_param('recview', '', PARAM_ALPHANUM);
 if (strlen($viewid) === 32) {
     try {
@@ -249,9 +256,12 @@ if ($isbank || ($task->mode ?? '') === 'socratic') {
                 $reply = $client->tutor((int)$USER->id, $task->taskid, $sessionid, $message);
                 store::add_turn($course->id, (int)$USER->id, $task->taskid, $sessionid, 'learner', $message,
                     null, false, $clientkey);
+                $examples = is_array($reply['examples'] ?? null) ? $reply['examples'] : null;
+                $source = (string)($reply['source'] ?? '');
+                $showvia = $isbank && ($source === 'method_question' || ($source === 'retrieval' && !empty($examples)));
                 store::add_turn($course->id, (int)$USER->id, $task->taskid, $sessionid, 'tutor',
-                    ($isbank && in_array($reply['source'] ?? '', ['method_question', 'retrieval'], true)
-                        ? get_string('via_' . $reply['source'], 'local_aitutor') . ' ' : '') . store::tutor_reply_text($reply), (string)($reply['status'] ?? ''), !empty($reply['complete']));
+                    ($showvia ? get_string('via_' . $source, 'local_aitutor') . ' ' : '') . store::tutor_reply_text($reply),
+                    (string)($reply['status'] ?? ''), !empty($reply['complete']), null, $examples);
             } catch (client_exception $e) {
                 \core\notification::error(get_string('tutorfailed', 'local_aitutor', $e->getMessage()));
             }
@@ -365,12 +375,12 @@ if ($tutorform) {
     [$sessionid, $turns, $complete] = store::tutor_session((int)$USER->id, $task->taskid);
     // A chat: the tutor on the left with its avatar, the learner on the right.
     $avatar = html_writer::span(ui::icon('i/grading'), 'aitutor-msg__avatar');
-    $bubble = function(string $who, string $text, bool $mine, string $status = '') use ($avatar): string {
+    $bubble = function(string $who, string $text, bool $mine, string $status = '', string $extra = '') use ($avatar): string {
         return html_writer::div(
             ($mine ? '' : $avatar) .
             html_writer::div(
                 html_writer::div(html_writer::span($who) . $status, 'aitutor-msg__meta') .
-                html_writer::div(ui::rich($text), 'aitutor-msg__bubble aitutor-turn'),
+                html_writer::div(ui::rich($text), 'aitutor-msg__bubble aitutor-turn') . $extra,
                 'aitutor-msg__content'),
             'aitutor-msg' . ($mine ? ' aitutor-msg--mine' : ''));
     };
@@ -391,8 +401,9 @@ if ($tutorform) {
         $status = (string)$turn->status;
         $label = get_string_manager()->string_exists('tutorstatus_' . $status, 'local_aitutor')
             ? get_string('tutorstatus_' . $status, 'local_aitutor') : s($status);
+        $exampleshtml = store::tutor_examples_html(store::decode($turn->examples ?? null));
         $dialogue .= $bubble(get_string('tutorname', 'local_aitutor'), (string)$turn->content, false,
-            ui::chip($label, $colours[$status] ?? 'neutral', $icons[$status] ?? ''));
+            ui::chip($label, $colours[$status] ?? 'neutral', $icons[$status] ?? ''), $exampleshtml);
     }
     $answered = store::counted_attempt((int)$USER->id, $task->taskid);
     if ($isbank) {

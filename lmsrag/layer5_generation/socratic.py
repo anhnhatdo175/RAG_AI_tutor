@@ -122,7 +122,9 @@ REPLY_SCHEMA: dict[str, Any] = {
 }
 # The /tutor chat also asks the model to judge the learner's step first, so a right step moves the dialogue on
 # instead of counting as a miss (every message is graded against the final key, so a step always scores 0).
-# The evaluation (P3-03) keeps REPLY_SCHEMA and its prompt unchanged.
+# The evaluation (P3-03) keeps REPLY_SCHEMA and its prompt unchanged. Since 12/12/2026 the judgement is against the
+# task, not the step the tutor asked about (a skipped step is right), and a step the service checked by putting the
+# key into the learner's equation (layer6_feedback.step_check) comes as ``checked_step``, which the model must follow.
 TUTOR_REPLY_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
@@ -145,6 +147,9 @@ def build_reply_prompt(
     *,
     language: str = "en",
     judge_step: bool = False,
+    checked_step: bool | None = None,
+    wrong_equation: str | None = None,
+    right_equations: list[str] | tuple[str, ...] = (),
 ) -> str:
     """Prompt for one LLM Socratic reply to a learner message (evaluation P3-03 and the /tutor chat).
 
@@ -152,7 +157,10 @@ def build_reply_prompt(
     given so the tutor can judge the learner's step, and the prompt forbids revealing it.
 
     ``judge_step`` (the /tutor chat, ``TUTOR_REPLY_SCHEMA``): the model first says whether the message is a right step,
-    then writes a reply that agrees with that judgement.
+    judged against the task (a step that skips steps or takes another method is right), then writes a reply that
+    agrees with that judgement. ``checked_step`` (only with ``judge_step``): the verdict of the service's check by
+    substitution, which the model's ``step_correct`` must match; with False, ``wrong_equation`` (the learner's first
+    false equation) and ``right_equations`` (the true ones before it) say where the message goes wrong.
     """
     if not isinstance(student_message, str) or not student_message.strip():
         raise ValueError("student_message must be non-empty text")
@@ -160,16 +168,32 @@ def build_reply_prompt(
 
     public_task = {key: task.get(key) for key in ("prompt", "skill_tag", "hints") if key in task}
     sources = [{"doc_id": doc.get("doc_id"), "text": doc.get("text")} for doc in retrieved_docs]
-    payload = json.dumps({
+    context: dict[str, Any] = {
         "task": public_task,
         "private_answer_key": answer_key,
         "retrieved_docs": sources,
         "dialogue": history,
         "student_message": student_message,
         "language": language,
-    }, ensure_ascii=False)
+    }
+    if judge_step and checked_step is not None:
+        context["checked_step"] = "correct" if checked_step else "incorrect"
+        if checked_step is False and wrong_equation:
+            context["wrong_equation"] = wrong_equation
+            context["right_equations"] = list(right_equations)
+    payload = json.dumps(context, ensure_ascii=False)
     if judge_step:
-        return build_tutor_prompt(task, answer_key, history, student_message, retrieved_docs, language=language)
+        return build_tutor_prompt(
+            task,
+            answer_key,
+            history,
+            student_message,
+            retrieved_docs,
+            language=language,
+            checked_step=checked_step,
+            wrong_equation=wrong_equation,
+            right_equations=right_equations,
+        )
     return (
         "You are a Socratic math tutor. Reply to the student's latest message with at most two short "
         "sentences: acknowledge what is right or point to the error, then ask one question about the next "
@@ -223,9 +247,9 @@ their numbers; write a new question about the task and the student's own words.
 2) Same problem, comparison_examples has a worked example of 1 + 4 × 3.
    BAD: "Như ví dụ, em phải tính 4 × 2 = 8 trước." (tells the operation, gives an intermediate number)
    GOOD: "Trong ví dụ 1 + 4 × 3, người giải bắt đầu bằng phép tính nào, và điều đó khác gì với bước em vừa làm?"
-3) Problem: 4 ÷ 1/5. Student: "Em đảo số 4 thành 1/4." comparison_examples has a worked division example.
+3) Problem: 4 ÷ 1/5. Student: "Em đảo số 4 thành 1/4." comparison_examples has ví dụ 1 (a worked division example).
    BAD: "Em cần nhân với nghịch đảo của số chia, không phải số bị chia." (states the rule)
-   GOOD: "Trong ví dụ, người giải thay đổi số đứng trước hay số đứng sau dấu chia, còn em đã thay đổi số nào?"
+   GOOD: "Trong ví dụ 1, người giải thay đổi số đứng trước hay số đứng sau dấu chia, còn em đã thay đổi số nào?"
 4) Problem: 3/5 = ?/15. Student: "Em chỉ nhân mẫu với 3." comparison_examples: none.
    BAD: "Em phải nhân cả tử và mẫu với cùng một số." (states the rule)
    GOOD: "Nếu chỉ mẫu thay đổi còn tử giữ nguyên, phân số mới còn biểu diễn cùng một lượng như 3/5 không?"
@@ -261,6 +285,9 @@ def build_tutor_prompt(
     *,
     language: str = "vi",
     repair: list[str] | None = None,
+    checked_step: bool | None = None,
+    wrong_equation: str | None = None,
+    right_equations: list[str] | tuple[str, ...] = (),
 ) -> str:
     """Prompt of one /tutor reply (``TUTOR_REPLY_SCHEMA``). The S0-S3 conditions only change ``answer_key`` and
     ``retrieved_docs``; the instructions are the same. ``repair``: issues of a rejected reply, for one more try."""
@@ -268,7 +295,7 @@ def build_tutor_prompt(
         raise ValueError("student_message must be non-empty text")
     private, examples = _split_docs(retrieved_docs)
     public_task = {key: task.get(key) for key in ("prompt", "skill_tag") if key in task}
-    payload = json.dumps({
+    context: dict[str, Any] = {
         "task": public_task,
         "private_answer_key": answer_key,
         "private_reference": private,
@@ -276,15 +303,27 @@ def build_tutor_prompt(
         "dialogue": history,
         "student_message": student_message,
         "language": language,
-    }, ensure_ascii=False)
+    }
+    if checked_step is not None:
+        context["checked_step"] = "correct" if checked_step else "incorrect"
+        if checked_step is False and wrong_equation:
+            context["wrong_equation"] = wrong_equation
+            context["right_equations"] = list(right_equations)
+    payload = json.dumps(context, ensure_ascii=False)
     text = (
         "You are a Socratic math tutor. Do two things.\n"
         "STEP 1. Judge the student's latest message: step_correct is true when it is a correct step toward the "
         "solution (a correct transformation or intermediate result, or a correct statement of what to do next), and "
         "false when it contains an error, goes the wrong way, or is not a step (a question, a request for the "
-        "answer, \"I don't know\").\n"
+        "answer, \"I don't know\"). Judge the step against the task itself, not against the question the tutor asked "
+        "last: a step that skips steps, joins several steps or takes another valid method is correct when its result "
+        "is right. Base STEP 1 strictly on task, private_answer_key, and private_reference; ignore "
+        "comparison_examples during STEP 1 because they are different exercises and may ask the opposite question. "
+        "When CONTEXT has checked_step, the service has checked the step by putting the answer into the "
+        "student's equation: step_correct must be true for \"correct\" and false for \"incorrect\" (with \"incorrect\", "
+        "wrong_equation is the student's first false equation and right_equations the true ones written before it).\n"
         "STEP 2. Write tutor_message. Follow EVERY rule:\n"
-        "R1. Exactly one question: one sentence that ends with \"?\" and contains no other \"?\". At most 35 words. "
+        "R1. Exactly one question: one sentence that ends with \"?\" and contains no other \"?\". At most 45 words. "
         "Only when step_correct is true it starts with a short confirmation of at most three words (\"Đúng rồi,\" or "
         "\"Chính xác,\"). No other sentence (no praise, no explanation, no verdict).\n"
         "R2. Never state or name a rule, property or method (for example: order of operations, multiply before "
@@ -297,9 +336,11 @@ def build_tutor_prompt(
         "not ask them to justify or re-check the correct step and do not mention an example. If step_correct is "
         "false: do not say the step is right or wrong and do not explain the error; ask a question that makes the "
         "student check their own step.\n"
-        "R5. Only when step_correct is false and comparison_examples is not empty, the question MUST point to one of those examples by its name "
-        "(\"trong ví dụ 1\") and ask the student to compare what was done there with their own step. Do not carry the example's "
-        "result over to the task. If comparison_examples is empty, do not mention an example.\n"
+        "R5. Only when step_correct is false and comparison_examples is not empty, the question MUST point to one of "
+        "those examples (\"trong ví dụ 1\" — shown alongside the chat as a reference card) and briefly reference what "
+        "the solver did at the key step, asking the student to compare it with their own step, all in ONE single "
+        "sentence (use a comma instead of a period; NEVER copy any example from EXAMPLES above). Do not carry the "
+        "example's result over to the task. If comparison_examples is empty, do not mention an example.\n"
         "R6. private_reference and private_answer_key are only for judging STEP 1: never quote or paraphrase them.\n"
         "R6b. comparison_examples often state a rule or a hint in words: never repeat or paraphrase that wording. "
         "Point to what the example DOES (which numbers it uses, which part it works on first) and let the student "
@@ -328,6 +369,7 @@ _RULE_PATTERNS = [
 ]
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
 _EXAMPLE_REF = re.compile(r"ví dụ|example", re.I)
+_FEW_SHOT_SIGNATURES = ("1 + 4 × 3", "6 ÷ 1/2", "9 - 4 × 2", "4 ÷ 1/5")
 _CONFIRM = re.compile(r"^(đúng rồi|đúng|chính xác|em làm đúng rồi|tốt lắm)\s*[,.!]\s*", re.I)
 # a single Latin letter standing alone (a variable such as p or n); Vietnamese has no one-letter words
 _LETTER = re.compile(r"(?<![\w\\])([a-zA-Z])(?![\w])")
@@ -379,6 +421,9 @@ def socratic_style_issues(
         issues.append("writes a number not given yet (" + ", ".join(new[:3]) + ")")
     if examples and step_correct is not True and not _EXAMPLE_REF.search(text):
         issues.append("does not compare with a comparison example")
+    context_blob = " ".join([problem or "", *examples])
+    if any(sig in text and sig not in context_blob for sig in _FEW_SHOT_SIGNATURES):
+        issues.append("copies a few-shot example instead of comparison_examples")
     if step_correct is True and _EXAMPLE_REF.search(text):
         issues.append("compares a correct step with an example")
     letters = set(_LETTER.findall(text)) - set(_LETTER.findall(problem or "")) - set(_LETTER.findall(student or ""))

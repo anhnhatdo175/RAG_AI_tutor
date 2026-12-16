@@ -29,17 +29,19 @@ else hợp lệ
   alt phiên đã kết thúc
     ENG --> CL : 409 Conflict
   else còn lượt
-    ENG -> GR : chấm tin nhắn so với đáp án cuối\n(giá trị tương đương: x = 7/4, 1,75, 7/4)
+    ENG -> GR : chấm tin nhắn so với đáp án cuối\n(giá trị tương đương: x = 7/4, 1,75, "4x = 7 nên x = 7/4")
     GR --> ENG : điểm 0 hoặc 1
     alt đúng đáp án cuối
       ENG -> ENG : correct, kết thúc
     else chưa phải đáp án cuối
-      ENG -> LLM : đánh giá bước rồi trả lời\n(tài liệu của bài, không truy xuất lại)
+      ENG -> GR : kiểm tra bước: thay đáp án vào phương trình\ncủa học sinh (step_check)
+      GR --> ENG : đúng / sai (kèm phương trình sai đầu tiên) / không kiểm tra được
+      ENG -> LLM : đánh giá bước rồi trả lời, kèm kết quả kiểm tra nếu có\n(tài liệu của bài, không truy xuất lại)
       LLM --> ENG : step_correct + tutor_message
-      ENG -> ENG : từ chối câu trả lời lộ đáp án (tối đa 3 lần)
+      ENG -> ENG : từ chối câu trả lời lộ đáp án hoặc trái kết quả kiểm tra\n(tối đa 3 lần); kết quả kiểm tra quyết định đúng/sai
       alt bước đúng, chưa đủ 12 tin nhắn
-        ENG -> ENG : next_step, không tính là lượt sai
-      else bước sai, hoặc LLM không trả lời được
+        ENG -> ENG : next_step, không tính là lượt sai\n(LLM lỗi: câu xác nhận soạn sẵn)
+      else bước sai, hoặc LLM không trả lời được và không kiểm tra được bước
         ENG -> SOC : submit(session, 0)
         alt còn lượt sai (dưới 4)
           SOC --> ENG : hint (câu của LLM; gợi ý theo cấp nếu LLM lỗi)

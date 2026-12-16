@@ -1,18 +1,19 @@
 @startuml 10_trang_thai_socratic
 ' Mục 3.3: hội thoại Socratic của /tutor (lmsrag/service/engine.py ServiceEngine.tutor, máy trạng thái
 ' lmsrag/layer5_generation/socratic.py với max_steps = 4). Mỗi tin nhắn được chấm theo đáp án cuối; tin nhắn chưa
-' phải đáp án cuối do LLM đánh giá bước. Chỉ bước sai mới tính vào 4 lượt; tổng cộng tối đa 12 tin nhắn.
+' phải đáp án cuối được kiểm tra bằng cách thay đáp án vào phương trình của học sinh (layer6_feedback/step_check.py),
+' không kiểm tra được thì LLM đánh giá bước. Chỉ bước sai mới tính vào 4 lượt; tổng cộng tối đa 12 tin nhắn.
 !include _style.iuml
 
 [*] --> DangHoi : start(generation)\nmode = socratic, status = ok
 state "Đang hỏi" as DangHoi : bước hiện tại\nmisses < 4, messages < 12
-state "Bước đúng" as BuocDung : status = next_step\n(LLM xác nhận, hỏi bước kế)
+state "Bước đúng" as BuocDung : status = next_step\n(thay đáp án vào thấy đúng, hoặc LLM xác nhận;\nhỏi bước kế từ chỗ học sinh đang đứng)
 state "Gợi ý" as GoiY : status = hint\n(không chứa đáp án)
 state "Đúng, kết thúc" as Dung : status = correct
 state "Hết lượt" as HetLuot : status = limit_reached
 
 DangHoi --> Dung : đáp án cuối đúng\n(giá trị tương đương)
-DangHoi --> BuocDung : bước đúng [messages < 12]
+DangHoi --> BuocDung : bước đúng, kể cả làm tắt\n[messages < 12]
 BuocDung --> DangHoi : học sinh làm bước kế
 DangHoi --> GoiY : bước sai [misses < 4]
 GoiY --> DangHoi : học sinh trả lời lại

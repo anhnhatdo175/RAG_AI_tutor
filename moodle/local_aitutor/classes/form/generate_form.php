@@ -3,6 +3,8 @@
 
 namespace local_aitutor\form;
 
+use local_aitutor\skills;
+
 defined('MOODLE_INTERNAL') || die();
 
 global $CFG;
@@ -37,17 +39,15 @@ class generate_form extends \moodleform {
         }
 
         // No form header: teacher.php puts the form in a card with its own title.
-        // Only the skills of the service's corpus (/skills): a skill without source exercises cannot be grounded.
-        // The empty first option keeps the skill unset until the teacher picks one; without it the
-        // browser selects the first skill and "required" can never fail.
-        $skills = $this->skills();
-        $options = ['' => ''] + ($skills ? array_combine($skills, $skills) : []);
-        $mform->addElement('autocomplete', 'skilltag', get_string('skilltag', 'local_aitutor'), $options, [
-            'multiple' => false,
-            'noselectionstring' => get_string('skilltag_choose', 'local_aitutor'),
-        ]);
+        // Only the topics a round serves the whole class on (skills::offered): exercises in the corpus the service
+        // grades on its own, and a level the generator reaches. A select grouped by area, with the topics' names; teacher.php turns it into a searchable picker that
+        // shows what a round can do with each topic. The empty first option keeps the skill unset until the
+        // teacher picks one; without it the browser selects the first skill and "required" can never fail.
+        $groups = ['' => ['' => get_string('skilltag_choose', 'local_aitutor')]] + skills::grouped($this->skills());
+        $mform->addElement('selectgroups', 'skilltag', get_string('skilltag', 'local_aitutor'), $groups,
+            ['data-aitutor-topic' => '']);
         $mform->setType('skilltag', PARAM_TEXT);
-        $mform->addRule('skilltag', null, 'required', null, 'client');
+        $mform->addRule('skilltag', get_string('topic_required', 'local_aitutor'), 'required', null, 'client');
         $mform->addHelpButton('skilltag', 'skilltag', 'local_aitutor');
 
         $mform->addElement('select', 'mode', get_string('mode', 'local_aitutor'), [
@@ -66,13 +66,14 @@ class generate_form extends \moodleform {
     }
 
     /**
-     * Skills of the service's catalog, as teacher.php loaded them.
+     * The topics offered (skills::offered) of the service's catalog, as teacher.php loaded it (customdata 'catalog':
+     * client::catalog()).
      *
      * @return string[]
      */
     protected function skills(): array {
-        $skills = $this->_customdata['skills'] ?? [];
-        return array_values(array_unique(array_filter(array_map('trim', (array)$skills), 'strlen')));
+        $skills = skills::offered($this->_customdata['catalog'] ?? []);
+        return array_values(array_unique(array_filter(array_map('trim', $skills), 'strlen')));
     }
 
     /**
@@ -84,13 +85,24 @@ class generate_form extends \moodleform {
      */
     public function validation($data, $files) {
         $errors = parent::validation($data, $files);
-        $skill = trim((string)($data['skilltag'] ?? ''));
-        if (!in_array($skill, $this->skills(), true)) {
-            $errors['skilltag'] = get_string('required');
+        // The raw value: the select drops a value that is not one of its options, so a topic the catalog lost since
+        // the page was loaded would read as empty ("required") instead of saying so.
+        $skill = trim((string)($this->_form->getSubmitValue('skilltag') ?? ($data['skilltag'] ?? '')));
+        if ($skill === '') {
+            $errors['skilltag'] = get_string('topic_required', 'local_aitutor');
+        } else if (!in_array($skill, $this->skills(), true)) {
+            // Not one of the options: a topic of the corpus a round would not serve the class on (no exercise the
+            // service grades, or no level the generator reaches), or one the catalog lost since the page was loaded.
+            $known = array_key_exists($skill, $this->_customdata['catalog'] ?? []);
+            $errors['skilltag'] = get_string($known ? 'topic_notoffered' : 'topic_gone', 'local_aitutor');
         }
         $mode = (string)($data['mode'] ?? '');
         if (!in_array($mode, ['practice', 'socratic'], true)) {
             $errors['mode'] = get_string('required');
+        }
+        // Not one of the options (the select drops it): refused here, or client::round would clamp it to 1 and run.
+        if (!in_array((string)($data['count'] ?? ''), array_map('strval', range(1, 10)), true)) {
+            $errors['count'] = get_string('count_invalid', 'local_aitutor');
         }
         return $errors;
     }

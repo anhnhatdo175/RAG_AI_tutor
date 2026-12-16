@@ -21,6 +21,7 @@ from lmsrag.service.engine import (
     ServiceNotFoundError,
 )
 from lmsrag.service.schemas import (
+    DeleteTaskResponse,
     GenerateRequest,
     GenerateResponse,
     HealthResponse,
@@ -194,7 +195,8 @@ def create_app(
         dependencies=[Depends(require_bearer)],
     )
     def skills(request: Request) -> SkillsResponse:
-        return SkillsResponse(skills=engine_for(request).available_skills())
+        active_engine = engine_for(request)
+        return SkillsResponse(skills=active_engine.available_skills(), catalog=active_engine.skill_catalog())
 
     @app.post(
         "/recommend",
@@ -312,6 +314,20 @@ def create_app(
         except (ServiceNotFoundError, ServiceConflictError, ValueError) as exc:
             raise map_error(exc) from exc
         return TaskResponse(task=task)
+
+    @app.delete(
+        "/tasks/{task_id}",
+        response_model=DeleteTaskResponse,
+        dependencies=[Depends(require_bearer)],
+    )
+    def delete_task(task_id: str, request: Request) -> DeleteTaskResponse:
+        """Delete a generated task that no learner has answered (409 otherwise, and for a bank exercise)."""
+        try:
+            result = engine_for(request).delete_task(task_id)
+            request.state.decision_recorded = True
+        except (ServiceNotFoundError, ServiceConflictError, ValueError) as exc:
+            raise map_error(exc) from exc
+        return DeleteTaskResponse(**result)
 
     @app.get(
         "/tasks/{task_id}/review",
