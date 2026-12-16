@@ -29,6 +29,7 @@ from lmsrag.service.schemas import (
     ProfilesRequest,
     ProfilesResponse,
     RankTasksRequest,
+    RecommendationSelection,
     RankTasksResponse,
     RecommendRequest,
     RecommendResponse,
@@ -38,6 +39,8 @@ from lmsrag.service.schemas import (
     RoundPlanRequest,
     RoundPlanResponse,
     RoundRequest,
+    TopicRequest,
+    TopicResponse,
     RoundResponse,
     SkillsResponse,
     SubmitRequest,
@@ -239,6 +242,21 @@ def create_app(
             raise map_error(exc) from exc
         return GenerateResponse(tasks=generated)
 
+    @app.get("/topics", response_model=SkillsResponse, dependencies=[Depends(require_bearer)])
+    def topics(request: Request) -> SkillsResponse:
+        return SkillsResponse(skills=engine_for(request).topic_skills())
+
+    @app.post("/topics/open", response_model=TopicResponse, dependencies=[Depends(require_bearer)])
+    def open_topic(body: TopicRequest, request: Request) -> TopicResponse:
+        try:
+            return TopicResponse(**engine_for(request).open_topic(**body.model_dump()))
+        except (ServiceNotFoundError, ServiceConflictError, ValueError) as exc:
+            raise map_error(exc) from exc
+
+    @app.post("/topics/close", response_model=TopicResponse, dependencies=[Depends(require_bearer)])
+    def close_topic(body: TopicRequest, request: Request) -> TopicResponse:
+        return TopicResponse(**engine_for(request).close_topic(**body.model_dump()))
+
     @app.post(
         "/rounds/plan",
         response_model=RoundPlanResponse,
@@ -323,6 +341,10 @@ def create_app(
             raise map_error(exc) from exc
         return ReviewDetailsResponse(answer_key=answer_key)
 
+    @app.post("/recommendations/select", dependencies=[Depends(require_bearer)])
+    def select_recommendation(body: RecommendationSelection, request: Request) -> dict[str, bool]:
+        return {"recorded": engine_for(request).select_recommendation(**body.model_dump())}
+
     @app.post(
         "/tasks/rank",
         response_model=RankTasksResponse,
@@ -330,7 +352,7 @@ def create_app(
     )
     def rank_tasks(body: RankTasksRequest, request: Request) -> RankTasksResponse:
         try:
-            result = engine_for(request).rank_tasks(body.user_id, body.task_ids, body.k)
+            result = engine_for(request).rank_tasks(**body.model_dump())
             request.state.decision_recorded = True
         except (ServiceNotFoundError, ServiceConflictError, ValueError) as exc:
             raise map_error(exc) from exc

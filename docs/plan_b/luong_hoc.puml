@@ -1,0 +1,43 @@
+﻿@startuml
+title Phương án B • Phiên học trên Moodle
+actor "Giáo viên" as GV
+actor "Học viên" as HV
+participant Moodle as M
+database "Kho bài và hồ sơ\nTầng 1" as D
+participant "Gợi ý ZPD\nTầng 4" as Z
+participant "Chỉ mục BGE\nTầng 2" as V
+participant "Truy xuất thích ứng\nTầng 3" as R
+participant "Socratic\nTầng 5" as L
+participant "Chấm và cập nhật\nTầng 6" as F
+GV -> M : Mở chủ đề
+M -> D : /topics/open • bài có đáp án số, theo lớp
+HV -> M : Vào luyện tập
+M -> Z : /tasks/rank • lớp, danh sách bài, mã lượt gợi ý
+Z -> D : Lịch sử, bài được giao, trạng thái đã làm
+Z --> M : Top K, xác suất đúng và mức phù hợp
+HV -> M : Chọn bài
+M -> D : Ghi lựa chọn nếu đến từ thẻ gợi ý
+loop Mỗi lần cần trợ giúp
+  HV -> M : Mô tả cách làm
+  M -> R : /tutor • bước, dấu hiệu lỗi
+  R -> D : Tra lời giải riêng và mức thành thạo thực
+  alt Bước, lỗi, năng lực đổi hoặc không có ví dụ
+    R -> V : Lọc bài cùng họ, tìm ví dụ và xếp lại
+  else Có dữ liệu cùng trạng thái
+    R -> D : Dùng mã ví dụ đã ghi trong phiên
+  end
+  R -> L : Dữ liệu riêng và ví dụ tham khảo
+  alt Phản hồi hợp lệ
+    L --> M : Câu hỏi dẫn dắt
+  else Lỗi hoặc nguy cơ lộ đáp án
+    L --> M : Câu hỏi phương pháp dự phòng
+  end
+  M --> HV : Tiếp tục tự giải
+end
+HV -> M : Nộp đáp án cuối
+M -> F : /submit • mã chống lặp
+F -> D : Tổng hợp trợ giúp, cập nhật EMA một lần
+F --> M : Kết quả, năng lực trước và sau
+GV -> M : Đóng khi kết thúc chủ đề
+M -> D : /topics/close • giữ lịch sử
+@enduml

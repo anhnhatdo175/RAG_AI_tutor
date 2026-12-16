@@ -31,6 +31,7 @@ output/*
 !output/layer5_live_llm_smoke_test.json
 # Current thesis draft (Chương 1–3), built from docs/bao_cao/nguon; shared so the team can review and edit it
 !output/Chuong1_2_3_hoan_thien_13-12_v2.docx
+!output/Chuong1_2_3_hoan_thien_16-12_4modun_v9.docx
 
 # Report build caches (docs/bao_cao/nguon): headless Chrome profile and temporary SVGs of render.py, npm packages
 docs/bao_cao/nguon/chrome_prof/

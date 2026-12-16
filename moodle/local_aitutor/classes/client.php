@@ -74,6 +74,22 @@ class client {
         return $this->request('GET', '/health', null, false, $timeout);
     }
 
+    public function topics(): array {
+        return $this->request('GET', '/topics')['skills'] ?? [];
+    }
+
+    public function topic(int $teacherid, int $courseid, string $skill, bool $open): array {
+        $response = $this->request('POST', $open ? '/topics/open' : '/topics/close', [
+            'teacher_id' => self::pseudonym('user', $teacherid),
+            'course_id' => self::pseudonym('course', $courseid),
+            'skill_tag' => $skill,
+        ]);
+        if (!is_array($response['tasks'] ?? null) || !is_array($response['closed_ids'] ?? null)) {
+            throw new client_exception('badresponse', 'Invalid topic response');
+        }
+        return $response;
+    }
+
     /**
      * GET /skills: canonical skills with mapped source exercises in the active corpus.
      *
@@ -255,17 +271,28 @@ class client {
      * @param int $k how many to return
      * @return array list of task_id, skill_tag, difficulty, score, reason
      */
-    public function rank_tasks(int $userid, array $taskids, int $k = 3): array {
+    public function rank_tasks(int $userid, array $taskids, int $k = 3, ?int $courseid = null,
+            ?string $viewid = null): array {
         $taskids = array_values(array_unique(array_map('strval', $taskids)));
         if (!$taskids) {
             return [];
         }
         $response = $this->request('POST', '/tasks/rank', [
             'user_id' => self::pseudonym('user', $userid),
+            'course_id' => $courseid !== null ? self::pseudonym('course', $courseid) : null,
+            'view_id' => $viewid,
             'task_ids' => array_slice($taskids, 0, 2000),
             'k' => max(1, min(2000, $k)),
         ], true, self::QUICK_TIMEOUT);
         return $response['ranked'] ?? [];
+    }
+
+    public function record_choice(int $userid, int $courseid, string $viewid, string $taskid): void {
+        $this->request('POST', '/recommendations/select', [
+            'user_id' => self::pseudonym('user', $userid),
+            'course_id' => self::pseudonym('course', $courseid),
+            'view_id' => $viewid, 'task_id' => $taskid,
+        ], true, self::QUICK_TIMEOUT);
     }
 
     /**

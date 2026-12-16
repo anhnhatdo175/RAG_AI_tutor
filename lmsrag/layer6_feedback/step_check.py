@@ -74,6 +74,8 @@ _TEX_STYLED = re.compile(
 )
 # "3 \\div \\dfrac{1}{7}" is 3 / (1/7): the parser reads \\dfrac{1}{7} as (1)/(7), so 3 / (1)/(7) without these.
 _DIVIDED_FRACTION = re.compile(r"(?:\\div|÷)\s*(\\[dt]?frac\{[^{}]*\}\{[^{}]*\})")
+_PERCENT = re.compile(r"(?<!\w)(\d+(?:[.,]\d+)?)\s*%")
+_NUM_X_NUM = re.compile(r"(?<=\d)\s+[xX]\s+(?=\d)")
 _LINE_GOES_ON = re.compile(r"(?<=[=+\-*/·×÷({])[ \t]*\n\s*|[ \t]*\n\s*(?=[=+\-*/·×÷)}]|\\(?:cdot|times|div)\b)")
 _REL_TOL = 1e-6      # an equation in the unknown: exact, up to float noise
 _ARITH_TOL = 5e-3    # an equation of numbers only: a rounded value ("22/7 = 3.14") is not an error
@@ -99,7 +101,7 @@ def _key_value(answer_key: object):
     return value
 
 
-def _equations(text: str) -> list[str]:
+def _equations(text: str, *, allow_x_times: bool = False) -> list[str]:
     """The equations written in a text (a learner's message or a task), one per clause, words and styling removed."""
     text = _MATH_DELIMITERS.sub(" ", _MATH_BREAK.sub("\n", str(text or "")))
     text = _TEX_SPACING.sub(" ", text)
@@ -108,6 +110,9 @@ def _equations(text: str) -> list[str]:
         previous = text
         text = _TEX_STYLED.sub(lambda match: match.group(1) if match.group(1) is not None else match.group(2), text)
     text = _DIVIDED_FRACTION.sub(r"/(\1)", text)
+    text = _PERCENT.sub(r"(\1/100)", text)
+    if allow_x_times:
+        text = _NUM_X_NUM.sub(" * ", text)
     # A line that starts with an operator, or follows one, goes on with the line above ("x = 18/3" then "= 6").
     text = _LINE_GOES_ON.sub(" ", text)
     equations = []
@@ -198,7 +203,9 @@ def inspect_step(message: str, answer_key: object, task_prompt: str = "") -> Ste
     if key is None:
         return StepCheck(None)
     unknowns = task_unknowns(str(task_prompt or ""), answer_key)
-    checked = [(equation, _equation_verdict(equation, key, unknowns)) for equation in _equations(message)]
+    allow_x_times = "x" not in unknowns and "X" not in unknowns
+    checked = [(equation, _equation_verdict(equation, key, unknowns))
+               for equation in _equations(message, allow_x_times=allow_x_times)]
     # Values given to one letter are alternatives, the roots found ("(x - 2)(x - 9) = 0 nên x = 2, x = 9"): when one
     # of them is the key, the others are roots the learner has yet to reject, not errors.
     assigned = [_assigned(_parse_equation(equation)) for equation, _ in checked]

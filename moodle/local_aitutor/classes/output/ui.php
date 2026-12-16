@@ -276,12 +276,17 @@ class ui {
      * @return string HTML
      */
     public static function rich(string $text): string {
+        // Corpus worked examples sometimes end with bare LaTeX ("Answer: \frac{24}{7}") without $ delimiters.
+        $text = preg_replace_callback('/^(\s*Answer:\s*)([^\n$]*\\\\[a-zA-Z]+[^\n$]*)$/m',
+            fn(array $m): string => $m[1] . '$' . trim($m[2]) . '$', $text);
         $math = [];
         $text = preg_replace_callback(self::FORMULA, function(array $m) use (&$math): string {
             $key = 'aitutormath' . count($math) . 'z';
             $math[$key] = ($m[1] ?? '') !== '' ? '\[' . $m[1] . '\]' : '\(' . ($m[2] ?? '') . ($m[3] ?? '') . '\)';
             return $key;
         }, $text);
+        // Plain-text multiplication (e.g. "2*3.50 ... 1.5*2") would otherwise be parsed as Markdown italics.
+        $text = preg_replace('/(?<=\d|\))([ \t]*)\*([ \t]*)(?=\d|\(|\$)/', '$1×$2', $text);
         $html = markdown_to_html($text);
         if ($math) {
             $html = strtr($html, array_map('s', $math));

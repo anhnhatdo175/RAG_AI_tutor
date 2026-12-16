@@ -87,108 +87,88 @@ def h1_1():
     d.save(OUT / "h1_1_bai_toan.drawio")
 
 
-# ---------------------------------------------------------------- Hình 2.1: kiến trúc
+# ---------------------------------------------------------------- Hình 2.1: kiến trúc bốn mô-đun (thuần phương pháp)
 def h2_1():
     d = Diagram("h2_1_kien_truc", font_size=12)
-    d.group(10, 10, 700, 140, "MOODLE (plugin local_aitutor)", pal=("#F7F7F7", "#888888"), fs=12)
-    gv = d.box(30, 48, 300, 84, H("Giáo viên: trang Bài tập", "chọn chủ đề, chế độ, số bài mỗi nhóm; duyệt, sửa, loại "
-                                                            "bài; tổng quan lớp"), pal="white", fs=12, spacing=6)
-    hs = d.box(390, 48, 300, 84, H("Học sinh: trang Luyện tập", "bài gợi ý kèm lý do và nguồn; nộp bài; hội thoại "
-                                                              "Socratic; hồ sơ"), pal="white", fs=12, spacing=6)
-    svc = d.group(10, 180, 700, 510, "", pal=("#FFFFFF", "#555555"))
-    d.text(20, 664, 360, 22, "<b>DỊCH VỤ TRỢ GIẢNG TRỰC TUYẾN</b> (FastAPI)", fs=12, align="left")
-    t4 = d.box(150, 220, 430, 80, H("Tầng 4. Gợi ý và lập kế hoạch theo ZPD",
-                                    "p̂ hiệu chỉnh, dải [0,5; 0,8], d*; chia nhóm, khớp đường cong; xếp kho của lớp"),
-               pal="l4", fs=12, spacing=6)
-    t3 = d.box(30, 360, 280, 80, H("Tầng 3. Truy xuất thích ứng",
-                                   "BGE top-50 → cross-encoder → ngữ nghĩa + hồ sơ × ZPD → top-5"), pal="l3", fs=12,
-               spacing=6)
-    t5 = d.box(30, 500, 280, 100, H("Tầng 5. Sinh nhiệm vụ và trợ giảng Socratic",
-                                    "qwen3-32b, JSON schema, bộ kiểm tra, sửa tối đa 3 lần; máy trạng thái Socratic"),
-               pal="l5", fs=12, spacing=6)
-    t6 = d.box(420, 360, 280, 100, H("Tầng 6. Chấm điểm và cập nhật thích ứng",
-                                     "chấm theo đáp án, tương đương giá trị, chống nộp trùng; EMA α = 0,1; Elo phía bài"),
-               pal="l6", fs=12, spacing=6)
-    db = d.cylinder(420, 520, 280, 90, H("PostgreSQL", "hồ sơ, kho của lớp, bài làm, hội thoại, nhật ký quyết định"),
-                    pal="gray", fs=12)
-    # generation loop
-    d.edge(gv, t4, "① yêu cầu vòng sinh · ⑤ duyệt", color=BLUE, exit=((200 - 30) / 300, 1),
-           entry=((200 - 150) / 430, 0), start_arrow="block", fs=11)
-    d.edge(t4, t3, "② kỹ năng, d*, bài gốc", color=BLUE, exit=((170 - 150) / 430, 1), entry=(0.5, 0), fs=11)
-    d.edge(t3, t5, "③ D′ (top-5)", color=BLUE, exit=(0.5, 1), entry=(0.5, 0), fs=11)
-    d.edge(t5, db, "④ lưu nháp", color=BLUE, exit=(1, 0.7), entry=(0, (570 - 520) / 90), fs=11)
-    # learning loop
-    d.edge(hs, t4, "ⓐ xếp kho của lớp", color=RED, exit=((450 - 390) / 300, 1), entry=((450 - 150) / 430, 0),
-           start_arrow="block", fs=11)
-    d.edge(hs, t6, "ⓑ nộp bài", color=RED, exit=((650 - 390) / 300, 1), entry=((650 - 420) / 280, 0), fs=11)
-    d.edge(t6, db, "ⓒ cập nhật M, d̂", color=RED, exit=(0.5, 1), entry=(0.5, 0), fs=11)
-    link(d, hs, t5, "ⓓ hội thoại Socratic (/tutor)", exit=(1, 0.5), entry=(0.5, 1), color=RED, fs=11,
-         pts=[(722, 90), (722, 645), (170, 645)], lpos=0.3)
-    link(d, db, t4, "hồ sơ, kho", exit=(0, 0.3), entry=((365 - 150) / 430, 1), color="#666666", dashed=True, fs=11,
-         pts=[(365, d.P(db, 0, 0.3)[1])])
-    # offline band
-    d.group(10, 720, 700, 220, "XÂY DỰNG NGOẠI TUYẾN <span style='font-weight:normal'>(chạy lại khi dữ liệu đổi)</span>",
-            pal=("#F7F7F7", "#888888"), dashed=True, fs=12)
-    art = d.doc(30, 752, 660, 52, "<b>Tệp mô hình (chỉ đọc):</b> tham số · kho đoạn (14.931) · "
-                                 "ngân hàng (3.956 bài) · ma trận vector (4.702 × 384) · "
-                                 "đường cong bộ sinh", pal=("#FFFFFF", "#666666"), fs=11, )
-    t1 = d.box(30, 830, 210, 96, H("Tầng 1. Dữ liệu và hồ sơ", "3 bộ nhật ký → một lược đồ; chia 70/15/15; α, hệ số p̂, "
-                                                             "prior kỹ năng"), pal="l1", fs=11, spacing=5)
-    t2 = d.box(255, 830, 210, 96, H("Tầng 2. Kho tri thức", "Khan, GSM8K, MATH → đoạn; kỹ năng; độ khó, mức 1–5; "
-                                                          "vector BGE"), pal="l2", fs=11, spacing=5)
-    cv = d.box(480, 830, 210, 96, H("Đường cong bộ sinh", "mức yêu cầu 1–5 → mức thực tế trên thang của kho"),
+    d.group(10, 10, 700, 118, "TƯƠNG TÁC NGƯỜI DÙNG (LMS)", pal=("#F7F7F7", "#888888"), fs=12)
+    gv = d.box(30, 44, 300, 70, H("Giáo viên", "mở/đóng chủ đề học tập; theo dõi mức thành thạo lớp"),
+               pal="white", fs=12, spacing=6)
+    hs = d.box(390, 44, 300, 70, H("Học sinh", "nhận Top-k bài gợi ý ZPD; hỏi trợ giảng Socratic; nộp bài"),
+               pal="white", fs=12, spacing=6)
+
+    svc = d.group(10, 152, 700, 398, "", pal=("#FFFFFF", "#555555"))
+    d.text(20, 524, 380, 22, "<b>VÒNG TRỰC TUYẾN BỐN MÔ-ĐUN KHÉP KÍN</b>", fs=12, align="left")
+    m1 = d.box(24, 184, 268, 108, H("Mô-đun 1. Hồ sơ năng lực &amp; Phản hồi",
+                                    "hồ sơ P(u), cập nhật EMA, dự đoán p̂ hiệu chỉnh; chấm đáp án và phản hồi khép kín"),
+               pal="l1", fs=11, spacing=5)
+    m2 = d.box(428, 184, 268, 108, H("Mô-đun 2. Gợi ý cá nhân hóa (ZPD)",
+                                     "xếp bài chưa làm theo độ gần mục tiêu ZPD; đa dạng hóa theo chủ đề và dạng bài"),
+               pal="l4", fs=11, spacing=5)
+    m4 = d.box(24, 358, 268, 112, H("Mô-đun 4. Trợ giảng Socratic",
+                                    "kiểm tra bước làm tất định; sinh một câu hỏi gợi mở dựa trên D′; hậu kiểm chặn lộ đáp án"),
                pal="l5", fs=11, spacing=5)
-    for b in (t1, t2, cv):
+    m3 = d.box(428, 358, 268, 112, H("Mô-đun 3. Kho tri thức &amp; RAG thích ứng",
+                                     "kho phân đoạn; truy xuất hai giai đoạn theo ngữ nghĩa, khái niệm bước vướng và d<sub>cầu</sub> → D′"),
+               pal="l3", fs=11, spacing=5)
+    d.edge(gv, m2, "quản lý chủ đề mở", color=BLUE, exit=(0.5, 1), entry=(0.25, 0),
+           pts=[(180, 134), (495, 134)], fs=11)
+    d.edge(hs, m2, "① Top-k gợi ý ZPD", color=RED, exit=(0.55, 1), entry=(0.55, 0), start_arrow="block", fs=11)
+    d.edge(m1, m2, "P(u), p̂", color="#333333", exit=(1, 0.5), entry=(0, 0.5), fs=11)
+    d.edge(m2, m3, "② bài đang làm", color=RED, exit=(0.7, 1), entry=(0.7, 0), fs=11)
+    link(d, m1, m3, "năng lực M → d<sub>cầu</sub>", exit=(0.75, 1), entry=(0.25, 0), color="#666666", dashed=True,
+         fs=11, pts=[(225, 326), (495, 326)])
+    d.edge(m3, m4, "③ tập ví dụ D′<br>(và lời giải ẩn)", color=RED, exit=(0, 0.5), entry=(1, 0.5), fs=11)
+    d.edge(m4, m1, "④ đáp án cuối", color=RED, exit=(0.3, 0), entry=(0.3, 1), fs=11)
+    d.text(420, 524, 270, 20, "①–④: vòng khép kín mỗi lượt học", fs=11, align="right")
+
+    d.group(10, 578, 700, 198, "XÂY DỰNG NGOẠI TUYẾN <span style='font-weight:normal'>(chạy lại khi dữ liệu đổi)</span>",
+            pal=("#F7F7F7", "#888888"), dashed=True, fs=12)
+    art = d.doc(30, 610, 660, 48, "<b>Bộ tham số và chỉ mục (chỉ đọc):</b> tham số mô hình (α, hệ số p̂, dải ZPD, mức khởi đầu) · "
+                                 "kho đoạn tri thức · ngân hàng bài kiểm chứng · ma trận vector biểu diễn",
+                pal=("#FFFFFF", "#666666"), fs=11)
+    b1 = d.box(30, 678, 315, 80, H("Nhánh dữ liệu người học", "Nhật ký tương tác người học → chuẩn hóa ⟨u, k, i, S, t⟩; chia theo thời gian; ước lượng tham số mô hình"),
+               pal="l1", fs=11, spacing=5)
+    b2 = d.box(375, 678, 315, 80, H("Nhánh kho tri thức", "Nguồn bài giải &amp; bài tập → làm sạch, chia đoạn; gắn kỹ năng &amp; độ khó 1–5; mã hóa vector"),
+               pal="l2", fs=11, spacing=5)
+    for b in (b1, b2):
         d.edge(b, art, "", color="#666666", exit=(0.5, 0), entry=((d.P(b, 0.5, 0)[0] - 30) / 660, 1))
-    d.edge(art, svc, "nạp khi khởi động, kiểm tra băm", color="#666666", dashed=True,
-           exit=((560 - 30) / 660, 0), entry=((560 - 10) / 700, 1), fs=11)
-    # legend
-    d.text(420, 665, 280, 20, "①–⑤: vòng sinh · ⓐ–ⓓ: vòng học", fs=11, align="left")
+    d.edge(art, svc, "nạp khi khởi động", color="#666666", dashed=True,
+           exit=(0.5, 0), entry=(0.5, 1), fs=11)
     d.save(OUT / "h2_1_kien_truc.drawio")
 
 
-# ---------------------------------------------------------------- Hình 2.2: luồng ngoại tuyến
+# ---------------------------------------------------------------- Hình 2.2: luồng ngoại tuyến (thuần phương pháp)
 def h2_2():
     d = Diagram("h2_2_ngoai_tuyen", font_size=12)
-    cols = [(10, "l1", "Tầng 1: dữ liệu người học"), (250, "l2", "Tầng 2: kho tri thức"),
-            (490, "l5", "Tầng 5: hiệu chuẩn bộ sinh")]
-    W, Hh, G = 220, 74, 22
+    cols = [(20, "l1", "Nhánh 1: Dữ liệu người học (Mô-đun 1 &amp; 2)"),
+            (370, "l2", "Nhánh 2: Kho tri thức &amp; ngân hàng (Mô-đun 3)")]
+    W, Hh, G = 320, 74, 22
     steps = {
-        0: [H("Nhật ký gốc", "ASSISTments 2009, 2012, Junyi 2015"),
-            H("Làm sạch, gộp lược đồ", "⟨u, k, i, S, t⟩; gắn kỹ năng chuẩn"),
+        0: [H("Nhật ký tương tác người học", "Lịch sử làm bài (dữ liệu khởi tạo hoặc nhật ký LMS)"),
+            H("Làm sạch, chuẩn hóa lược đồ", "⟨u, k, i, S, t⟩; gắn mã kỹ năng chuẩn"),
             H("Chia theo thời gian", "70/15/15 sự kiện của từng người học"),
-            H("Ước lượng trên lịch sử", "α của EMA; hệ số p̂; prior kỹ năng"),
-            H("Chọn trên validation", "dải ZPD [0,5; 0,8]; báo cáo trên test")],
-        1: [H("Nguồn bài giải", "Khan (bài giải mẫu, bước gợi ý), GSM8K, MATH"),
-            H("Làm sạch, chia đoạn", "≤ 512 token BGE, chia đệ quy, chồng 50 từ"),
-            H("Gắn kỹ năng", "SkillMapper theo từ điển; loại bài không gắn được"),
-            H("Hiệu chỉnh độ khó", "tỷ lệ đúng co rút, đẳng biến, số phép tính, Level → hạng, mức 1–5"),
-            H("Mã hóa", "BGE, chuẩn hóa L2; vector hồ sơ của kỹ năng")],
-        2: [H("Sinh thử", "qwen3-32b sinh bài ở mức 1–5 (điều kiện C3)"),
-            H("Chấm độ khó", "phiếu 1–5 do judge chấm, đối chiếu người chấm"),
-            H("Đổi thang", "mức kho = (điểm − 1,182) / 0,384"),
-            H("Đường cong", "độ khó kỳ vọng của bài sinh ở từng mức")],
+            H("Ước lượng trên phần lịch sử", "α của EMA; các hệ số p̂; mức khởi đầu kỹ năng"),
+            H("Chọn tham số trên validation", "chọn dải ZPD [p<sub>lo</sub>, p<sub>hi</sub>]; phần test chỉ chấm 1 lần")],
+        1: [H("Nguồn học liệu bài giải", "Bài giải mẫu, bước gợi ý và bài tập tự chấm"),
+            H("Làm sạch, chia đoạn", "chuẩn hóa văn bản, chia đoạn có phần gối nhau"),
+            H("Gắn kỹ năng và rà soát", "chuẩn hóa mã kỹ năng; lọc ngân hàng bài tự chấm"),
+            H("Ước lượng độ khó", "tỷ lệ đúng lịch sử hoặc đặc trưng cấu trúc → mức 1–5"),
+            H("Mã hóa vector", "bộ mã hóa ngữ nghĩa (chuẩn hóa L2); tâm cụm kỹ năng")],
     }
-    arts = ["Tệp tham số", "Kho đoạn<br>Ngân hàng bài<br>Ma trận vector",
-            "Đường cong bộ sinh"]
-    art_ids = []
+    arts = ["Tệp tham số mô hình<br>(α, hệ số p̂, dải ZPD, mức khởi đầu)",
+            "Kho đoạn tri thức · Ngân hàng bài tập<br>Ma trận vector bài giải mẫu"]
     for ci, (x, pal, title) in enumerate(cols):
-        d.box(x, 10, W, 36, title, pal=pal, bold=True, fs=12, rounded=False)
+        d.box(x, 10, W, 38, title, pal=pal, bold=True, fs=12, rounded=False)
         prev = None
-        y = 64
+        y = 66
         for t in steps[ci]:
             b = d.box(x, y, W, Hh, t, pal=pal, fs=12, spacing=5)
             if prev:
                 d.edge(prev, b, "", exit=(0.5, 1), entry=(0.5, 0))
             prev = b
             y += Hh + G
-        a = d.doc(x + 20, 556, W - 40, 64, arts[ci], pal=("#FFFFFF", "#666666"), fs=11)
+        a = d.doc(x + 15, 558, W - 30, 66, arts[ci], pal=("#FFFFFF", "#666666"), fs=11)
         d.edge(prev, a, "", exit=(0.5, 1), entry=(0.5, 0))
-        art_ids.append(a)
-    chk = d.box(10, 660, 700, 44, "<b>Kiểm tra băm:</b> dịch vụ chỉ khởi động khi băm của các tệp đầu vào khớp với tệp "
-                                  "mô hình đã dựng", pal="gray", fs=12)
-    for a in art_ids:
-        d.edge(a, chk, "", exit=(0.5, 1), entry=((d.P(a, 0.5, 1)[0] - 10) / 700, 0), color="#666666")
     d.save(OUT / "h2_2_ngoai_tuyen.drawio")
 
 
@@ -252,27 +232,25 @@ def h2_3():
     d.save(OUT / "h2_3_vong_sinh.drawio")
 
 
-# ---------------------------------------------------------------- Hình 2.4: vòng học
+# ---------------------------------------------------------------- Hình 2.4: vòng trực tuyến khép kín bốn mô-đun
 def h2_4():
     d = Diagram("h2_4_vong_hoc", font_size=12)
-    W, Hh = 210, 96
-    pos = [(245, 10), (480, 130), (480, 300), (245, 420), (10, 300), (10, 130)]
+    W, Hh = 225, 96
+    pos = [(240, 10), (485, 145), (485, 315), (240, 430), (10, 230)]
     items = [
-        ("gray", H("① Học sinh mở trang luyện tập", "Moodle gửi các bài chưa làm của kho lớp")),
-        ("l4", H("② Tầng 4 xếp hạng", "theo |p̂ − 0,7|; nhãn vùng ZPD và lý do; bỏ bài đã làm ở khóa khác")),
-        ("l5", H("③ Học sinh làm bài", "nhập đáp án, hoặc hội thoại Socratic từng bước (/tutor)")),
-        ("l6", H("④ Tầng 6 chấm", "dung sai số, khớp chuẩn hóa, tương đương giá trị; nộp trùng trả lại kết quả cũ")),
-        ("l1", H("⑤ Cập nhật hồ sơ", "M ← αS + (1 − α)M, α = 0,1; làm mới Ā, σ, W, ST, pace")),
-        ("l6", H("⑥ Độ khó bài sinh", "Elo phía bài: logit e += K<sub>n</sub>(y − p̂)/c<sub>e</sub>")),
+        ("l1", H("① Hồ sơ năng lực (Mô-đun 1)", "M<sub>u,k</sub>, n<sub>u,k</sub> theo kỹ năng; chưa luyện dùng mức khởi đầu")),
+        ("l4", H("② Gợi ý ZPD (Mô-đun 2)", "xếp kho chưa làm theo |p̂ − 0,7|; đa dạng chủ đề &amp; dạng bài → Top-k")),
+        ("l3", H("③ RAG thích ứng (Mô-đun 3)", "khi gặp vướng: trích khái niệm, loại cùng họ, xếp ngữ nghĩa &amp; d<sub>cầu</sub> → D′")),
+        ("l5", H("④ Trợ giảng Socratic (Mô-đun 4)", "kiểm tra bước tất định; hỏi 1 câu gợi mở dựa trên D′; hậu kiểm chặn lộ đáp án")),
+        ("l6", H("⑤ Chấm &amp; cập nhật (Mô-đun 1)", "chấm theo tương đương giá trị; cập nhật EMA M ← αS + (1 − α)M")),
     ]
-    ids = [d.box(x, y, W, Hh, t, pal=pal, fs=12, spacing=6) for (x, y), (pal, t) in zip(pos, items)]
+    ids = [d.box(x, y, W, Hh, t, pal=pal, fs=11, spacing=5) for (x, y), (pal, t) in zip(pos, items)]
     link(d, ids[0], ids[1], "", exit=(1, 0.5), entry=(0.5, 0), color=RED)
-    d.edge(ids[1], ids[2], "", exit=(0.5, 1), entry=(0.5, 0), color=RED)
+    d.edge(ids[1], ids[2], "xin trợ giúp", exit=(0.5, 1), entry=(0.5, 0), color=RED, fs=11)
     link(d, ids[2], ids[3], "", exit=(0.5, 1), entry=(1, 0.5), color=RED)
-    link(d, ids[3], ids[4], "", exit=(0, 0.5), entry=(0.5, 1), color=RED)
-    d.edge(ids[4], ids[5], "", exit=(0.5, 0), entry=(0.5, 1), color=RED)
-    link(d, ids[5], ids[0], "", exit=(0.5, 0), entry=(0, 0.5), color=RED)
-    d.ellipse(255, 172, 190, 170, "<b>Vòng học</b><br>mỗi lượt, từng học sinh<br><i>chấm không cần LLM</i>",
+    link(d, ids[3], ids[4], "nộp đáp án", exit=(0, 0.5), entry=(0.5, 1), color=RED, fs=11)
+    link(d, ids[4], ids[0], "", exit=(0.5, 0), entry=(0, 0.5), color=RED)
+    d.ellipse(260, 195, 195, 145, "<b>Vòng học khép kín</b><br>bốn mô-đun<br><i>tự làm không gọi LLM</i>",
               pal=("#FBEFEE", RED), fs=12)
     d.save(OUT / "h2_4_vong_hoc.drawio")
 
@@ -308,8 +286,8 @@ def h2_6():
     Y = [10, 160, 310]
     q = d.box(X[0], Y[0], W, Hh, H("Truy vấn mẫu", "“A student with mastery {M} on {skill} needs a worked example at "
                                                    "difficulty level {level} of 5.”"), pal="gray", fs=11, spacing=5)
-    en = d.box(X[1], Y[0], W, Hh, H("Viết lại và mã hóa", "QueryRewriter; BGE bge-small-en-v1.5, 384 chiều, chuẩn hóa "
-                                                          "L2"), pal="l2", fs=12, spacing=5)
+    en = d.box(X[1], Y[0], W, Hh, H("Viết lại và mã hóa", "bộ viết lại truy vấn; BGE bge-small-en-v1.5, 384 chiều, chuẩn hóa "
+                                                          "L2"), pal="l2", fs=11, spacing=5)
     fl = d.box(X[2], Y[0], W, Hh, H("Lọc ứng viên", "chỉ bài giải mẫu gắn kỹ năng k"), pal="l2", fs=12, spacing=5)
     s1 = d.box(X[2], Y[1], W, Hh, H("Giai đoạn 1", "cosine giữa truy vấn và đoạn, giữ top-50"), pal="l3", fs=12,
                spacing=5)
@@ -319,8 +297,8 @@ def h2_6():
                                                    "<br>ZPD(d − M)"), pal="l4", fs=12, spacing=5)
     sc = d.box(X[0], Y[2], W, Hh, H("Điểm cuối", "score = (1 − β)·sem + β·prof·ZPD,<br>β = 0,65"), pal="l4", fs=12,
                spacing=5)
-    out = d.box(X[1], Y[2], W, Hh, H("Đầu ra D′", "bỏ tài liệu của bài gốc, giữ top-5 làm ngữ cảnh cho Tầng 5"),
-                pal="l5", fs=12, spacing=5)
+    out = d.box(X[1], Y[2], W, Hh, H("Đầu ra D′", "bỏ bài cùng họ; top-5 đánh giá tập vàng hoặc 1–3 ví dụ cho Mô-đun 4"),
+                pal="l5", fs=11, spacing=5)
     d.box(X[2], Y[2], W, Hh, "M: mức thành thạo của truy vấn; d: độ khó của đoạn; c<sub>k</sub>: tâm vector các bài giải "
                              "mẫu của kỹ năng k (vector hồ sơ)", pal=NOTE, fs=11, dashed=True, align="left", spacing=8)
     d.edge(q, en, "")
@@ -353,8 +331,8 @@ def h2_7():
     d.text(x0 + w + 26, y + 66, 30, 20, "p̂", fs=13, italic=True, align="left")
     d.free_edge(X(0.7), y - 30, X(0.7), y, "", f"endArrow=block;endFill=1;strokeColor={RED};strokeWidth=2;")
     d.text(X(0.7) - 80, y - 54, 160, 22, "mục tiêu p̂ = 0,7", fs=12, bold=True, color=RED)
-    d.text(x0, y + 110, w, 52, "Độ phù hợp: fit = 1 − |p̂ − 0,7| / 0,7. Học sinh thiếu bài khi có ít hơn 5 bài chưa làm "
-                              "với p̂ trong dải vừa sức; d* là độ khó làm cho p̂ = 0,7.", fs=12, align="left")
+    d.text(x0, y + 110, w, 52, "Độ phù hợp: fit = 1 − |p̂ − 0,7| / 0,7. Các bài thuộc dải Vừa sức được ưu tiên "
+                              "xếp trước và đa dạng hóa theo chủ đề và dạng bài.", fs=12, align="left")
     d.save(OUT / "h2_7_dai_zpd.drawio")
 
 
@@ -387,38 +365,42 @@ def h2_8():
     d.save(OUT / "h2_8_sinh_kiem_tra.drawio")
 
 
-# ---------------------------------------------------------------- Hình 2.9: xử lý tin nhắn Socratic
+# ---------------------------------------------------------------- Hình 2.9: xử lý tin nhắn Socratic (thuần phương pháp)
 def h2_9():
     d = Diagram("h2_9_socratic", font_size=12)
-    cx, W = 240, 230
+    cx, W = 240, 245
     x0 = cx - W / 2
     m0 = d.box(x0, 30, W, 46, "Tin nhắn thứ n của học sinh", pal="gray", fs=12)
-    q1 = d.rhombus(x0, 100, W, 96, "Khớp đáp án cuối?<br>(tương đương giá trị)", fs=11)
-    ok = d.box(440, 123, 230, 50, H("correct", "kết thúc, ghi nhận đúng"), pal="l2", fs=12)
-    sc = d.box(x0, 226, W, 64, H("Kiểm tra bước", "thay đáp án vào phương trình của học sinh"), pal="l6", fs=12)
-    lm = d.box(x0, 320, W, 80, H("LLM soạn câu trả lời", "TUTOR_REPLY_SCHEMA, chặn lộ đáp án; tự đánh giá bước "
-                                                       "khi kiểm tra bước không kết luận được"), pal="l5", fs=11)
-    q2 = d.rhombus(x0, 428, W, 96, "Bước đúng<br>và n &lt; 12?", fs=12)
-    nx = d.box(440, 451, 230, 50, H("next_step", "hỏi bước kế; không tính lượt sai"), pal="l2", fs=12)
-    ms = d.box(x0, 556, W, 40, "Lượt sai + 1", pal="l3", fs=12)
-    q3 = d.rhombus(x0, 626, W, 96, "Đủ 4 lượt sai<br>hoặc n = 12?", fs=12)
-    lim = d.box(440, 649, 230, 50, H("limit_reached", "kết thúc, mời nộp đáp án cuối"), pal="gray", fs=12)
-    hn = d.box(x0, 752, W, 56, H("hint", "gợi ý theo bậc (lời LLM; gợi ý soạn sẵn khi LLM lỗi)"), pal="l3", fs=11)
+    q1 = d.rhombus(x0, 96, W, 96, "Khớp đáp án cuối?<br>(kể cả câu bọc đáp án)", fs=11)
+    ok = d.box(450, 119, 230, 50, H("Hoàn thành", "kết thúc phiên, mời nộp đáp án cuối"), pal="l2", fs=11)
+    sc = d.box(x0, 218, W, 72, H("Kiểm tra bước + RAG thích ứng",
+                                 "kiểm tra bước tất định · Mô-đun 3 truy xuất tập ví dụ D′ theo d<sub>cầu</sub>"),
+               pal="l6", fs=11)
+    lm = d.box(x0, 318, W, 86, H("LLM + hậu kiểm quy tắc Socratic",
+                                 "chấm bước theo lời giải ẩn · viết 1 câu hỏi gợi mở; sửa lỗi ≤ 3 lần"),
+               pal="l5", fs=11)
+    q2 = d.rhombus(x0, 430, W, 92, "Bước đúng<br>và n &lt; 12?", fs=12)
+    nx = d.box(450, 451, 230, 54, H("Bước đúng", "xác nhận ngắn, hỏi bước kế (không kèm ví dụ)"), pal="l2", fs=11)
+    ms = d.box(x0, 550, W, 38, "Lượt sai + 1", pal="l3", fs=12)
+    q3 = d.rhombus(x0, 616, W, 92, "Đủ 4 lượt sai<br>hoặc n = 12?", fs=12)
+    lim = d.box(450, 637, 230, 50, H("Dừng phiên", "kết thúc phiên, mời nộp đáp án cuối"), pal="gray", fs=11)
+    hn = d.box(x0, 738, W, 62, H("Gợi ý kèm tập ví dụ D′",
+                                 "1 câu hỏi đối chiếu ví dụ so sánh (dự phòng theo ngộ nhận khi LLM lỗi)"), pal="l3", fs=11)
     d.edge(m0, q1, "", exit=(0.5, 1), entry=(0.5, 0))
     d.edge(q1, ok, "có", fs=11)
     d.edge(q1, sc, "không", exit=(0.5, 1), entry=(0.5, 0), fs=11)
-    d.edge(sc, lm, "đúng / sai / không kết luận", exit=(0.5, 1), entry=(0.5, 0), fs=11)
+    d.edge(sc, lm, "kết quả bước + tập D′", exit=(0.5, 1), entry=(0.5, 0), fs=11)
     d.edge(lm, q2, "", exit=(0.5, 1), entry=(0.5, 0))
     d.edge(q2, nx, "có", fs=11)
     d.edge(q2, ms, "không", exit=(0.5, 1), entry=(0.5, 0), fs=11)
     d.edge(ms, q3, "", exit=(0.5, 1), entry=(0.5, 0))
     d.edge(q3, lim, "có", fs=11)
     d.edge(q3, hn, "không", exit=(0.5, 1), entry=(0.5, 0), fs=11)
-    link(d, hn, m0, "", exit=(0, 0.5), entry=(0, 0.5), via=40, dashed=True,
-         pts=[(40, d.P(hn, 0, 0.5)[1]), (40, d.P(m0, 0, 0.5)[1])])
+    link(d, hn, m0, "", exit=(0, 0.5), entry=(0, 0.5), via=34, dashed=True,
+         pts=[(34, d.P(hn, 0, 0.5)[1]), (34, d.P(m0, 0, 0.5)[1])])
     link(d, nx, m0, "chờ tin nhắn mới", exit=(1, 0.5), entry=(0.5, 0), fs=11, dashed=True,
-         pts=[(700, d.P(nx, 1, 0.5)[1]), (700, 10), (cx, 10)], lpos=0.2)
-    d.text(44, 420, 70, 40, "chờ tin<br>nhắn mới", fs=11, align="left")
+         pts=[(704, d.P(nx, 1, 0.5)[1]), (704, 10), (cx, 10)], lpos=0.2)
+    d.text(38, 420, 72, 40, "chờ tin<br>nhắn mới", fs=11, align="left")
     d.save(OUT / "h2_9_socratic.drawio")
 
 

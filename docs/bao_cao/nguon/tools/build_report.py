@@ -539,12 +539,16 @@ class Builder:
             for j, v in enumerate(row):
                 c = t.cell(i + 1, j)
                 c.width = Cm(widths[j])
-                p = c.paragraphs[0]
-                p.style = self.doc.styles["Table Text"]
-                p.alignment = CENTER if (center_all or (len(v) <= 6 and j > 0)) else LEFT
-                self.rich(p, v, size=fs, bold=bool(last))
-                if len(rows) <= 6 and i < len(rows) - 1:
-                    p.paragraph_format.keep_with_next = True
+                lines = v.split("\n")
+                cell_bold = bool(last) or (opts.get("bold_col0") and j == 0)
+                cell_align = CENTER if (center_all or (len(lines) == 1 and len(v) <= 6 and j > 0)) else LEFT
+                for li, line in enumerate(lines):
+                    p = c.paragraphs[0] if li == 0 else c.add_paragraph(style="Table Text")
+                    p.style = self.doc.styles["Table Text"]
+                    p.alignment = cell_align
+                    self.rich(p, line, size=fs, bold=cell_bold)
+                    if len(rows) <= 6 and not opts.get("allow_split") and i < len(rows) - 1:
+                        p.paragraph_format.keep_with_next = True
         # a little air after the table
         sp = self.doc.add_paragraph(style="Normal")
         sp.paragraph_format.space_before = Pt(0)
@@ -660,6 +664,8 @@ class Builder:
                 if opts.get("center"):
                     p.alignment = CENTER
                     p.paragraph_format.first_line_indent = Cm(0)
+                if opts.get("keep_with_next"):
+                    p.paragraph_format.keep_with_next = True
             elif k == "bul":
                 for item in b[1]:
                     self.para(item, style="List Bullet")

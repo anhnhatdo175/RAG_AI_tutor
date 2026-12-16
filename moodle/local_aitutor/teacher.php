@@ -37,7 +37,8 @@ $query = local_aitutor_list_query(false);
 $scope = static function(string $view) use ($filters): array {
     global $DB;
     if ($view === 'bank') {
-        return store::bank_sql();
+        [$sql, $params] = store::bank_sql();
+        return [$sql . ' AND status <> :bankclosed', $params + ['bankclosed' => 'closed']];
     }
     [$sql, $params] = store::not_bank_sql();
     if ($filters[$view] !== null) {
@@ -54,6 +55,8 @@ $listurl = new moodle_url('/local/aitutor/teacher.php', ['courseid' => $course->
     ($filter === 'all' ? [] : ['filter' => $filter]) + $query +
     ($taskpage === 0 ? [] : ['taskpage' => $taskpage]));
 $client = local_aitutor_client_or_notify();
+
+$enablegeneration = (bool)get_config('local_aitutor', 'enablegeneration');
 
 // After an action that takes a task out of the current view, stay on a page of the list that still exists.
 $clamppage = function() use ($scope, $filter, $querysql, $queryparams, $course, $perpage, &$taskpage, $listurl): void {
@@ -77,9 +80,30 @@ $findtask = static function(string $taskid) use ($DB, $course, &$listurl): \stdC
     return $task;
 };
 
+// Open or close a bank practice topic for this course.
+if (in_array($action, ['opentopic', 'closetopic'], true) && $client && data_submitted()) {
+    require_sesskey();
+    $skill = required_param('topic', PARAM_TEXT);
+    try {
+        $response = $client->topic((int)$USER->id, (int)$course->id, $skill, $action === 'opentopic');
+        $transaction = $DB->start_delegated_transaction();
+        foreach ($response['tasks'] as $item) {
+            store::save_task($course->id, $item, $USER->id);
+        }
+        foreach ($response['closed_ids'] as $id) {
+            $DB->set_field('local_aitutor_task', 'status', 'closed',
+                ['courseid' => $course->id, 'taskid' => $id, 'skilltag' => $skill]);
+        }
+        $transaction->allow_commit();
+        redirect($listurl, get_string('topicsaved', 'local_aitutor'), null, \core\output\notification::NOTIFY_SUCCESS);
+    } catch (client_exception $e) {
+        \core\notification::error($e->getMessage());
+    }
+}
+
 // Delete a generated task that no learner has answered: from the service, then Moodle's copy. A task with answers
 // stays (reject it instead); a bank exercise is hidden, not deleted.
-if ($action === 'delete' && $taskid !== '' && $client) {
+if ($enablegeneration && $action === 'delete' && $taskid !== '' && $client) {
     require_sesskey();
     $task = $findtask($taskid);
     if (store::is_bank($task->taskid)) {
@@ -102,7 +126,8 @@ if ($action === 'delete' && $taskid !== '' && $client) {
 }
 
 // Approve or reject a generated task; hide a bank exercise from the class, or show it again.
-if (in_array($action, ['approve', 'reject', 'hide', 'show'], true) && $taskid !== '' && $client) {
+$reviewactions = $enablegeneration ? ['approve', 'reject', 'hide', 'show'] : ['hide', 'show'];
+if (in_array($action, $reviewactions, true) && $taskid !== '' && $client) {
     require_sesskey();
     $task = $findtask($taskid);
     if (in_array($action, ['hide', 'show'], true) !== store::is_bank($task->taskid)) {
@@ -124,7 +149,7 @@ if (in_array($action, ['approve', 'reject', 'hide', 'show'], true) && $taskid !=
 }
 
 // Edit a task (review action "edit": it goes back to draft and must be approved again).
-if ($action === 'edit' && $taskid !== '') {
+if ($enablegeneration && $action === 'edit' && $taskid !== '') {
     $task = $findtask($taskid);
     if (!$client) {
         redirect($listurl);
@@ -189,20 +214,22 @@ if ($action === 'edit' && $taskid !== '') {
 // Generate tasks: one way, the generation round (vòng sinh). The topics come from the service's corpus only, and only
 // those a round serves the whole class on (skills::offered): without them the form is not shown.
 $catalog = [];
+$topics = [];
 if ($client) {
     try {
-        $catalog = $client->catalog();
-        if (!$catalog) {
+        $topics = $client->topics();
+        $catalog = $enablegeneration ? $client->catalog() : [];
+        if (!$topics && (!$enablegeneration || !$catalog)) {
             \core\notification::warning(get_string('skill_catalog_empty', 'local_aitutor'));
         }
     } catch (client_exception $e) {
         \core\notification::warning(get_string('skill_catalog_unavailable', 'local_aitutor', $e->getMessage()));
     }
 }
-$skills = skills::offered($catalog);
+$skills = $enablegeneration ? skills::offered($catalog) : [];
 $generateform = new generate_form(new moodle_url('/local/aitutor/teacher.php'), ['catalog' => $catalog]);
 $generateform->set_data(['courseid' => $course->id, 'filter' => $filter, 'taskpage' => $taskpage] + $query);
-if (($data = $generateform->get_data()) && $client) {
+if ($enablegeneration && ($data = $generateform->get_data()) && $client) {
     core_php_time_limit::raise(900);
     try {
         // The service plans from the class's data which learners lack tasks, groups them and generates only
@@ -239,23 +266,59 @@ if (($data = $generateform->get_data()) && $client) {
 
 echo $OUTPUT->header();
 echo ui::page_header($course, $context, 'teacher', get_string('subtitle_teacher', 'local_aitutor'));
-// The flow in three steps, then the form.
-$steps = '';
-foreach ([1, 2, 3] as $n) {
-    $steps .= html_writer::tag('li', html_writer::span($n, 'aitutor-steps__n') .
-        html_writer::span(get_string('step' . $n, 'local_aitutor')));
+$openedcounts = $DB->get_records_sql_menu("SELECT skilltag, COUNT(1) FROM {local_aitutor_task}
+    WHERE courseid = :course AND status = 'approved' AND " . $DB->sql_like('taskid', ':bank') . " GROUP BY skilltag",
+    ['course' => $course->id, 'bank' => store::BANK_PREFIX . '%']);
+$opened = array_keys($openedcounts);
+if ($client && ($topics || $opened)) {
+    echo html_writer::start_div('aitutor-card mb-3');
+    echo ui::head(get_string('topics', 'local_aitutor'), get_string('topics_help', 'local_aitutor'), 'i/competencies');
+    if ($opened) {
+        $chips = [];
+        foreach (skills::options($opened) as $tag => $name) {
+            $chips[] = ui::chip(s($name) . ' (' . (int)$openedcounts[$tag] . ')', 'success', 't/check', ['title' => $tag]);
+        }
+        echo html_writer::div(
+            html_writer::span(get_string('openedtopics', 'local_aitutor') . ':', 'aitutor-label') . implode('', $chips),
+            'aitutor-chips mb-3');
+    }
+    foreach (['opentopic' => array_diff($topics, $opened), 'closetopic' => $opened] as $operation => $choices) {
+        if (!$choices) {
+            continue;
+        }
+        echo html_writer::start_tag('form', ['method' => 'post', 'action' => (new moodle_url('/local/aitutor/teacher.php'))->out(false),
+            'class' => 'd-flex flex-wrap align-items-center gap-2 mb-2']);
+        foreach (['courseid' => $course->id, 'action' => $operation, 'sesskey' => sesskey()] as $name => $value) {
+            echo html_writer::empty_tag('input', ['type' => 'hidden', 'name' => $name, 'value' => $value]);
+        }
+        $label = get_string($operation, 'local_aitutor');
+        echo html_writer::select(skills::options($choices), 'topic', '', false,
+            ['id' => 'select-' . $operation, 'aria-label' => $label, 'class' => 'form-select w-auto']);
+        echo html_writer::tag('button', $label, ['type' => 'submit',
+            'class' => $operation === 'opentopic' ? 'btn btn-primary' : 'btn btn-outline-secondary']);
+        echo html_writer::end_tag('form');
+    }
+    echo html_writer::end_div();
 }
-echo html_writer::start_div('aitutor-card aitutor-generate');
-echo ui::head(get_string('generateheader', 'local_aitutor'), '', 'i/grading');
-echo html_writer::tag('ol', $steps, ['class' => 'aitutor-steps']);
-if ($skills) {
-    $generateform->display();
-} else {
-    // The catalog did not load, or none of its topics has an exercise the service grades.
-    echo html_writer::div(ui::icon('i/warning') . html_writer::span(get_string($catalog ? 'generate_nooffered'
-        : 'generate_unavailable', 'local_aitutor')), 'aitutor-note aitutor-note--warning');
+if ($enablegeneration) {
+    // The flow in three steps, then the form.
+    $steps = '';
+    foreach ([1, 2, 3] as $n) {
+        $steps .= html_writer::tag('li', html_writer::span($n, 'aitutor-steps__n') .
+            html_writer::span(get_string('step' . $n, 'local_aitutor')));
+    }
+    echo html_writer::start_div('aitutor-card aitutor-generate');
+    echo ui::head(get_string('generateheader', 'local_aitutor'), '', 'i/grading');
+    echo html_writer::tag('ol', $steps, ['class' => 'aitutor-steps']);
+    if ($skills) {
+        $generateform->display();
+    } else {
+        // The catalog did not load, or none of its topics has an exercise the service grades.
+        echo html_writer::div(ui::icon('i/warning') . html_writer::span(get_string($catalog ? 'generate_nooffered'
+            : 'generate_unavailable', 'local_aitutor')), 'aitutor-note aitutor-note--warning');
+    }
+    echo html_writer::end_div();
 }
-echo html_writer::end_div();
 
 // The topic picker: the grouped select of the form becomes a searchable list (diacritics ignored, by name, code or
 // area) that says, for each topic, what a round can do with it: the gradable bank exercises, the levels the
@@ -263,7 +326,7 @@ echo html_writer::end_div();
 if ($skills) {
     $pool = $DB->get_records_sql_menu("SELECT skilltag, COUNT(1) FROM {local_aitutor_task}
         WHERE courseid = :courseid AND status = 'approved' GROUP BY skilltag", ['courseid' => $course->id]);
-    $topics = [];
+    $pickertopics = [];
     foreach (skills::grouped($skills) as $arealabel => $options) {
         foreach ($options as $tag => $label) {
             $tag = (string)$tag;
@@ -278,7 +341,7 @@ if ($skills) {
                 $state = $info['levels'] ? 'both' : 'bank';
             }
             $count = (int)($pool[$tag] ?? 0);
-            $topics[] = [
+            $pickertopics[] = [
                 'v' => $tag, 'n' => $label, 'a' => $arealabel, 'h' => skills::haystack($tag), 'ha' => skills::fold($arealabel),
                 'm' => $meta,
                 'p' => $count ? get_string('topic_pool', 'local_aitutor', $count) : '', 's' => $state,
@@ -287,7 +350,7 @@ if ($skills) {
         }
     }
     $flags = JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT;
-    $topicsjson = json_encode($topics, $flags);
+    $topicsjson = json_encode($pickertopics, $flags);
     $topictext = json_encode([
         'search' => get_string('topic_search', 'local_aitutor'),
         'showall' => get_string('topic_showall', 'local_aitutor'),
@@ -736,8 +799,12 @@ window.addEventListener('submit', function(e) {
 JS
 );
 
-// Task list. The JS above swaps #aitutor-tasks after generate and #aitutor-tasklist after approve, reject, hide and
-// show; the chips, the paging, the search and the filters swap #aitutor-tasklist too (soft.list).
+if (!$enablegeneration) {
+    echo $OUTPUT->footer();
+    exit;
+}
+// Task list. The JS above swaps #aitutor-tasks after generate and #aitutor-tasklist after approve, reject, hide,
+// show and delete; the chips, the paging, the search and the filters swap #aitutor-tasklist too (soft.list).
 echo html_writer::start_tag('section', ['class' => 'aitutor-section', 'id' => 'aitutor-tasks']);
 // The list holds the generated tasks, which the teacher reviews. The bank exercises of the class pool need no
 // review: one line says how many the learners also see, and the "bank" view lists them, to hide one from the class.
@@ -745,8 +812,8 @@ echo html_writer::start_tag('section', ['class' => 'aitutor-section', 'id' => 'a
 [$isbank, $isbankparams] = store::bank_sql();
 $taskcount = $DB->count_records_select('local_aitutor_task', "courseid = :courseid AND {$notbank}",
     ['courseid' => $course->id] + $notbankparams);
-$bankcount = $DB->count_records_select('local_aitutor_task', "courseid = :courseid AND {$isbank}",
-    ['courseid' => $course->id] + $isbankparams);
+$bankcount = $DB->count_records_select('local_aitutor_task', "courseid = :courseid AND {$isbank} AND status <> :bankclosed",
+    ['courseid' => $course->id, 'bankclosed' => 'closed'] + $isbankparams);
 $bankshown = $DB->count_records_select('local_aitutor_task', "courseid = :courseid AND {$isbank} AND status = :shown",
     ['courseid' => $course->id, 'shown' => 'approved'] + $isbankparams);
 // The counts of the chips follow the search and filters.
@@ -756,8 +823,8 @@ $statuscounts = $DB->get_records_sql(
     ['courseid' => $course->id] + $notbankparams + $queryparams
 );
 $allcount = array_sum(array_map(static fn($record) => (int)$record->taskcount, $statuscounts));
-$bankmatch = $DB->count_records_select('local_aitutor_task', "courseid = :courseid AND {$isbank}{$querysql}",
-    ['courseid' => $course->id] + $isbankparams + $queryparams);
+$bankmatch = $DB->count_records_select('local_aitutor_task', "courseid = :courseid AND {$isbank} AND status <> :bankclosed{$querysql}",
+    ['courseid' => $course->id, 'bankclosed' => 'closed'] + $isbankparams + $queryparams);
 echo ui::head(get_string('tasklist', 'local_aitutor'), '', 'i/competencies');
 if ($filter === 'bank') {
     echo html_writer::div(ui::icon('i/info') . html_writer::span(get_string('bankview_help', 'local_aitutor')),
@@ -828,7 +895,7 @@ if (!$taskcount && !$bankcount) {
             'SELECT id, prompt, status FROM {local_aitutor_task} WHERE courseid = :courseid',
             ['courseid' => $course->id]
         );
-        $withdrawn = ['rejected', 'hidden'];
+        $withdrawn = ['rejected', 'hidden', 'closed'];
         foreach ($allprompts as $task) {
             $key = store::prompt_key((string)$task->prompt);
             if ($key !== '' && !in_array($task->status, $withdrawn, true)) {

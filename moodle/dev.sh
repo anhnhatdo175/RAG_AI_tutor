@@ -34,7 +34,7 @@ backend() { local b=${LLM_BACKEND:-$(env_value LLM_BACKEND)}; printf '%s' "${b:-
 # key set in the Windows environment would otherwise win.
 openrouter_key() {
   local f v k=""
-  for f in "$REPO/.env" "$REPO/lmsrag/.env"; do
+  for f in "$REPO/lmsrag/.env" "$REPO/.env"; do
     v=$(grep -hE '^OPENROUTER_API_KEY=' "$f" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d '\r"')
     [ -n "$v" ] && k=$v
   done

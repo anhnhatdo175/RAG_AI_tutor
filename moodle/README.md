@@ -1,5 +1,11 @@
 # Moodle Docker và plugin `local_aitutor` (P3-06)
 
+> **Phương án B · 16/12/2026** — [Hướng dẫn triển khai và nghiệm thu](../docs/plan_b/README.md).
+> Dịch vụ v2 mở bài ngân hàng trực tiếp bằng \`/topics/open\`. Moodle mặc định ẩn màn sinh bài.
+> Bài ngân hàng có thể xin hỗ trợ qua \`/tutor\`. Tầng 4 dùng ZPD. Phần mô tả \`/rounds\`
+> bên dưới dành cho chế độ cũ khi bật tùy chọn sinh bài. [Bản phản biện](../reports/PHAN_BIEN_PHUONG_AN_B.md).
+
+
 Plugin `local_aitutor` nối Moodle với dịch vụ gia sư `lmsrag/service` (P3-05) qua REST. Moodle chỉ gọi HTTP tới dịch vụ. Đáp án (`answer_key`) và việc chấm bài nằm ở dịch vụ; khi giáo viên sửa bài chưa duyệt, đáp án được tải riêng để điền vào form nhưng không lưu trong Moodle hay gửi cho học sinh. Id người dùng và id khóa học được đổi thành bí danh HMAC trước khi gửi.
 
 ```

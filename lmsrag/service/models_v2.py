@@ -115,6 +115,59 @@ def zpd_fit(p_hat: float, target: float = ZPD_TARGET) -> float:
     return 1.0 - abs(p_hat - target) / max(target, 1.0 - target)
 
 
+def scaffolding_target(mastery: float, item_difficulty: float) -> float:
+    """Target difficulty of a comparison worked example for a learner stuck on an exercise.
+
+    A weaker learner (``mastery < item_difficulty``) gets a simpler analogous example to scaffold
+    transfer; a stronger learner gets a matched-level analogy rather than a harder problem.
+    """
+    m = min(max(float(mastery), 0.0), 1.0)
+    d = min(max(float(item_difficulty), 0.0), 1.0)
+    blended = min(max(0.55 * d + 0.45 * m, 0.05), 0.95)
+    return min(d, blended)
+
+
+def scaffolding_fit(
+    difficulty: np.ndarray,
+    mastery: float,
+    item_difficulty: float,
+    *,
+    sigma: float = 0.25,
+) -> np.ndarray:
+    """Smooth [0, 1] fit around ``scaffolding_target``, penalising examples much harder than the task."""
+    target = scaffolding_target(mastery, item_difficulty)
+    diff = np.asarray(difficulty, dtype="float64")
+    fit = np.exp(-0.5 * ((diff - target) / sigma) ** 2)
+    too_hard = diff > float(item_difficulty) + 0.15
+    return np.where(too_hard, 0.75 * fit, fit)
+
+
+def tutor_adaptive_scores(
+    sim: np.ndarray,
+    ce: np.ndarray,
+    difficulty: np.ndarray,
+    mastery: float,
+    item_difficulty: float,
+    *,
+    scaff_weight: float = 0.50,
+) -> np.ndarray:
+    """Relevance-first adaptive score for Socratic comparison examples.
+
+    Combines scale-invariant BGE cosine similarity with standardised cross-encoder ranking (working
+    uniformly on both Khan formulas and GSM8K word problems), then modulates multiplicatively by
+    ``scaffolding_fit`` so an off-topic example can never outrank a genuine analogy via difficulty alone.
+    """
+    sim_arr = np.asarray(sim, dtype="float64")
+    ce_arr = np.asarray(ce, dtype="float64")
+    sim_norm = np.clip((sim_arr - 0.50) / 0.35, 0.0, 1.0)
+    ce_std = max(float(ce_arr.std()), 1.0) if len(ce_arr) > 1 else 1.0
+    ce_z = np.clip((ce_arr - float(ce_arr.mean())) / ce_std, -6.0, 6.0)
+    ce_norm = 1.0 / (1.0 + np.exp(-ce_z))
+    relevance = 0.50 * sim_norm + 0.50 * ce_norm
+    fit = scaffolding_fit(difficulty, mastery, item_difficulty)
+    return relevance * ((1.0 - scaff_weight) + scaff_weight * fit)
+
+
 def zpd_band(p_hat: float, lo: float, hi: float) -> str:
     """Label of a predicted success for the plugin. ``in`` is the P2-04 band; the outer cut points only name how far
     outside it a task lies (above the band: ``near`` then ``easy``; below: ``stretch`` then ``hard``)."""
@@ -268,6 +321,10 @@ class V2Content:
         for index, chunk in enumerate(self.meta):
             self.chunk_ids_by_doc.setdefault(chunk["doc_id"], []).append(index)
             self.chunk_ids_by_doc[chunk["chunk_id"]] = [index]
+        self.family_docs: dict[str, set[str]] = {}
+        for row in self.meta:
+            if row.get("khan_slug"):
+                self.family_docs.setdefault(row["khan_slug"], set()).add(row["doc_id"])
         self.meta_by_chunk = {chunk["chunk_id"]: chunk for chunk in self.meta}
         # One bank entry per (exercise, skill tag), like Corpus.bank_of in the LLM evaluation, without the (exercise,
         # skill) pairs the bank review drops.
@@ -324,6 +381,12 @@ class AdaptiveOldRetriever:
         self._docs = self.worked["doc_id"].astype(str).to_numpy()
         self._texts = self.worked["text"].astype(str).tolist()
         self._diff = self.worked["difficulty"].to_numpy(dtype="float64")
+        self._slugs = [
+            None if pd.isna(v) or not str(v).strip() else str(v).strip()
+            for v in self.worked.get("khan_slug", pd.Series([None] * len(self.worked)))
+        ]
+        # Khan long-division ASCII/TeX art uses many \LARGE layout cells that confuse the LLM.
+        self._visual_noise = np.asarray([t.count("\\LARGE") >= 5 for t in self._texts], dtype=bool)
         self._candidates: dict[str, np.ndarray] = {}
         self._profiles: dict[str, np.ndarray] = {}
 
@@ -349,29 +412,113 @@ class AdaptiveOldRetriever:
         return min(max((int(level) - 1) / 5.0, E_CLIP[0]), E_CLIP[1])
 
     def retrieve(self, skill_tag: str, mastery: float, level: int, *, exclude_doc_ids: Iterable[str] = (),
-                 k: int = DOCUMENTS) -> list[tuple[str, float]]:
-        """``(chunk_id, score)`` of the ``k`` best worked examples, excluded documents dropped after ranking."""
+                 k: int = DOCUMENTS, support_query: str = "", problem: str = "",
+                 adaptive: bool = True, item_difficulty: float | None = None,
+                 diversify: bool = True, min_sim: float = 0.52) -> list[tuple[str, float]]:
+        """``(chunk_id, score)`` of the ``k`` best worked examples, excluded documents dropped after ranking.
+
+        When ``problem`` is empty, runs ``adaptive_old`` verbatim (reproducing the gold-v1 run).
+        When ``problem`` is given (Socratic bank tutoring), filters excluded/noisy chunks up front and,
+        with ``adaptive=True``, ranks by ``tutor_adaptive_scores`` with a relevance floor (``min_sim``)
+        and greedy family diversification (at most one example per Khan slug and near-duplicate cap).
+        """
         idx = self.candidates(skill_tag)
         if not len(idx):
             return []
-        text = self.rewriter.rewrite(self.query(skill_tag, mastery, level))
+        if not problem:
+            text = self.rewriter.rewrite(self.query(skill_tag, mastery, level))
+            qvec = np.asarray(self.encoder.encode_queries([text]), dtype="float32")[0]
+            sim = self.vectors[idx] @ qvec
+            keep = idx[sorted(range(len(idx)), key=lambda j: (-float(sim[j]), self._ids[idx[j]]))[:self.candidate_k]]
+            ce = np.asarray(self.reranker.score(text, [self._texts[i] for i in keep]), dtype="float64")
+            if ce.shape != (len(keep),) or not np.isfinite(ce).all():
+                raise ValueError("the reranker must return one finite score per candidate")
+            scores = (self._score(ce, self.vectors[keep] @ self._profiles[skill_tag], self._diff[keep], float(mastery))
+                      if adaptive else ce)
+            order = sorted(range(len(keep)), key=lambda j: (-float(scores[j]), self._ids[keep[j]]))
+            excluded = {str(doc) for doc in exclude_doc_ids}
+            hits = []
+            for j in order:
+                if self._docs[keep[j]] in excluded:
+                    continue
+                hits.append((str(self._ids[keep[j]]), float(scores[j])))
+                if len(hits) == k:
+                    break
+            return hits
+
+        # Step-aware Socratic tutoring mode (problem is given).
+        excluded = {str(doc) for doc in exclude_doc_ids}
+        idx = np.asarray([i for i in idx if self._docs[i] not in excluded and not self._visual_noise[i]], dtype=int)
+        if not len(idx):
+            return []
+        skill_words = skill_tag.replace("-", " ").replace(":", " ").replace("_", " ")
+        support = " ".join(support_query.split())
+        if adaptive and support:
+            text = self.rewriter.rewrite(f"{skill_words}. {support}. {problem}")
+        else:
+            text = self.rewriter.rewrite(f"{skill_words}. {problem}")
         qvec = np.asarray(self.encoder.encode_queries([text]), dtype="float32")[0]
-        sim = self.vectors[idx] @ qvec
-        keep = idx[sorted(range(len(idx)), key=lambda j: (-float(sim[j]), self._ids[idx[j]]))[:self.candidate_k]]
+        sim_all = self.vectors[idx] @ qvec
+        top_pos = sorted(range(len(idx)), key=lambda j: (-float(sim_all[j]), self._ids[idx[j]]))[:self.candidate_k]
+        keep = idx[top_pos]
+        sim_keep = np.asarray(sim_all[top_pos], dtype="float64")
         ce = np.asarray(self.reranker.score(text, [self._texts[i] for i in keep]), dtype="float64")
         if ce.shape != (len(keep),) or not np.isfinite(ce).all():
             raise ValueError("the reranker must return one finite score per candidate")
-        scores = self._score(ce, self.vectors[keep] @ self._profiles[skill_tag], self._diff[keep], float(mastery))
+        if adaptive:
+            item_diff = (float(item_difficulty) if item_difficulty is not None
+                         else min(max((int(level) - 0.5) / 5.0, 0.05), 0.95))
+            scores = tutor_adaptive_scores(sim_keep, ce, self._diff[keep], float(mastery), item_diff)
+        else:
+            scores = ce
         order = sorted(range(len(keep)), key=lambda j: (-float(scores[j]), self._ids[keep[j]]))
-        excluded = {str(doc) for doc in exclude_doc_ids}
-        hits = []
+        if adaptive:
+            # Relevance gate: refuse off-topic examples instead of polluting the tutor prompt.
+            order = [j for j in order if float(sim_keep[j]) >= float(min_sim)]
+        if not order:
+            return []
+        if not (adaptive and diversify):
+            return [(str(self._ids[keep[j]]), float(scores[j])) for j in order[:k]]
+
+        # Greedy diversification: at most one example per Khan slug and no near-duplicate vectors.
+        dedup_vectors = self.vectors.shape[1] >= 64
+        picked: list[int] = []
+        seen_slugs: set[str] = set()
+        seen_docs: set[str] = set()
+
+        def is_near_dup(row_idx: int, threshold: float) -> bool:
+            if not dedup_vectors or not picked:
+                return False
+            sims = self.vectors[picked] @ self.vectors[row_idx]
+            return bool(np.max(sims) >= threshold)
+
         for j in order:
-            if self._docs[keep[j]] in excluded:
+            row_idx = int(keep[j])
+            doc = str(self._docs[row_idx])
+            slug = self._slugs[row_idx]
+            if doc in seen_docs or (slug is not None and slug in seen_slugs) or is_near_dup(row_idx, 0.92):
                 continue
-            hits.append((str(self._ids[keep[j]]), float(scores[j])))
-            if len(hits) == k:
+            picked.append(row_idx)
+            seen_docs.add(doc)
+            if slug is not None:
+                seen_slugs.add(slug)
+            if len(picked) == k:
                 break
-        return hits
+
+        # Narrow skills (only 1 other Khan slug left): allow up to 2 structurally distinct examples, never clones.
+        if len(picked) < min(k, 2):
+            for j in order:
+                row_idx = int(keep[j])
+                doc = str(self._docs[row_idx])
+                if doc in seen_docs or is_near_dup(row_idx, 0.96):
+                    continue
+                picked.append(row_idx)
+                seen_docs.add(doc)
+                if len(picked) == min(k, 2):
+                    break
+
+        score_by_row = {int(keep[j]): float(scores[j]) for j in order}
+        return [(str(self._ids[row_idx]), score_by_row[row_idx]) for row_idx in picked]
 
 
 def load_vectors(path: Path, content: V2Content) -> np.ndarray:

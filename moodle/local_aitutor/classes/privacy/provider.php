@@ -36,6 +36,9 @@ class provider implements
             'correct' => 'privacy:metadata:attempt:correct',
             'feedback' => 'privacy:metadata:attempt:feedback',
             'masteryafter' => 'privacy:metadata:attempt:masteryafter',
+            'assisted' => 'privacy:metadata:attempt:assisted',
+            'helpturns' => 'privacy:metadata:attempt:helpturns',
+            'hintlevelmax' => 'privacy:metadata:attempt:hintlevelmax',
             'timecreated' => 'privacy:metadata:attempt:timecreated',
         ], 'privacy:metadata:attempt');
         $collection->add_database_table('local_aitutor_turn', [
@@ -117,6 +120,9 @@ class provider implements
                 'correct' => $row->correct,
                 'feedback' => $row->feedback,
                 'masteryafter' => $row->masteryafter,
+                'assisted' => $row->assisted,
+                'helpturns' => $row->helpturns,
+                'hintlevelmax' => $row->hintlevelmax,
                 'timecreated' => \core_privacy\local\request\transform::datetime($row->timecreated),
             ], array_values($rows));
             $turns = $DB->get_records('local_aitutor_turn', ['courseid' => $context->instanceid, 'userid' => $userid],

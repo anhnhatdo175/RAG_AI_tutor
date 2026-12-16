@@ -4,7 +4,10 @@ import os
 
 try:
     from dotenv import load_dotenv
-    load_dotenv(Path(__file__).resolve().parent / ".env")
+    _root = Path(__file__).resolve().parent
+    # Root .env takes precedence over lmsrag/.env (process env vars always win).
+    load_dotenv(_root.parent / ".env")
+    load_dotenv(_root / ".env")
 except ImportError:
     pass
 

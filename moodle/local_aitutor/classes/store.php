@@ -246,6 +246,9 @@ class store {
         global $DB;
         $attempt->status = (string)($result['status'] ?? 'graded');
         $attempt->correct = isset($result['correct']) ? (int)(bool)$result['correct'] : null;
+        foreach (['assisted' => 'assisted', 'helpturns' => 'help_turns', 'hintlevelmax' => 'hint_level_max'] as $field => $key) {
+            $attempt->$field = isset($result[$key]) ? (int)$result[$key] : null;
+        }
         $attempt->score = isset($result['score']) ? (float)$result['score'] : null;
         $attempt->feedback = (string)($result['feedback'] ?? '');
         $attempt->masterybefore = isset($result['mastery_before']) ? json_encode($result['mastery_before']) : null;
@@ -476,7 +479,8 @@ class store {
             'mastery' => format_float((float)($reason['mastery'] ?? 0.5), 2),
             'difficulty' => format_float((float)($ranked['difficulty'] ?? 0), 2),
         ]);
-        return \html_writer::div(self::band_chip($reason) .
+        return \html_writer::div((!empty($reason['cold_start']) ?
+            ui::chip(get_string('coldstart', 'local_aitutor'), 'neutral') : '') . self::band_chip($reason) .
             \html_writer::span($chance, 'aitutor-chance') . \html_writer::span($detail, 'aitutor-muted'),
             'aitutor-chips aitutor-reason');
     }
@@ -586,14 +590,15 @@ class store {
      * @param string $exclude a task id to leave out
      * @return array|null list of [task record, ranked row]; null when the service could not rank
      */
-    public static function recommended_tasks(int $courseid, int $userid, int $k, string $exclude = ''): ?array {
+    public static function recommended_tasks(int $courseid, int $userid, int $k, string $exclude = '',
+            ?string $viewid = null): ?array {
         $open = self::open_tasks($courseid, $userid, $exclude);
         if (!$open) {
             return [];
         }
         try {
             $client = new client();
-            $ranked = $client->rank_tasks($userid, array_keys($open), $k);
+            $ranked = $client->rank_tasks($userid, array_keys($open), $k, $courseid, $viewid);
         } catch (client_exception $e) {
             debugging('local_aitutor: /tasks/rank failed: ' . $e->getMessage(), DEBUG_DEVELOPER);
             return null;
@@ -640,10 +645,12 @@ class store {
      * @param string|null $status reply status from /tutor
      * @param bool $complete the dialogue ended with this turn
      * @param string|null $clientkey key of the message form
+     * @param array|null $examples retrieved reference examples shown with a hint turn
      * @return \stdClass
      */
     public static function add_turn(int $courseid, int $userid, string $taskid, string $sessionid, string $role,
-            string $content, ?string $status = null, bool $complete = false, ?string $clientkey = null): \stdClass {
+            string $content, ?string $status = null, bool $complete = false, ?string $clientkey = null,
+            ?array $examples = null): \stdClass {
         global $DB;
         $record = (object)[
             'courseid' => $courseid,
@@ -653,12 +660,58 @@ class store {
             'clientkey' => $clientkey,
             'role' => $role,
             'content' => $content,
+            'examples' => $examples ? json_encode(array_values($examples), JSON_UNESCAPED_UNICODE) : null,
             'status' => $status,
             'complete' => (int)$complete,
             'timecreated' => time(),
         ];
         $record->id = $DB->insert_record('local_aitutor_turn', $record);
         return $record;
+    }
+
+    /**
+     * Render retrieved comparison examples ("Ví dụ 1", ...) below a Socratic hint bubble.
+     *
+     * @param array $examples list of {name, text, difficulty?, doc_id?}
+     * @return string HTML, empty when there is no valid example
+     */
+    public static function tutor_examples_html(array $examples): string {
+        $cards = '';
+        $index = 0;
+        foreach ($examples as $example) {
+            if (!is_array($example)) {
+                continue;
+            }
+            $text = trim((string)($example['text'] ?? ''));
+            if ($text === '') {
+                continue;
+            }
+            $index++;
+            $rawname = trim((string)($example['name'] ?? ''));
+            $title = $rawname !== ''
+                ? \core_text::strtoupper(\core_text::substr($rawname, 0, 1)) . \core_text::substr($rawname, 1)
+                : get_string('referenceexamples', 'local_aitutor') . ' ' . $index;
+            $level = '';
+            if (isset($example['difficulty']) && is_numeric($example['difficulty'])) {
+                $level = output\ui::chip(self::level_label((float)$example['difficulty']), 'neutral', 'i/chartbar');
+            }
+            $attrs = ['class' => 'aitutor-example-card'];
+            if ($index === 1) {
+                $attrs['open'] = 'open';
+            }
+            $cards .= \html_writer::tag('details',
+                \html_writer::tag('summary',
+                    \html_writer::span(output\ui::icon('i/info') . s($title), 'aitutor-example-card__title') . $level,
+                    ['class' => 'aitutor-example-card__head']) .
+                \html_writer::div(output\ui::rich($text), 'aitutor-example-card__body'),
+                $attrs);
+        }
+        if ($cards === '') {
+            return '';
+        }
+        return \html_writer::div(
+            \html_writer::div(get_string('referenceexamples', 'local_aitutor'), 'aitutor-examples__label') . $cards,
+            'aitutor-examples');
     }
 
     /**

@@ -115,3 +115,13 @@ def test_pieces_of_maths_on_one_line_and_tex_arrows_are_separate_steps() -> None
         False, right=("2x + 3 = 7",), wrong="2x = 5")
     assert check_step(r"\(2x = 4\) \(x = 2\)", "2", one_line) is True
     assert check_step(r"$2x + 3 = 7 \implies 2x = 4 \to x = 2$", "2", one_line) is True
+
+
+def test_percent_and_x_multiplication_in_word_problems() -> None:
+    assert check_step("40% * 400 = 180", "160", "Find 40% of 400.") is False
+    assert check_step("40% * 400 = 160", "160", "Find 40% of 400.") is None
+    assert check_step("12,5% * 80 = 12", "10", "Find 12.5% of 80.") is False
+    assert check_step("20 x 5 = 120", "100", WORD) is False
+    assert check_step("20 x 5 = 100", "100", WORD) is None
+    # When x is the task's unknown, do not rewrite x as multiplication.
+    assert check_step("2 x + 3 = 7", "2", "Solve $2x + 3 = 7$.") is True

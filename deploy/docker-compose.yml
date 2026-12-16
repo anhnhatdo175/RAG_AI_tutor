@@ -28,6 +28,8 @@ services:
       # lmsrag/artifacts/v2/models/service_v2.json and service_v2_bge.npz);
       # v1: the P3-05 pipeline
       SERVICE_MODELS: ${SERVICE_MODELS:-v2}
+      PLAN_B_CATALOG: ${PLAN_B_CATALOG:-standard}
+      PLAN_B_EXPLORE: ${PLAN_B_EXPLORE:-0}
       SERVICE_TASK_DATABASE: /data/service_issued_tasks.sqlite
       LLM_BACKEND: ${LLM_BACKEND:-ollama}
       GENERATION_MODEL: ${GENERATION_MODEL:-qwen3:8b}

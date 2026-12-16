@@ -65,5 +65,25 @@ function xmldb_local_aitutor_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026121101, 'local', 'aitutor');
     }
 
+    if ($oldversion < 2026121600) {
+        $table = new xmldb_table('local_aitutor_attempt');
+        foreach (['assisted' => '1', 'helpturns' => '10', 'hintlevelmax' => '10'] as $name => $length) {
+            $field = new xmldb_field($name, XMLDB_TYPE_INTEGER, $length);
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+        upgrade_plugin_savepoint(true, 2026121600, 'local', 'aitutor');
+    }
+
+    if ($oldversion < 2026121601) {
+        $table = new xmldb_table('local_aitutor_turn');
+        $field = new xmldb_field('examples', XMLDB_TYPE_TEXT, null, null, null, null, null, 'content');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_plugin_savepoint(true, 2026121601, 'local', 'aitutor');
+    }
+
     return true;
 }

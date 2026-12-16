@@ -741,6 +741,56 @@
 .aitutor-msg.is-pending {
     opacity: .7;
 }
+.aitutor-examples {
+    margin-top: .5rem;
+    display: flex;
+    flex-direction: column;
+    gap: .375rem;
+}
+.aitutor-examples__label {
+    font-size: .75rem;
+    font-weight: 600;
+    color: var(--at-on-surface-variant);
+    margin-left: .25rem;
+}
+.aitutor-example-card {
+    border: 1px solid var(--at-outline-variant);
+    border-radius: var(--at-radius-sm);
+    background: var(--at-surface);
+    overflow: hidden;
+}
+.aitutor-example-card__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+    padding: .45rem .75rem;
+    background: var(--at-surface-low);
+    color: var(--at-on-surface);
+    font-size: .8125rem;
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+}
+.aitutor-example-card__head::-webkit-details-marker {
+    display: none;
+}
+.aitutor-example-card__title {
+    display: inline-flex;
+    align-items: center;
+    gap: .375rem;
+}
+.aitutor-example-card__body {
+    padding: .625rem .75rem;
+    border-top: 1px solid var(--at-outline-variant);
+    font-size: .875rem;
+    line-height: 1.55;
+    color: var(--at-on-surface);
+    overflow-wrap: anywhere;
+}
+.aitutor-example-card__body p:last-child {
+    margin-bottom: 0;
+}
 .aitutor-typing {
     display: inline-flex;
     gap: .25rem;

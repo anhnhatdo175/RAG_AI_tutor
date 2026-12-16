@@ -81,7 +81,7 @@ Không tự tạo số, không làm tròn lại khác bản gốc. Không tìm �
 - Các chỗ `[Cần điền]`: bìa, giảng viên hướng dẫn, thành viên, bảng phân công, lời cảm ơn, trang phê duyệt (`content_front.py`).
 - Khảo sát người dùng (xem trên).
 - Chụp lại ảnh giao diện trên lớp demo nhiều trình độ, ở cửa sổ hẹp hơn, vì chữ trong ảnh nhỏ khi in A4.
-- Một phần Chương 3 lặp Chương 2 (3.3.6, 3.5.2, 3.5.3); nhóm chưa chọn giữ phần nào.
+- Danh sách lỗi cần sửa (Chương 3 lặp Chương 2, nội dung hệ thống trong Chương 1–2, tham chiếu sai, số liệu không khớp): `docs/bao_cao/RA_SOAT_13-12.md`. Làm theo danh sách đó; mục C6 (Hình 2.1) cần nhóm quyết.
 - Còn vài trang trống gần nửa trước các hình cao, vì Word không chia một hình qua hai trang.
 
 ## Bảo mật và git

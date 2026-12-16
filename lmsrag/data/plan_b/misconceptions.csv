@@ -1,0 +1,23 @@
+skill_tag,code,pattern,query,question
+Division-Fractions,invert_first,đảo (ngược )?(số bị chia|phân số (thứ )?(nhất|đầu)|số đầu),division reciprocal of divisor,Trong phép chia này, số nào là số bị chia và số nào là số chia?
+Division-Fractions,multiply_direct,nhân (thẳng|luôn|trực tiếp)|không (cần )?đảo,divide multiply reciprocal,Nếu em nhân thẳng như vậy, kết quả lớn hơn hay nhỏ hơn số ban đầu, và điều đó có hợp lý với một phép chia không?
+Division-Fractions,word_units,chia ngược|đổi chỗ|đổi vị trí,units per group,Em có tổng lượng bao nhiêu và mỗi phần cần bao nhiêu?
+Equivalent-Fractions,one_side,chỉ (nhân|chia|đổi|thay|tăng|giảm) (tử|mẫu),same factor numerator denominator,Nếu chỉ một số thay đổi, phân số mới còn biểu diễn cùng một lượng như phân số ban đầu không?
+Equivalent-Fractions,additive,cộng (thêm|cùng|vào)|cùng cộng|trừ cùng,equivalent fractions scaling,Em thử so sánh tỉ số giữa hai tử hoặc hai mẫu đã biết được không?
+Equivalent-Fractions,factor_direction,nhân ngược|chia ngược|đảo (hệ số|tỉ lệ),factor scaling direction,Từ phân số ban đầu đến phân số mới thì các số đã biết tăng hay giảm?
+Order-of-Operations-All,left_first,trái (sang|qua) phải|cộng trước|trừ trước,order multiplication before addition,Biểu thức này có những phép tính nào, và em chọn làm phép cộng trước dựa vào đâu?
+Order-of-Operations-All,ignore_group,bỏ (qua )?(dấu )?ngoặc|ngoặc sau,parentheses grouping,Dấu ngoặc trong biểu thức này cho em biết điều gì?
+Order-of-Operations-All,power,lũy thừa|luỹ thừa|mũ hai|bình phương,exponent repeated multiplication,Em thử viết phần lũy thừa dưới dạng tích các thừa số giống nhau được không?
+Counting-Methods,add_instead_multiply,cộng (tất cả|lại|các số)|lấy .* cộng,fundamental counting principle multiply choices,Khi kết hợp một lựa chọn ở bước đầu với mỗi lựa chọn ở bước sau, số cách ghép tăng theo phép cộng hay phép nhân?
+Counting-Methods,forget_order_divide,không chia|không cần chia|xếp thứ tự|hoán vị,combination order does not matter,Nếu đổi vị trí hai phần tử được chọn trong cùng một nhóm thì có tạo ra nhóm mới không?
+Counting-Methods,reuse_choice,lặp lại|chọn lại|cùng số lựa chọn,permutation without replacement choices decrease,Sau khi đã xếp một đối tượng vào vị trí đầu tiên, còn bao nhiêu đối tượng cho vị trí tiếp theo?
+Mean,forget_divide,chỉ cộng|tổng (là|bằng)|quên chia,mean sum divided by count,Sau khi cộng tất cả các giá trị lại, em cần làm gì với số lượng phần tử để ra mức trung bình?
+Mean,wrong_count,chia (cho )?(sai|thiếu|dư)|đếm (thiếu|nhầm),mean number of values missing data,Em thử đếm lại xem trong tập dữ liệu có tất cả bao nhiêu giá trị (tính cả giá trị cần tìm nếu có)?
+Percent-Of,raw_percent,nhân thẳng|không đổi|quên chia 100|nhân với \d+\s*%,percent to decimal divide 100,Ký hiệu phần trăm (%) cho biết số đó được so với tổng bao nhiêu phần?
+Percent-Of,discount_vs_paid,lấy phần trăm (giảm|chiết khấu)|chưa trừ|quên trừ,percent discount remaining price,Đề bài đang hỏi phần thay đổi hay giá trị còn lại sau khi thay đổi?
+Probability-of-a-Single-Event,wrong_total,mẫu (số )?là|không tính tổng|tổng số (sai|thiếu),probability favorable outcomes divided by total,Có tất cả bao nhiêu kết quả có thể xảy ra trong không gian mẫu của bài này?
+Probability-of-a-Single-Event,complement_miss,không phải|trừ đi|biến cố đối|chọn trúng,probability complement not event,Đề bài hỏi xác suất xảy ra biến cố đó hay xác suất KHÔNG xảy ra biến cố đó?
+Probability-of-Two-Distinct-Events,no_decrease_denom,giữ nguyên mẫu|vẫn là|có hoàn lại|giống lần đầu,dependent probability without replacement denominator,Sau lần chọn thứ nhất không hoàn lại, tổng số đối tượng còn lại trong tập là bao nhiêu?
+Probability-of-Two-Distinct-Events,add_probs,cộng (hai )?xác suất|lấy .* cộng,compound probability multiply events,Để cả hai sự kiện cùng xảy ra liên tiếp, ta kết hợp hai xác suất bằng cách nào?
+Proportion,wrong_direction,nhân ngang|chia ngược|đảo tỉ lệ|tử nhân tử,proportion cross multiply equivalent ratio,Trong hai tỉ số bằng nhau, đại lượng nào ứng với đại lượng nào ở hai vế?
+Proportion,add_difference,cộng (thêm|cùng)|hiệu (là|bằng),proportion multiplicative scaling ratio,Khi đại lượng này tăng gấp đôi hoặc gấp ba theo tỉ lệ, đại lượng kia tăng theo phép cộng hay phép nhân?

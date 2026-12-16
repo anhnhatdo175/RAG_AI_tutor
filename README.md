@@ -1,5 +1,11 @@
 # LMS AI Tutor — Adaptive RAG + gợi ý cá nhân hóa
 
+> **Phương án B · 16/12/2026** — [Hướng dẫn triển khai và nghiệm thu](docs/plan_b/README.md).
+> Dịch vụ v2 mở bài ngân hàng trực tiếp bằng \`/topics/open\`. Moodle mặc định ẩn màn sinh bài.
+> Bài ngân hàng có thể xin hỗ trợ qua \`/tutor\`. Tầng 4 dùng ZPD. Phần mô tả \`/rounds\`
+> bên dưới dành cho chế độ cũ khi bật tùy chọn sinh bài. [Bản phản biện](reports/PHAN_BIEN_PHUONG_AN_B.md).
+
+
 Trợ giảng AI cho LMS: xây learner profile từ log ASSISTments, truy xuất thích ứng trên kho bài tập toán (GSM8K, MATH, Khan Academy), gợi ý bài theo ZPD + CF, sinh nội dung bằng LLM và cập nhật mastery sau khi chấm.
 
 Sửa báo cáo đồ án: nguồn ở `docs/bao_cao/nguon/`; quy ước, quyết định đã chốt và nguồn số liệu ở `AGENTS.md` (đọc trước, kể cả khi dùng trợ lý AI).
